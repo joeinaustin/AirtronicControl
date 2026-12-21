@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly -> Espar Bridge — 500k Test</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px;display:block;width:100%;margin:10px 0}
+  button:active{transform:scale(0.97)}
+  button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
+  button.sent:after{content:" ▪"}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#4f46e5;color:#fff}
+  .btn-warn{background:#d97706;color:#fff}.btn-red{background:#dc2626;color:#fff}
+  .btn-live{background:#16a34a;color:#fff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  h2{margin:0 0 8px;font-size:17px}
+  h3{margin:0 0 8px;font-size:15px;color:#9ca3af}
+  p{font-size:13px;color:#d1d5db;margin:8px 0}
+  .nav-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .result{padding:8px 12px;border-radius:8px;margin:10px 0;font-size:13px}
+  .result.ok{background:#065f46;color:#a7f3d0}
+  .result.bad{background:#7f1d1d;color:#fecaca}
+  .result.none{background:#374151;color:#9ca3af}
+  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+</style>
+</head>
+<body>
+
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='bridge-home.html'">Home</button>
+  <button class="btn-sec" onclick="history.back()">Back</button>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">500k Heater CAN Test</h2>
+  <p>Test buttons send a single frame on the 500k MCP2515 bus. Disabled when LIVE BRIDGE is active.</p>
+</div>
+
+<div class="live-toggle" id="liveToggle500k">
+  <span><strong id="liveLabel500k">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn500k" class="btn-live" onclick="toggleLive500k()">GO LIVE</button>
+</div>
+
+<div class="card">
+  <h3>Last Test Result</h3>
+  <div id="testResult500k" class="result none">No test run yet.</div>
+</div>
+
+  <div class="card">
+  <h3>Test Buttons (500k CAN)</h3>
+  <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
+  <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
+      <button class="btn-red" onclick="testButton(this,'Test Live HEAT @ '+document.getElementById('heatSetpointF').value+'°F','0000054','01 05',true)${tip ? ' disabled' : ''}">Test Live HEAT (500k CAN) @ <span id="heatSpVal">80</span>°F</button>
+    </div>
+    <button class="btn-warn" ${disabled} onclick="testButton(this,'Test OFF','0000054','00 00',true)${tip ? ' disabled' : ''}">Test OFF — Cancels All Tests${tip}</button>
+    <button class="btn-pri" ${disabled} onclick="testButton(this,'Heartbeat 0x60D','0000054','00 00',true)${tip ? ' disabled' : ''}">Ping 1x 0x60D Heartbeat (500k CAN)${tip}</button>
+    <button class="btn-sec" ${disabled} onclick="testButton(this,'OFF Probe','0000054','00 00',true)${tip ? ' disabled' : ''}">Send 1x Safe OFF Probe (500k CAN)${tip}</button>
+    <button class="btn-sec" ${disabled} onclick="testButton(this,'Temp-Only Bridge','0000054','00 00',true)${tip ? ' disabled' : ''}">Temp-Only Bridge (250k ambient -> 500k)${tip}</button>
+    <button class="btn-sec" ${disabled} onclick="testButton(this,'Listen 250k','0000054','00 00',true)${tip ? ' disabled' : ''}">Listen 250k (RX Only)${tip}</button>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Sent Test / Control Frames (500k MCP2515)</h3>
+  <pre id="txFrames500k">No frames sent yet...</pre>
+</div>
+
+<div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
+
+<script>
+let liveMode = false;
+
+function toggleLive500k(){
+  liveMode = !liveMode;
+  updateLiveToggle('liveToggle500k','liveLabel500k','liveBtn500k', liveMode);
+  refreshAll();
+}
+
+function updateLiveToggle(containerId, labelId, btnId, isLive){
+  const label = document.getElementById(labelId);
+  const btn = document.getElementById(btnId);
+  if(isLive){
+    label.textContent = 'LIVE BRIDGE';
+    label.className = 'badge live';
+    btn.textContent = 'STOP LIVE BRIDGE';
+    btn.className = 'btn-red';
+    btn.onclick = function(){ liveMode=false; updateLiveToggle(containerId,labelId,btnId,false); refreshAll(); };
+  } else {
+    label.textContent = 'IDLE';
+    label.className = 'badge bad';
+    btn.textContent = 'GO LIVE';
+    btn.className = 'btn-live';
+    btn.onclick = function(){ liveMode=true; updateLiveToggle(containerId,labelId,btnId,true); refreshAll(); };
+  }
+}
+
+let frameLog = [];
+
+function addFrameLine(dir, id, hex){
+  const now = new Date();
+  const ts = now.toLocaleTimeString([], {hour12:false});
+  frameLog.unshift(`[${ts}] ${dir} ${id}: ${hex}`);
+  if(frameLog.length > 12) frameLog.pop();
+  document.getElementById('txFrames500k').textContent = frameLog.join('\n');
+}
+
+function testButton(btn, label, id, hex, ok){
+  const disabled = liveMode;
+  if (disabled) return;
+  const isOff = btn.textContent.includes('OFF');
+  // OFF button stays enabled even after a test press; all others grey out once.
+  if (!isOff) {
+    btn.classList.add('sent');
+    btn.disabled = true;
+    setTimeout(()=>{
+      btn.classList.remove('sent');
+      btn.disabled = false;
+    }, 1500);
+  }
+  addFrameLine('TX', id, hex);
+  const res = document.getElementById('testResult500k');
+  res.textContent = label + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)');
+  res.className = 'result ' + (ok ? 'ok' : 'bad');
+}
+
+function renderTestButtons(){
+  const container = document.getElementById('testControls500k');
+  const disabled = liveMode ? 'disabled' : '';
+  const tip = liveMode ? ' (bridge is live — tests disabled)' : '';
+  container.innerHTML =
+    `<button class="btn-warn" ${disabled} onclick="testButton(this,'Test OFF','0000054','00 00',true)${tip ? ' disabled' : ''}">Test OFF — Cancels All Tests${tip}</button>`+
+    `<button class="btn-pri" ${disabled} onclick="testButton(this,'Heartbeat 0x60D','0000054','00 00',true)${tip ? ' disabled' : ''}">Ping 1x 0x60D Heartbeat (500k CAN)${tip}</button>`+
+    `<button class="btn-sec" ${disabled} onclick="testButton(this,'OFF Probe','0000054','00 00',true)${tip ? ' disabled' : ''}">Send 1x Safe OFF Probe (500k CAN)${tip}</button>`+
+    `<button class="btn-red" ${disabled} onclick="testButton(this,'Test Live HEAT','0000054','01 05',true)${tip ? ' disabled' : ''}">Test Live HEAT (500k CAN)${tip}</button>`;
+}
+
+function refreshAll(){
+  const res500 = document.getElementById('testResult500k');
+  if(res500) {
+    res500.textContent = liveMode ? 'Tests disabled while LIVE BRIDGE is active.' : 'No test run yet.';
+    res500.className = liveMode ? 'result bad' : 'result none';
+  }
+  document.getElementById('testButtonsDesc500k').textContent = liveMode
+    ? 'LIVE BRIDGE is active. Test buttons are disabled.'
+    : 'Bridge is IDLE. Test buttons are enabled.';
+  renderTestButtons();
+}
+
+renderTestButtons();
+</script>
+
+</body>
+</html>

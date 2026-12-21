@@ -1,0 +1,13 @@
+# Local Wi-Fi credentials; never commit this file.
+/secrets.h
+
+# PlatformIO build products.
+/.pio/
+/mcp2515_spi_test/.pio/
+/fan_only_test/.pio/
+/fan_only_success/.pio/
+/heat_start_80F_success/.pio/
+/heat_regulated_test/.pio/
+/fireflybridge/.pio/
+/fireflybridge/fireflybridge_twai_web/.pio/
+*.ino.cpp
