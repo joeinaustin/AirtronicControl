@@ -1,3 +1,4 @@
+// === KILO EDIT MARKER v4: library-API MCP filter (both masks + all 6 filters, exact Firefly IDs) + last250kId ===
 #include <Arduino.h>
 #include <SPI.h>
 #include <WiFi.h>
@@ -848,10 +849,12 @@ void printStatus() {
                 static_cast<unsigned long>(g_500kTxCount),
                 static_cast<unsigned long>(g_txFailedCount),
                 static_cast<unsigned long>(rx_overflows));
-  Serial.printf("STATUS ffMode=%s ffSpF=%u roomFresh=%d cool=%d coolSim=%d errTotal=%lu errRep=%lu\n",
+  Serial.printf("STATUS ffMode=%s ffSpF=%u roomFresh=%d roomF=%.1f last250kId=0x%05X cool=%d coolSim=%d errTotal=%lu errRep=%lu\n",
                 modeText(g_fireflyDesiredMode), g_fireflySetpointF,
-                controlRoomFresh(now) ? 1 : 0, isCoolingActive(now) ? 1 : 0,
-                g_simCoolingTest ? 1 : 0,
+                controlRoomFresh(now) ? 1 : 0,
+                g_fireflyRoomValid ? (static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f : -1.0f,
+                g_250kLastId,
+                isCoolingActive(now) ? 1 : 0, g_simCoolingTest ? 1 : 0,
                 static_cast<unsigned long>(g_totalErrorCount),
                 static_cast<unsigned long>(g_lastErrRepeatCount));
   Serial.printf("STATUS heaterState=0x%02X heaterFault=0x%02X fanConfirmed=%s\n",
@@ -880,6 +883,48 @@ uint32_t mcpClockOf(MCP2515& obj) {
 
 const char* mcpErrorName(MCP2515::ERROR e);
 uint8_t readMcp2515Register(uint8_t address, uint32_t clock);
+void setMcpAcceptanceFilter(uint32_t clock);
+void writeMcp2515Register(uint8_t address, uint8_t value, uint32_t clock);
+
+void setMcpAcceptanceFilter(uint32_t clock) {
+  (void)clock;
+  if (!can) return;
+
+  // Proven autowp-mcp2515 pattern (issue #90): configure BOTH masks and ALL SIX
+  // filters, or unfiltered IDs pass. Extended 29-bit IDs; mask 0x1FFFFFFF = exact.
+  // Firefly DGNs: 0x1FFE0 ambient, 0x1FFE2 thermostat cmd, 0x1FF9C thermostat
+  // status, 0x1FFF9 AC cmd, 0x1FFE3 AC status.
+  const uint32_t fireflyIds[6] = {
+    0x0001FFE0UL, // ambient
+    0x0001FFE2UL, // thermostat cmd
+    0x0001FF9CUL, // thermostat status
+    0x0001FFF9UL, // AC cmd
+    0x0001FFE3UL, // AC status
+    0x0001FFE0UL  // duplicate (ambient)
+  };
+
+  bool ok = true;
+  ok = (can->setFilterMask(MCP2515::MASK0, true, 0x1FFFFFFFUL) == MCP2515::ERROR_OK) && ok;
+  ok = (can->setFilterMask(MCP2515::MASK1, true, 0x1FFFFFFFUL) == MCP2515::ERROR_OK) && ok;
+  for (uint8_t i = 0; i < 6; i++) {
+    ok = (can->setFilter((MCP2515::RXF)i, true, fireflyIds[i]) == MCP2515::ERROR_OK) && ok;
+  }
+
+  // Read back while still in configuration mode (filter/mask registers read 0 otherwise).
+  uint8_t f0h = readMcp2515Register(0x00, clock);
+  uint8_t f0l = readMcp2515Register(0x01, clock);
+  uint8_t f1h = readMcp2515Register(0x04, clock);
+  uint8_t f1l = readMcp2515Register(0x05, clock);
+  uint8_t m0h = readMcp2515Register(0x20, clock);
+  uint8_t m0l = readMcp2515Register(0x21, clock);
+  uint8_t m1h = readMcp2515Register(0x24, clock);
+  uint8_t m1l = readMcp2515Register(0x25, clock);
+  Serial.printf("[MCP FILTER] f0=%02X/%02X f1=%02X/%02X m0=%02X/%02X m1=%02X/%02X %s\n",
+                f0h, f0l, f1h, f1l, m0h, m0l, m1h, m1l,
+                ok ? "OK" : "WRITE FAILED");
+
+  can->setListenOnlyMode();
+}
 
 void mcpLogLive(uint32_t clock, const char* tag) {
   uint8_t stat = readMcp2515Register(0x0E, clock);
@@ -1097,9 +1142,12 @@ void mcpRecoveryStep(uint8_t level) {
     if (!recovered) {
       Serial.println("[MCP RECOVERY] all SPI speeds failed");
       mcpProbeComms();
+    } else {
+      setMcpAcceptanceFilter(mcpClockOf(*can));
     }
     return;
   }
+  setMcpAcceptanceFilter(mcpClockOf(*can));
   mcpProbeComms();
 }
 
@@ -1248,12 +1296,10 @@ void processFireflyMcpMessage(const can_frame& f, uint32_t now) {
 }
 
 void pollFireflyMcp2515(uint32_t now) {
-  // Bound work per pass so a busy CAN bus cannot starve HTTP servicing.
+  // Drain all available MCP2515 frames each pass (no cap) to avoid RX1
+  // overflow on a busy 250k Firefly bus. HTTP is serviced before and after.
   can_frame f = {};
-  uint8_t drained = 0;
-  constexpr uint8_t MAX_MCP_RX_PER_LOOP = 12;
-  while (drained < MAX_MCP_RX_PER_LOOP && can->checkReceive()) {
-    ++drained;
+  while (can->checkReceive()) {
     if (can->readMessage(&f) != MCP2515::ERROR_OK) break;
     processFireflyMcpMessage(f, now);
   }
@@ -1634,6 +1680,12 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
+  if (cmdWord == "kilover") {
+    serialPrintf("KILOVER v4 library-API-filter+both-masks+all-6-filters+last250kId");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
   if (cmdWord == "reset") {
     g_liveMode = false;
     g_simCoolingTest = false;
@@ -1870,9 +1922,9 @@ g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
             g_lastTestCmd, g_lastTestOk ? "true" : "false",
            static_cast<unsigned long>(g_lastTestMs),
            static_cast<unsigned long>(g_lastThermostatRxMs),
-           static_cast<unsigned long>(g_setpointLastChangedMs),
-           static_cast<unsigned long>(g_fireflyRoomRxMs),
-           static_cast<unsigned long>(g_250kLastRxMs),
+            static_cast<unsigned long>(g_setpointLastChangedMs),
+            static_cast<unsigned long>(g_fireflyRoomRxMs),
+            g_250kLastRxMs == 0 ? 0UL : (now - g_250kLastRxMs),
            static_cast<unsigned long>(settleRemS),
            isCoolingActive(now) ? "true" : "false",
            g_simCoolingTest ? "true" : "false",
@@ -2202,7 +2254,7 @@ async function refresh(){
     el('fLastMode').textContent = s.lastModeMs ? Math.floor((Date.now() - s.lastModeMs) / 1000) + 's ago' : 'never';
     el('fLastSp').textContent = s.lastSetpointMs ? Math.floor((Date.now() - s.lastSetpointMs) / 1000) + 's ago' : 'never';
     el('fLastRoom').textContent = s.lastRoomMs ? Math.floor((Date.now() - s.lastRoomMs) / 1000) + 's ago' : 'never';
-    el('fLast250Rx').textContent = s.last250RxMs ? Math.floor((Date.now() - s.last250RxMs) / 1000) + 's ago' : 'never';
+    el('fLast250Rx').textContent = s.last250RxMs ? Math.floor(s.last250RxMs / 1000) + 's ago' : 'never';
     el('fRx250').textContent = s.rx250;
     el('fOvr').textContent = s.rxOverflows;
 
@@ -2778,6 +2830,9 @@ void setup() {
 
   mcpProbeComms();
 
+  // --- Acceptance filter: exact Firefly extended IDs (both masks + all 6 filters) ---
+  setMcpAcceptanceFilter(mcpClockOf(*can));
+
   // --- TWAI: 500k heater bus, normal mode ---
   g_fireflyTwaiReady = initFireflyTwai();
   if (!g_fireflyTwaiReady) addError("TWAI (500k heater) initialization failed");
@@ -2805,11 +2860,12 @@ void setup() {
 void loop() {
   // Service HTTP first, then again after bounded CAN work. This reduces
   // latency when CAN traffic is heavy and avoids starving the web server.
+  pollFireflyMcp2515(millis());
   server.handleClient();
 
   const uint32_t now = millis();
 
-  // MCP2515: bounded 250k Firefly receive work.
+  // MCP2515: drain all available 250k Firefly frames.
   pollFireflyMcp2515(now);
   serviceMcpTest(now);
 
