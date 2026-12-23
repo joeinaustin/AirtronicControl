@@ -54,11 +54,17 @@
 - 250k page: both `listen250kf` (filtered) and `listen250k` (accept-all) buttons are present.
 - Tests clear prior blocking state (now also mcp test/loopback blocked in LIVE; GO LIVE/test OFF clear test state).
 
+### Compile result (local PC, 2026-12-23)
+
+- **Compile PASSED** with Arduino CLI 1.6.0 (bundled with Arduino IDE) and `esp32:esp32` core 3.3.12.
+- FQBN: `esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PSRAM=enabled,UploadSpeed=115200`.
+- Result: Sketch uses 1006359 bytes (76%) of program storage space. Global variables use 48884 bytes (14%) of dynamic memory. No warnings. No compile errors.
+- **Flash NOT done.** No board is connected: `arduino-cli board list` found no boards and Windows reports no COM ports. Plug in the ESP32-S3 SuperMini, then run the upload.
+
 ### NOT verified yet
 
-- **The sketch has not been compiled or flashed.** This environment has no ESP32 toolchain and no device.
-- All checks done here were source review, register math in Python against the capture IDs, HTML/JS ID checks, and brace/paren balance. No browser view, no hardware test.
-- Filter blocking, decode, live bridge behavior, `/mcp-safety` page, `!` flag, and the error counter must be checked on the device.
+- All checks done before this compile were source review, register math in Python against the capture IDs, HTML/JS ID checks, and brace/paren balance. No browser view, no hardware test.
+- The sketch is not flashed. Filter blocking, decode, live bridge behavior, `/mcp-safety` page, `!` flag, and the error counter must be checked on the device.
 
 ## 2. Get this on a new PC / desktop app
 
