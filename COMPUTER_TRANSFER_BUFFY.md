@@ -57,6 +57,7 @@
 12. **UI button feedback (new, 2026-12-23):**
     - `/api/action` now returns JSON `{"ok":true|false,"msg":"..."}` for every command (including `kilover`, `mcp_loopback`, and `processBridgeCmd` commands). `processBridgeCmd` records the result of each command for web replies (`g_webReplyOk`, `g_webReplyMsg`), and on a failure the message is copied into `g_lastActionMsg` so the status message shows the reason.
     - Every page has a result box that shows `PASS: ...` (green) or `FAIL: ...` (red) after a button press, with the technical detail kept after a plain result: Home and Bridge (`cmdResult`), 250k test (`cmdResult250k`), 500k test (`cmdResult500k`), Settings (`msg`, Debug state line, reset message), Debug page (`dbgOut`, and Send now posts the command to `/api/action`).
+    - Settings page: the two Debug buttons are now one button (`#dbgToggle`). It reads `Turn debug off` and is yellow when debug is ON, and reads `Turn debug on` and is green when debug is OFF. State comes from `/api/status` (`debugMode`).
     - `runMcpTest()` shows FAIL right away if the server refuses to start the test. `runMcpLoopback()` shows `LOOPBACK PASS — ...` or `LOOPBACK FAIL — ...`.
     - `mcpRunLoopback()` is shared by serial and web. It refuses while the MCP test is running, and runs `mcpInitAny(true)` first if the sketch has not configured the chip yet (`g_mcpConfigured`).
     - Messages were made human readable: `listen250kf`/`listen250k` start lines, `mcp_test` start line, loopback PASS/FAIL detail, and the 500k Last Test Result names.

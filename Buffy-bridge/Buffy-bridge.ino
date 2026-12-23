@@ -3151,6 +3151,8 @@ button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:poin
 button:active{transform:scale(0.97)}
 .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#4f46e5;color:#fff}
 .btn-red{background:#dc2626;color:#fff}
+.btn-green{background:#16a34a;color:#fff}
+.btn-yellow{background:#eab308;color:#111827}
 p{font-size:13px;color:#9ca3af;margin:8px 0}
 .warn{color:#fde68a}
 a{color:#93c5fd;text-decoration:none}
@@ -3173,8 +3175,7 @@ a:hover{text-decoration:underline}
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
       <button class="btn-pri" type="submit">Save & Apply</button>
       <button type="button" class="btn-sec" onclick="location.href='/'">Cancel</button>
-      <button type="button" class="btn-sec" onclick="setDebug('on')">Debug ON</button>
-  <button type="button" class="btn-sec" onclick="setDebug('off')">Debug OFF</button>
+      <button type="button" id="dbgToggle" class="btn-green" onclick="toggleDebug()">Turn debug on</button>
   <button type="button" class="btn-red" style="margin-left:auto" onclick="resetAp()">Reset to Defaults</button>
     </div>
   </form>
@@ -3194,17 +3195,35 @@ async function postCmd(cmd){
     try { return JSON.parse(t); } catch(e) { return {ok: r.ok, msg: t || ('HTTP ' + r.status)}; }
   } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
 }
+let dbgOn = false;
+function renderDebugButton(){
+  const b = document.getElementById('dbgToggle');
+  if(!b) return;
+  if(dbgOn){
+    b.textContent = 'Turn debug off';
+    b.className = 'btn-yellow';
+  } else {
+    b.textContent = 'Turn debug on';
+    b.className = 'btn-green';
+  }
+}
 async function loadDebug(){
   try{
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
-    document.getElementById('dbgState').textContent = 'Debug mode: ' + (s.debugMode === 'true' ? 'ON' : 'OFF');
+    dbgOn = (s.debugMode === 'true');
+    document.getElementById('dbgState').textContent = 'Debug mode: ' + (dbgOn ? 'ON' : 'OFF');
+    renderDebugButton();
   }catch(e){}
 }
-async function setDebug(state){
+async function toggleDebug(){
+  const state = dbgOn ? 'off' : 'on';
+  const b = document.getElementById('dbgToggle');
+  b.disabled = true;
   const j = await postCmd('debug ' + state);
   showMsg(j.ok, (j.msg || '').replace(/^\[[A-Za-z0-9 _.-]+\]\s*/, ''));
-  loadDebug();
+  await loadDebug();
+  b.disabled = false;
 }
 async function resetAp(){
   if(!confirm('Reset AP settings to defaults?')) return;
