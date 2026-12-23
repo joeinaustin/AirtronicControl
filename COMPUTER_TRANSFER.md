@@ -131,6 +131,24 @@ response. This means either the flash did not land on the running firmware, the
 serial command is not reaching the parser, or the marker output is buried in the
 FOREIGN spam. Do not assume the marker proves the build until you see it.
 
+### Root cause found (2026-12-22) + fix applied in this checkout
+
+Two silent-failure paths, both now patched in `Kilo-bridge-2ndtry/Kilo-bridge-2ndtry.ino`:
+
+1. **Serial debug gate:** `g_debugMode` defaults to `false` (the comment says "ON
+   by default" — the code disagreed) and every serial command except `DEBUG`/
+   `HELP` is rejected unless `DEBUG ON` was sent in the current session. `KILOVER`
+   therefore never reached its handler. `kilover` is now allowed through that gate
+   (it is read-only, no side effects). Note `g_debugMode` is RAM-only and resets on
+   reboot, so re-send `DEBUG ON` after any reset before other commands.
+2. **Web/API silent no-op:** `/api/action` returned a bare `OK`, and command output
+   only went to USB serial when the source was serial. A web-issued `KILOVER` looked
+   like a no-op. `/api/action?cmd=kilover` now returns the marker string directly.
+
+Not verified: no ESP32 toolchain/board in this environment, so this has NOT been
+compiled or hardware-tested. Flash and re-run the on-device check (one serial tool,
+`DEBUG ON` then `KILOVER`, or web `/api/action?cmd=kilover`) before trusting it.
+
 ### How markers are marked / checked
 1. Source markers: file header comment and the `KILOVER` handler in
    `Kilo-bridge-2ndtry.ino` (and the banner in `AmbientOnly.ino`).
@@ -166,3 +184,39 @@ FOREIGN spam. Do not assume the marker proves the build until you see it.
 4. Close serial tools, flash the correct sketch in Arduino IDE.
 5. Open one serial tool at 115200, `DEBUG ON`, `KILOVER`, `STATUS`.
 6. Confirm the marker/roomF before trusting the build; record any failure here.
+
+## 9. Verifying your code is actually running (serial marker method)
+
+### Problem
+Build markers (`KILOVER`) were never observed on the device, so it was unclear whether the flashed firmware was actually the latest code. Compiling alone does not prove the marker works at runtime.
+
+### Root cause (found 2026-12-22)
+1. **Serial debug gate:** `g_debugMode` defaults to `false` (the comment said "ON by default" — the code disagreed). Every serial command except `DEBUG`/`HELP` is rejected unless `DEBUG ON` was sent in the current session, so `KILOVER` never reached its handler. (`Kilo-bridge-2ndtry.ino:281`, `:1363`)
+2. **Web/API silent no-op:** `/api/action` returned a bare `OK`, and command output only went to USB serial when the source was serial, so a web-issued `KILOVER` produced no visible result. (`:1793-1794`, `:1348-1356`)
+
+### Fix applied (in `Kilo-bridge-2ndtry/Kilo-bridge-2ndtry.ino`)
+- Allow `kilover` through the serial debug gate (read-only, no side effects).
+- `/api/action?cmd=kilover` now returns the marker string instead of a bare `OK`.
+
+### Verification method (demonstrated on ESP32-C3, COM3, 115200)
+1. Flash the sketch.
+2. Open one serial tool at 115200 (avoid resetting the board — set DTR/RTS off).
+3. Send `KILOVER` (or `VERSION` on the test sketch) + newline.
+4. Confirm the response contains the expected marker string.
+5. Also available via HTTP: `GET /version` (or `/api/action?cmd=kilover`) returns the marker.
+
+A test sketch `VersionTest/VersionTest.ino` was created to prove the method end-to-end (boot banner + serial command + HTTP endpoint). Verified on ESP32-C3 (chip revision v0.4, MAC 38:44:be:43:f0:50): boot printed `VERTEST-2026-12-22-A` and the `VERSION` command returned the same string.
+
+### Key lesson
+Compile success is not runtime proof. To verify firmware identity, issue a known command over serial and confirm the expected response string. Debug-gated commands must either be allowed through the gate or preceded by `DEBUG ON` in the same session (debug state is RAM-only and resets on reboot).
+
+## 2026-12-23 Update
+- Filter fix: mask changed from 0x1FFFFFFF (exact) to 0x1FFFFF00 (accept any SA); IDs changed to DGN<<8 (0x1FFE0000, 0x1FFE2000, 0x1FF9C000, 0x1FFF9000, 0x1FFE3000). Fixes rejection of real Firefly frames with nonzero source address.
+- CDC on boot: enabled via CDCOnBoot=cdc so Serial maps to USB CDC (COM3).
+- MCP2515 internal loopback test added to bridge (serial: mcp_loopback, web: /api/action?cmd=mcp_loopback). PASS verified.
+- Web UI: handleAction now dispatches commands via processBridgeCmd. Added missing DOM elements. Null-guarded getElementById. MCP test and loopback buttons on 250k page.
+- Settings page: Debug ON/OFF buttons, persisted via NVS (PREFS_KEY_DEBUG), defaults ON. Buttons stacked vertically. Cache-Control: no-store on all pages.
+- Bridge page: Go Live button below Home/Back.
+- 500k page: Test OFF button at top; Listen 250k moved to 250k page.
+- Debug mode persists across power loss via NVS.
+- Standalone projects: MCP_Loopback_Test (500k normal mode, loopback PASS), SerialTest.

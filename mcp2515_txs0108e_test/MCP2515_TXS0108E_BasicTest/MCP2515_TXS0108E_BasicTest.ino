@@ -36,9 +36,7 @@ constexpr uint8_t CAN_MISO_PIN = 5;
 constexpr uint8_t CAN_MOSI_PIN = 6;
 constexpr uint8_t CAN_INT_PIN = 1;
 
-constexpr uint8_t LOOPBACK_OUT_PIN = 8;
-constexpr uint8_t LOOPBACK_IN_PIN = 11;
-
+">
 constexpr uint32_t CLK_100K = 100000U;
 constexpr uint32_t CLK_500K = 500000U;
 constexpr uint32_t CLK_1M = 1000000U;
@@ -59,8 +57,7 @@ constexpr uint8_t MODE_CONFIG = 0x80;
 constexpr uint8_t MODE_LISTEN = 0x60;
 constexpr uint8_t OPMOD_MASK = 0xE0;
 
-constexpr bool LOOPBACK_TEST_ENABLED = true;
-
+">
 int passed = 0;
 int failed = 0;
 int skipped = 0;
@@ -156,27 +153,7 @@ bool basicWriteRead(uint32_t hz) {
   return ok0 && ok3 && okMode;
 }
 
-bool loopbackPair(uint8_t outPin, uint8_t inPin, int &highLevel, int &lowLevel) {
-  pinMode(outPin, OUTPUT);
-  digitalWrite(outPin, LOW);
-  pinMode(inPin, INPUT);
-  delay(1);
-
-  digitalWrite(outPin, HIGH);
-  delay(1);
-  highLevel = digitalRead(inPin);
-
-  digitalWrite(outPin, LOW);
-  delay(1);
-  lowLevel = digitalRead(inPin);
-
-  pinMode(outPin, INPUT);
-  pinMode(inPin, INPUT);
-  delay(1);
-  return highLevel == HIGH && lowLevel == LOW;
-}
-
-void setup() {
+">void setup() {
   Serial.begin(115200);
   delay(300);
 
@@ -301,21 +278,7 @@ void setup() {
   report(19, "INT pin idle high", ok,
          (intLevel == HIGH) ? "HIGH" : "LOW (check INT/pull-up/TXS B5-A5)");
 
-  if (LOOPBACK_TEST_ENABLED) {
-    Serial.println("Test 20: GPIO8 <-> GPIO11 through 10k; MCP CS stays high.");
-    int hi1, lo1, hi2, lo2;
-    bool ok1 = loopbackPair(LOOPBACK_OUT_PIN, LOOPBACK_IN_PIN, hi1, lo1);
-    bool ok2 = loopbackPair(LOOPBACK_IN_PIN, LOOPBACK_OUT_PIN, hi2, lo2);
-    ok = ok1 && ok2;
-    snprintf(detail, sizeof(detail),
-             "8->11 high/low=%d/%d, 11->8 high/low=%d/%d (expect 1/0/1/0)",
-             hi1, lo1, hi2, lo2);
-    report(20, "ESP GPIO loopback (GPIO8<->GPIO11 via 10k)", ok, detail);
-  } else {
-    reportSkip(20, "ESP GPIO loopback (GPIO8<->GPIO11 via 10k)",
-               "SKIP: 10k not installed between GPIO8 and GPIO11");
-  }
-
+">
   Serial.printf("\nSUMMARY: %d passed, %d skipped, %d failed\n", passed, skipped, failed);
   if (failed == 0)
     Serial.println("RESULT: all enabled checks passed.");

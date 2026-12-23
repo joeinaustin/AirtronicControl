@@ -233,6 +233,7 @@ static constexpr char PREFS_NAMESPACE[] = "bridge";
 static constexpr char PREFS_KEY_SSID[] = "ap_ssid";
 static constexpr char PREFS_KEY_PASS[] = "ap_pass";
 static constexpr char PREFS_KEY_LIVE[] = "live";
+static constexpr char PREFS_KEY_DEBUG[] = "debug";
 
 // Bridge state
 enum class BridgePhase : uint8_t {
@@ -278,7 +279,7 @@ uint8_t g_mcpTestEflg = 0;
 bool g_mcpTestRwOk = false;
 
 // Serial debug mode (ON by default until final release)
-static bool g_debugMode = false;
+static bool g_debugMode = true;
 
 // TWAI (500k heater) bus counters
 bool g_fireflyTwaiReady = false;   // TWAI driver ready
@@ -454,6 +455,7 @@ void loadLiveState() {
   g_phase = BridgePhase::PASSIVE_LISTEN;
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) return;
   g_liveMode = g_prefs.getBool(PREFS_KEY_LIVE, false);
+  g_debugMode = g_prefs.getBool(PREFS_KEY_DEBUG, true);
   g_prefs.end();
   if (g_liveMode) {
     g_phase = BridgePhase::LIVE;
@@ -890,22 +892,21 @@ void setMcpAcceptanceFilter(uint32_t clock) {
   (void)clock;
   if (!can) return;
 
-  // Proven autowp-mcp2515 pattern (issue #90): configure BOTH masks and ALL SIX
-  // filters, or unfiltered IDs pass. Extended 29-bit IDs; mask 0x1FFFFFFF = exact.
+  // Mask out source address (low 8 bits) so any SA matches; DGN in upper 21 bits.
   // Firefly DGNs: 0x1FFE0 ambient, 0x1FFE2 thermostat cmd, 0x1FF9C thermostat
   // status, 0x1FFF9 AC cmd, 0x1FFE3 AC status.
   const uint32_t fireflyIds[6] = {
-    0x0001FFE0UL, // ambient
-    0x0001FFE2UL, // thermostat cmd
-    0x0001FF9CUL, // thermostat status
-    0x0001FFF9UL, // AC cmd
-    0x0001FFE3UL, // AC status
-    0x0001FFE0UL  // duplicate (ambient)
+    0x1FFE0000UL, // ambient
+    0x1FFE2000UL, // thermostat cmd
+    0x1FF9C000UL, // thermostat status
+    0x1FFF9000UL, // AC cmd
+    0x1FFE3000UL, // AC status
+    0x1FFE0000UL  // duplicate (ambient)
   };
 
   bool ok = true;
-  ok = (can->setFilterMask(MCP2515::MASK0, true, 0x1FFFFFFFUL) == MCP2515::ERROR_OK) && ok;
-  ok = (can->setFilterMask(MCP2515::MASK1, true, 0x1FFFFFFFUL) == MCP2515::ERROR_OK) && ok;
+  ok = (can->setFilterMask(MCP2515::MASK0, true, 0x1FFFFF00UL) == MCP2515::ERROR_OK) && ok;
+  ok = (can->setFilterMask(MCP2515::MASK1, true, 0x1FFFFF00UL) == MCP2515::ERROR_OK) && ok;
   for (uint8_t i = 0; i < 6; i++) {
     ok = (can->setFilter((MCP2515::RXF)i, true, fireflyIds[i]) == MCP2515::ERROR_OK) && ok;
   }
@@ -1360,7 +1361,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   String cmdArgs = (sp >= 0) ? cmdStr.substring(sp + 1) : "";
   cmdArgs.trim();
 
-  if (serialSource && !g_debugMode && cmdWord != "debug" && cmdWord != "help") {
+  if (serialSource && !g_debugMode && cmdWord != "debug" && cmdWord != "help" && cmdWord != "kilover") {
     serialPrint("[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.");
     return;
   }
@@ -1368,9 +1369,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "debug") {
     if (cmdArgs == "on") {
       g_debugMode = true;
+      if (g_prefs.begin(PREFS_NAMESPACE, false)) { g_prefs.putBool(PREFS_KEY_DEBUG, true); g_prefs.end(); }
       serialPrint("[DEBUG] Debug mode ON");
     } else if (cmdArgs == "off") {
       g_debugMode = false;
+      if (g_prefs.begin(PREFS_NAMESPACE, false)) { g_prefs.putBool(PREFS_KEY_DEBUG, false); g_prefs.end(); }
       serialPrint("[DEBUG] Debug mode OFF");
     } else {
       serialPrintf("[DEBUG] Debug mode is %s", g_debugMode ? "ON" : "OFF");
@@ -1526,6 +1529,26 @@ void processBridgeCmd(const char* cmd, const char* source) {
     snprintf(g_mcpTestMsg, sizeof(g_mcpTestMsg), "Starting MCP2515 test (15s), comms=%s", g_mcpTestComms);
     serialPrint("[MCP TEST] started 15s");
     serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "mcp_loopback") {
+    if (!can) { serialPrint("[MCP LOOPBACK] MCP not ready."); serialPrint("[SERIAL] ok=0"); return; }
+    can->setNormalMode();
+    delay(5);
+    MCP2515::ERROR mr = can->setLoopbackMode();
+    if (mr != MCP2515::ERROR_OK) { serialPrintf("[MCP LOOPBACK] setLoopbackMode=%s\n", mcpErrorName(mr)); can->setListenOnlyMode(); serialPrint("[SERIAL] ok=0"); return; }
+    delay(5);
+    can_frame tx = {}; tx.can_id = 0x1FFE0000UL; tx.can_dlc = 4; tx.can_id |= CAN_EFF_FLAG;
+    tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
+    MCP2515::ERROR sr = can->sendMessage(&tx);
+    delay(10);
+    can_frame rx = {};
+    MCP2515::ERROR rr = can->readMessage(&rx);
+    can->setListenOnlyMode();
+    bool ok = (sr==MCP2515::ERROR_OK)&&(rr==MCP2515::ERROR_OK)&&(rx.can_id==tx.can_id)&&(rx.can_dlc==tx.can_dlc)&&(rx.data[0]==tx.data[0])&&(rx.data[1]==tx.data[1])&&(rx.data[2]==tx.data[2])&&(rx.data[3]==tx.data[3]);
+    serialPrintf("[MCP LOOPBACK] %s send=%s recv=%s id=0x%03X dlc=%d data=%02X%02X%02X%02X\n", ok?"PASS":"FAIL", mcpErrorName(sr), mcpErrorName(rr), rx.can_id, rx.can_dlc, rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
+    serialPrintf("[SERIAL] ok=%d\n", ok?1:0);
     return;
   }
 
@@ -1788,6 +1811,35 @@ void handleAction() {
   String cmd = server.arg("cmd");
   if (cmd.length() == 0) {
     server.send(400, "text/plain", "Missing cmd parameter");
+    return;
+  }
+  if (cmd == "kilover") {
+    server.send(200, "text/plain",
+                "KILOVER v4 library-API-filter+both-masks+all-6-filters+last250kId");
+    return;
+  }
+  if (cmd == "kilover") {
+    server.send(200, "text/plain",
+                "KILOVER v4 library-API-filter+both-masks+all-6-filters+last250kId");
+    return;
+  }
+  if (cmd == "mcp_loopback") {
+    if (!can) { server.send(200, "text/plain", "[MCP LOOPBACK] MCP not ready."); return; }
+    can->setNormalMode();
+    delay(5);
+    MCP2515::ERROR mr = can->setLoopbackMode();
+    if (mr != MCP2515::ERROR_OK) { can->setListenOnlyMode(); server.send(200, "text/plain", String("[MCP LOOPBACK] setLoopbackMode=") + mcpErrorName(mr)); return; }
+    delay(5);
+    can_frame tx = {}; tx.can_id = 0x1FFE0000UL; tx.can_dlc = 4; tx.can_id |= CAN_EFF_FLAG;
+    tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
+    MCP2515::ERROR sr = can->sendMessage(&tx);
+    delay(10);
+    can_frame rx = {};
+    MCP2515::ERROR rr = can->readMessage(&rx);
+    can->setListenOnlyMode();
+    bool ok = (sr==MCP2515::ERROR_OK)&&(rr==MCP2515::ERROR_OK)&&(rx.can_id==tx.can_id)&&(rx.can_dlc==tx.can_dlc)&&(rx.data[0]==tx.data[0])&&(rx.data[1]==tx.data[1])&&(rx.data[2]==tx.data[2])&&(rx.data[3]==tx.data[3]);
+    String detail = String(ok?"PASS":"FAIL") + " send=" + mcpErrorName(sr) + " recv=" + mcpErrorName(rr) + " id=0x" + String(rx.can_id, HEX) + " dlc=" + String(rx.can_dlc) + " data=" + String(rx.data[0],HEX) + String(rx.data[1],HEX) + String(rx.data[2],HEX) + String(rx.data[3],HEX);
+    server.send(200, "text/plain", detail);
     return;
   }
   processBridgeCmd(cmd.c_str(), "web");
@@ -2113,6 +2165,8 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
     <div style="display:flex;gap:8px">
       <button class="btn-sec" onclick="location.href='/'">Home</button>
       <button class="btn-sec" onclick="history.back()">Back</button>
+    </div>
+    <div style="margin-top:8px">
       <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px">GO LIVE (Skip Tests)</button>
     </div>
   </div>
@@ -2363,9 +2417,11 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <h3>MCP2515 (250k) Self-Test</h3>
   <p id="mcpTestDesc">Runs init attempts for 15s. After 10 consecutive failures it tries reset, CS toggle, flag clear, and 100k/500k/1M/10M SPI recovery.</p>
   <button id="mcpTestBtn" class="btn-sec" onclick="runMcpTest()">Run MCP Test (15s)</button>
+  <button id="mcpLoopbackBtn" class="btn-sec" onclick="runMcpLoopback()">Run MCP Loopback</button>
+  <button class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
   <div id="mcpTestResult" class="result none">No test run yet.</div>
-  <p style="font-size:13px">Comms: <span id="mcpTestComms">-</span> | CANSTAT=<span id="mcpTestCanStat">-</span> | EFLG=<span id="mcpTestEflg">-</span></p>
-  <pre id="mcpTestLog">No test log yet.</pre>
+  <div id="mcpTestLog" style="margin-top:8px;font-size:12px;opacity:.8"></div>
+  <div>Comms: <span id="mcpTestComms">-</span> CANSTAT: <span id="mcpTestCanStat">0x00</span> EFLG: <span id="mcpTestEflg">0x00</span></div>
 </div>
 
 <div class="card">
@@ -2417,31 +2473,46 @@ async function runMcpTest(){
   btn.disabled = true;
   res.className = 'result none';
   res.textContent = 'Running MCP2515 test for 15s...';
-  document.getElementById('mcpTestLog').textContent = '';
+  const log0 = document.getElementById('mcpTestLog'); if(log0) log0.textContent = '';
   await fetch('/api/action?cmd=mcp_test', {method:'POST'});
   const poll = setInterval(async () => {
     try{
       const r = await fetch('/api/status', {cache:'no-store'});
       const s = await r.json();
-      document.getElementById('mcpTestComms').textContent = s.mcpTestComms || '-';
-      document.getElementById('mcpTestCanStat').textContent = '0x' + (s.mcpTestCanStat||0).toString(16).toUpperCase().padStart(2,'0');
-      document.getElementById('mcpTestEflg').textContent = '0x' + (s.mcpTestEflg||0).toString(16).toUpperCase().padStart(2,'0');
-      if(s.mcpTestActive === true){
+      const c = document.getElementById('mcpTestComms'); if(c) c.textContent = s.mcpTestComms || '-';
+      const cs = document.getElementById('mcpTestCanStat'); if(cs) cs.textContent = '0x' + (s.mcpTestCanStat||0).toString(16).toUpperCase().padStart(2,'0');
+      const ef = document.getElementById('mcpTestEflg'); if(ef) ef.textContent = '0x' + (s.mcpTestEflg||0).toString(16).toUpperCase().padStart(2,'0');
+      if(s.mcpTestActive === true || s.mcpTestActive === 'true'){
         res.className = 'result warn';
         res.textContent = 'Testing... attempt ' + s.mcpTestAttempts + ', fail streak ' + s.mcpTestFailStreak + ', recovery ' + s.mcpTestRecovery;
-        document.getElementById('mcpTestLog').textContent = s.mcpTestMsg || '';
+        const log = document.getElementById('mcpTestLog'); if(log) log.textContent = s.mcpTestMsg || '';
       } else {
         clearInterval(poll);
         btn.disabled = false;
-        const ok = s.mcpTestOk === true;
+        const ok = (s.mcpTestOk === true || s.mcpTestOk === 'true');
         res.className = 'result ' + (ok ? 'ok' : 'bad');
         res.textContent = (ok ? 'PASS' : 'FAIL') + ' — ' + (s.mcpTestMsg || '');
-        document.getElementById('mcpTestLog').textContent = s.mcpTestMsg || '';
+        const log = document.getElementById('mcpTestLog'); if(log) log.textContent = s.mcpTestMsg || '';
       }
     } catch(e){}
   }, 500);
 }
-async function refresh(){
+  async function runMcpLoopback(){
+    const res = document.getElementById('mcpTestResult');
+    const btn = document.getElementById('mcpLoopbackBtn');
+    btn.disabled = true;
+    res.className = 'result none';
+    res.textContent = 'Running loopback...';
+    try{
+      const r = await fetch('/api/action?cmd=mcp_loopback', {method:'POST'});
+      const t = await r.text();
+      const ok = t.includes('PASS');
+      res.className = 'result ' + (ok ? 'ok' : 'bad');
+      res.textContent = t;
+    } catch(e){ res.className='result bad'; res.textContent='ERROR: '+e; }
+    btn.disabled = false;
+  }
+  async function refresh(){
   try{
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
@@ -2549,14 +2620,13 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
-    <div style="display:flex;gap:8px;align-items:center">
-      <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
-      <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
-    </div>
-    <button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe (500k TWAI)</button>
-    <button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>
-    <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k)</button>
-    <button class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
+  <button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>
+  <div style="display:flex;gap:8px;align-items:center">
+    <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
+    <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
+  </div>
+  <button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe (500k TWAI)</button>
+  <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k)</button>
   </div>
 </div>
 
@@ -2670,10 +2740,12 @@ a:hover{text-decoration:underline}
     <label>AP Password (leave blank to keep current)</label>
     <input id="pass" name="pass" type="password" maxlength="63">
     <p class="warn">Changing the AP will disconnect this page. Reconnect to the new network and reopen the bridge URL after saving.</p>
-    <div style="display:flex;gap:8px;margin-top:12px">
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
       <button class="btn-pri" type="submit">Save & Apply</button>
       <button type="button" class="btn-sec" onclick="location.href='/'">Cancel</button>
-      <button type="button" class="btn-red" style="margin-left:auto" onclick="if(confirm('Reset AP settings to defaults?')){fetch('/settings/reset',{method:'POST'}).then(()=>location.reload())}">Reset to Defaults</button>
+      <button type="button" class="btn-sec" onclick="fetch('/api/action?cmd=debug+on',{method:'POST'}).then(()=>location.reload())">Debug ON</button>
+  <button type="button" class="btn-sec" onclick="fetch('/api/action?cmd=debug+off',{method:'POST'}).then(()=>location.reload())">Debug OFF</button>
+  <button type="button" class="btn-red" style="margin-left:auto" onclick="if(confirm('Reset AP settings to defaults?')){fetch('/settings/reset',{method:'POST'}).then(()=>location.reload())}">Reset to Defaults</button>
     </div>
   </form>
   <p id="msg" style="margin-top:10px"></p>
