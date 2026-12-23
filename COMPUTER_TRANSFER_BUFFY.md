@@ -65,6 +65,7 @@
   - `listen250kf` → `[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS`, `[MCP MODE] NORMAL (RX-only, filters active) at 100000 Hz SPI`, `[MCP init-OK] CANSTAT=0x00 ... EFLG=0x00`, `ok=1`
   - `listen250k` → `[MCP FILTER] ACCEPT-ALL masks=0 PASS`, NORMAL at 100000 Hz SPI, `ok=1`
   - `mcp_loopback` → `[MCP LOOPBACK] PASS send=ERROR_OK recv=ERROR_OK id=0x99FFE098 dlc=4 data=DEADBEEF`, `ok=1`
+  - `mcp_test` (15 s init/recovery test) → `[MCP DIAG] comms=rw@100000`, then `[MCP TEST] OK` on repeated attempts (14+ seen), each with `[MCP FILTER] DGNS ... PASS` and NORMAL mode at 100000 Hz SPI
 - **Not tested on the bench:** live CAN traffic (filter blocking of foreign IDs on a real bus, real DGN decode, LIVE follow behavior). Next: flash and test on the ESP32-S3 on a live CAN bus.
 
 ### NOT verified yet
