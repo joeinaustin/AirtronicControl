@@ -23,8 +23,9 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Not compiled or hardware-tested in the environment that made these edits (no
-ESP32 toolchain or device). Flash in Arduino IDE and verify on the device.
+Compiled for ESP32-C3 and ESP32-S3 on 2026-12-23. Flashed and serial-tested on
+ESP32-C3 (COM3, bench, no CAN traffic): filter config PASS, NORMAL mode,
+mcp_loopback PASS. Live CAN test on ESP32-S3 is still pending.
 
 ## Architecture
 
@@ -168,13 +169,17 @@ see the last raw EFLG byte. RX overflows are counted separately.
 - Earlier bring-up (2026-12-20): B5/A5 (INT) verified; MCP2515 SPI reads
   returned `0xFF`. See `mcp2515_txs0108e_test/MCP2515_TXS0108E_BasicTest/`.
 - Kilo v4/v5 filter fixes were never confirmed on the device.
-- Buffy v6 changes were not compiled or flashed here. Flash and verify:
-  confirm `KILOVER v6 ...`, then `listen250kf` should print `[MCP FILTER]
-  DGNS ... PASS` and `[MCP MODE] NORMAL`, show only Firefly DGNs, with `rx250`
-  rising and a real `roomF` (~41 F on the bench capture).
+- Buffy v6 changes: compiled for C3 and S3. On ESP32-C3 (COM3) the sketch was
+  flashed and serial-tested: `KILOVER v6 ...` marker, `listen250kf` printed
+  `[MCP FILTER] DGNS ... PASS` and `[MCP MODE] NORMAL`, `listen250k` printed
+  `ACCEPT-ALL masks=0 PASS`, and `mcp_loopback` PASS. Live CAN traffic, real
+  DGN decode, and LIVE follow behavior are not tested yet; test them on the
+  ESP32-S3 with the live bus.
 
 ## Git
 
-Repository: `https://github.com/joeinaustin/AirtronicControl`, branch `main`.
-The Buffy-Bridge files are new, untracked files until committed and pushed.
-Transfer between computers with Git only; see `COMPUTER_TRANSFER_BUFFY.md`.
+Repository: `https://github.com/joeinaustin/AirtronicControl`. Buffy-Bridge
+v6 is committed on branch `buffy-v6` (merged to `main` later if the user wants).
+The build notes in `BUILD_ESP32S3.md` name the S3; the sketch also builds and
+runs on ESP32-C3. Transfer between computers with Git only; see
+`COMPUTER_TRANSFER_BUFFY.md`.

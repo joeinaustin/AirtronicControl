@@ -54,17 +54,23 @@
 - 250k page: both `listen250kf` (filtered) and `listen250k` (accept-all) buttons are present.
 - Tests clear prior blocking state (now also mcp test/loopback blocked in LIVE; GO LIVE/test OFF clear test state).
 
-### Compile result (local PC, 2026-12-23)
+### Compile and bench test result (local PC, 2026-12-23)
 
-- **Compile PASSED** with Arduino CLI 1.6.0 (bundled with Arduino IDE) and `esp32:esp32` core 3.3.12.
-- FQBN: `esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PSRAM=enabled,UploadSpeed=115200`.
-- Result: Sketch uses 1006359 bytes (76%) of program storage space. Global variables use 48884 bytes (14%) of dynamic memory. No warnings. No compile errors.
-- **Flash NOT done.** No board is connected: `arduino-cli board list` found no boards and Windows reports no COM ports. Plug in the ESP32-S3 SuperMini, then run the upload.
+- **Compile PASSED (ESP32-S3)** with Arduino CLI 1.6.0 (bundled with Arduino IDE) and `esp32:esp32` core 3.3.12. FQBN: `esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PSRAM=enabled,UploadSpeed=115200`. Size: 1006359 bytes (76%) flash, 48884 bytes (14%) RAM. No warnings or errors.
+- **Compile PASSED (ESP32-C3)** with FQBN `esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,UploadSpeed=115200`. Size: 1103811 bytes (84%) flash, 40208 bytes (12%) RAM.
+- **Flashed and serial-tested on ESP32-C3 (COM3).** The board on COM3 is an ESP32-C3 (the S3 target fails with "This chip is ESP32-C3, not ESP32-S3"). The sketch header says it supports both C3 and S3.
+- Serial results on the C3 (no CAN traffic on the bench):
+  - `KILOVER` → `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
+  - `STATUS` → `phase=Passive Listen ... rx250=0 ...`
+  - `listen250kf` → `[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS`, `[MCP MODE] NORMAL (RX-only, filters active) at 100000 Hz SPI`, `[MCP init-OK] CANSTAT=0x00 ... EFLG=0x00`, `ok=1`
+  - `listen250k` → `[MCP FILTER] ACCEPT-ALL masks=0 PASS`, NORMAL at 100000 Hz SPI, `ok=1`
+  - `mcp_loopback` → `[MCP LOOPBACK] PASS send=ERROR_OK recv=ERROR_OK id=0x99FFE098 dlc=4 data=DEADBEEF`, `ok=1`
+- **Not tested on the bench:** live CAN traffic (filter blocking of foreign IDs on a real bus, real DGN decode, LIVE follow behavior). Next: flash and test on the ESP32-S3 on a live CAN bus.
 
 ### NOT verified yet
 
-- All checks done before this compile were source review, register math in Python against the capture IDs, HTML/JS ID checks, and brace/paren balance. No browser view, no hardware test.
-- The sketch is not flashed. Filter blocking, decode, live bridge behavior, `/mcp-safety` page, `!` flag, and the error counter must be checked on the device.
+- Live bus tests: filter blocking on real traffic, real capture decode in the UI (ambient ~41 F, setpoint ~66 F, mode OFF/HEAT, no invalid sensor reading), live bridge follow rules, `MCP Bus Errors (EFLG)` counter and `!` flag, `/mcp-safety` page rendering.
+- No browser view of the web pages yet.
 
 ## 2. Get this on a new PC / desktop app
 
