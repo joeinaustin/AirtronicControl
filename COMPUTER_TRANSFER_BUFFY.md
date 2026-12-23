@@ -4,7 +4,7 @@
 
 - Repository: `https://github.com/joeinaustin/AirtronicControl`
 - Working branch for this work: `freebuff/31b9e05d17e70916e3848f19`
-- Last pushed commit on that branch: `efeedfc` (then this doc update commit; check `git log -1`)
+- Last pushed code commit on that branch: `e99aa8a` (this doc edit is the next commit; check `git log -1` for the tip)
 - `main` is unchanged. Merge or open a pull request when the user wants it on `main`.
 - Last updated: 2026-12-23
 - Active sketch: `Buffy-bridge/Buffy-bridge.ino` (copy of `Kilo-bridge-2ndtry/`, which was left untouched)
