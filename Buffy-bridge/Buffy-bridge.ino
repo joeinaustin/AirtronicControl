@@ -273,6 +273,12 @@ bool g_bussesConfirmed = false;
 bool g_simCoolingTest = false;
 char g_lastActionMsg[96] = "Listening passively on both buses. TX is locked until you approve it via the web UI.";
 
+// Result of the last web command (filled by processBridgeCmd for /api/action).
+char g_webReplyMsg[192] = "";
+bool g_webReplyOk = true;
+// True after mcpInitOn() succeeded at least once (chip configured by this sketch).
+bool g_mcpConfigured = false;
+
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
 bool g_mcpTestActive = false;
 uint32_t g_mcpTestStartMs = 0;
@@ -1140,6 +1146,7 @@ bool mcpInitOn(MCP2515& dev, bool filtered) {
   }
   Serial.printf("[MCP MODE] NORMAL (RX-only, filters active) at %lu Hz SPI\n", clock);
   mcpLogLive(clock, "init-OK");
+  g_mcpConfigured = true;
   return true;
 }
 
@@ -1536,23 +1543,89 @@ void addError(const char* message) {
 // ============================================================================
 // Serial command interface
 // ============================================================================
+// Shared MCP2515 loopback test for serial command and web /api/action.
+// Returns true on PASS. detail always gets a readable result line.
+bool mcpRunLoopback(char* detail, size_t detailSize) {
+  if (g_liveMode) {
+    snprintf(detail, detailSize, "[MCP LOOPBACK] Blocked: bridge is LIVE.");
+    return false;
+  }
+  if (g_mcpTestActive) {
+    snprintf(detail, detailSize, "[MCP LOOPBACK] Blocked: MCP test is running. Wait for it to finish.");
+    return false;
+  }
+  if (!g_mcpConfigured) {
+    if (!mcpInitAny(true)) {
+      snprintf(detail, detailSize,
+               "[MCP LOOPBACK] FAIL: MCP2515 init failed (comms=%s, CANSTAT=0x%02X, EFLG=0x%02X)",
+               g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg);
+      return false;
+    }
+  }
+  if (!can) {
+    snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL: MCP not ready.");
+    return false;
+  }
+  can->setNormalMode();
+  delay(5);
+  MCP2515::ERROR mr = can->setLoopbackMode();
+  if (mr != MCP2515::ERROR_OK) {
+    can->setNormalMode();
+    snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL setLoopbackMode=%s", mcpErrorName(mr));
+    return false;
+  }
+  delay(5);
+  // Use an ID that passes the Firefly DGN filter (0x19FFE098 = ambient frame).
+  can_frame tx = {}; tx.can_id = 0x19FFE098UL | CAN_EFF_FLAG; tx.can_dlc = 4;
+  tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
+  MCP2515::ERROR sr = can->sendMessage(&tx);
+  delay(10);
+  can_frame rx = {};
+  MCP2515::ERROR rr = can->readMessage(&rx);
+  can->setNormalMode();
+  bool ok = (sr==MCP2515::ERROR_OK)&&(rr==MCP2515::ERROR_OK)&&(rx.can_id==tx.can_id)&&(rx.can_dlc==tx.can_dlc)&&(rx.data[0]==tx.data[0])&&(rx.data[1]==tx.data[1])&&(rx.data[2]==tx.data[2])&&(rx.data[3]==tx.data[3]);
+  if (ok) {
+    snprintf(detail, detailSize, "[MCP LOOPBACK] PASS: frame sent and received back (id=0x%03X data=%02X%02X%02X%02X)",
+             rx.can_id, rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
+  } else {
+    snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL: frame did not come back (send=%s recv=%s id=0x%03X dlc=%d data=%02X%02X%02X%02X)",
+             mcpErrorName(sr), mcpErrorName(rr), rx.can_id, rx.can_dlc,
+             rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
+  }
+  return ok;
+}
+
 void processBridgeCmd(const char* cmd, const char* source) {
   const uint32_t now = millis();
   String cmdStr(cmd);
   cmdStr.toLowerCase();
   cmdStr.trim();
   const bool serialSource = (strcmp(source, "serial") == 0);
+  g_webReplyOk = true;
+  g_webReplyMsg[0] = '\0';
+  const auto recordReply = [&](const char* msg) {
+    if (strncmp(msg, "[SERIAL] ok=1", 13) == 0) { g_webReplyOk = true; return; }
+    if (strncmp(msg, "[SERIAL] ok=0", 13) == 0) {
+      g_webReplyOk = false;
+      const char* rest = msg + 13;
+      while (*rest == ' ') rest++;
+      if (*rest != '\0') snprintf(g_webReplyMsg, sizeof(g_webReplyMsg), "%s", rest);
+      return;
+    }
+    if (msg[0] != '\0') snprintf(g_webReplyMsg, sizeof(g_webReplyMsg), "%s", msg);
+  };
   const auto serialPrint = [&](const char* msg) {
+    recordReply(msg);
     if (serialSource) Serial.println(msg);
   };
   const auto serialPrintf = [&](const char* fmt, ...) {
-    if (!serialSource) return;
     va_list args;
     va_start(args, fmt);
     char buf[256];
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
-    Serial.println(buf);
+    recordReply(buf);
+    if (serialSource) Serial.println(buf);
   };
 
   int sp = cmdStr.indexOf(' ');
@@ -1660,6 +1733,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
         Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
       } else {
         Serial.println("MCP2515 init failed on GO LIVE.");
+        setActionMsg("GO LIVE failed: MCP2515 init failed.");
+        serialPrint("[GO LIVE] Failed: MCP2515 init failed.");
         serialPrint("[SERIAL] ok=0");
         return;
       }
@@ -1754,30 +1829,16 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_mcpTestOk = false;
     g_mcpTestLastOk = false;
     snprintf(g_mcpTestMsg, sizeof(g_mcpTestMsg), "Starting MCP2515 test (15s), comms=%s", g_mcpTestComms);
-    serialPrint("[MCP TEST] started 15s");
+    serialPrint("[MCP TEST] Started: MCP2515 self-test runs for 15 seconds.");
     serialPrint("[SERIAL] ok=1");
     return;
   }
 
   if (cmdWord == "mcp_loopback") {
-    if (g_liveMode) { serialPrint("[MCP LOOPBACK] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
-    if (!can) { serialPrint("[MCP LOOPBACK] MCP not ready."); serialPrint("[SERIAL] ok=0"); return; }
-    can->setNormalMode();
-    delay(5);
-    MCP2515::ERROR mr = can->setLoopbackMode();
-    if (mr != MCP2515::ERROR_OK) { serialPrintf("[MCP LOOPBACK] setLoopbackMode=%s\n", mcpErrorName(mr)); can->setNormalMode(); serialPrint("[SERIAL] ok=0"); return; }
-    delay(5);
-    // Use an ID that passes the Firefly DGN filter (0x19FFE098 = ambient frame).
-    can_frame tx = {}; tx.can_id = 0x19FFE098UL | CAN_EFF_FLAG; tx.can_dlc = 4;
-    tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
-    MCP2515::ERROR sr = can->sendMessage(&tx);
-    delay(10);
-    can_frame rx = {};
-    MCP2515::ERROR rr = can->readMessage(&rx);
-    can->setNormalMode();
-    bool ok = (sr==MCP2515::ERROR_OK)&&(rr==MCP2515::ERROR_OK)&&(rx.can_id==tx.can_id)&&(rx.can_dlc==tx.can_dlc)&&(rx.data[0]==tx.data[0])&&(rx.data[1]==tx.data[1])&&(rx.data[2]==tx.data[2])&&(rx.data[3]==tx.data[3]);
-    serialPrintf("[MCP LOOPBACK] %s send=%s recv=%s id=0x%03X dlc=%d data=%02X%02X%02X%02X\n", ok?"PASS":"FAIL", mcpErrorName(sr), mcpErrorName(rr), rx.can_id, rx.can_dlc, rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
-    serialPrintf("[SERIAL] ok=%d\n", ok?1:0);
+    char lb[160];
+    bool ok = mcpRunLoopback(lb, sizeof(lb));
+    serialPrint(lb);
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
   }
 
@@ -1918,7 +1979,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = true;
     g_mcpFiltered = false;
-    serialPrintf("[LISTEN250K] unfiltered listening rx250=%lu", static_cast<unsigned long>(g_250kRxCount));
+    serialPrintf("[LISTEN250K] OK: listening on 250k for all IDs (rx250=%lu)", static_cast<unsigned long>(g_250kRxCount));
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -1941,7 +2002,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = true;
     g_mcpFiltered = true;
-    serialPrintf("[LISTEN250KF] filtered listening rx250=%lu", static_cast<unsigned long>(g_250kRxCount));
+    serialPrintf("[LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=%lu)", static_cast<unsigned long>(g_250kRxCount));
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -2081,40 +2142,41 @@ void handleSettingsReset() {
   g_apReconfigureAtMs = millis() + AP_RECONFIGURE_DELAY_MS;
 }
 
+static void sendActionJson(bool ok, const char* msg) {
+  char esc[300];
+  size_t o = 0;
+  for (const char* p = msg; p && *p && o + 3 < sizeof(esc); ++p) {
+    if (*p == '"' || *p == '\\') { esc[o++] = '\\'; esc[o++] = *p; }
+    else if (*p == '\n' || *p == '\r') { esc[o++] = ' '; }
+    else { esc[o++] = *p; }
+  }
+  esc[o] = '\0';
+  char out[380];
+  snprintf(out, sizeof(out), "{\"ok\":%s,\"msg\":\"%s\"}", ok ? "true" : "false", esc);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", out);
+}
+
 void handleAction() {
   String cmd = server.arg("cmd");
   if (cmd.length() == 0) {
-    server.send(400, "text/plain", "Missing cmd parameter");
+    server.send(400, "application/json", "{\"ok\":false,\"msg\":\"Missing cmd parameter\"}");
     return;
   }
   if (cmd == "kilover") {
-    server.send(200, "text/plain",
-                "KILOVER v6 buffy-normal-mode-filter+real-dgn+decode");
+    sendActionJson(true, "KILOVER v6 buffy-normal-mode-filter+real-dgn+decode");
     return;
   }
   if (cmd == "mcp_loopback") {
-    if (g_liveMode) { server.send(200, "text/plain", "[MCP LOOPBACK] Blocked: bridge is LIVE."); return; }
-    if (!can) { server.send(200, "text/plain", "[MCP LOOPBACK] MCP not ready."); return; }
-    can->setNormalMode();
-    delay(5);
-    MCP2515::ERROR mr = can->setLoopbackMode();
-    if (mr != MCP2515::ERROR_OK) { can->setNormalMode(); server.send(200, "text/plain", String("[MCP LOOPBACK] setLoopbackMode=") + mcpErrorName(mr)); return; }
-    delay(5);
-    // Use an ID that passes the Firefly DGN filter (0x19FFE098 = ambient frame).
-    can_frame tx = {}; tx.can_id = 0x19FFE098UL | CAN_EFF_FLAG; tx.can_dlc = 4;
-    tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
-    MCP2515::ERROR sr = can->sendMessage(&tx);
-    delay(10);
-    can_frame rx = {};
-    MCP2515::ERROR rr = can->readMessage(&rx);
-    can->setNormalMode();
-    bool ok = (sr==MCP2515::ERROR_OK)&&(rr==MCP2515::ERROR_OK)&&(rx.can_id==tx.can_id)&&(rx.can_dlc==tx.can_dlc)&&(rx.data[0]==tx.data[0])&&(rx.data[1]==tx.data[1])&&(rx.data[2]==tx.data[2])&&(rx.data[3]==tx.data[3]);
-    String detail = String(ok?"PASS":"FAIL") + " send=" + mcpErrorName(sr) + " recv=" + mcpErrorName(rr) + " id=0x" + String(rx.can_id, HEX) + " dlc=" + String(rx.can_dlc) + " data=" + String(rx.data[0],HEX) + String(rx.data[1],HEX) + String(rx.data[2],HEX) + String(rx.data[3],HEX);
-    server.send(200, "text/plain", detail);
+    char lb[160];
+    bool ok = mcpRunLoopback(lb, sizeof(lb));
+    sendActionJson(ok, lb);
     return;
   }
   processBridgeCmd(cmd.c_str(), "web");
-  server.send(200, "text/plain", "OK");
+  const char* reply = g_webReplyMsg[0] ? g_webReplyMsg : g_lastActionMsg;
+  if (!g_webReplyOk && g_webReplyMsg[0]) snprintf(g_lastActionMsg, sizeof(g_lastActionMsg), "%s", g_webReplyMsg);
+  sendActionJson(g_webReplyOk, reply);
 }
 
 void handleStatus() {
@@ -2295,6 +2357,8 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
   .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
   .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
   .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  .result{padding:8px 12px;border-radius:8px;margin:8px 0 0;font-size:13px;background:#374151;color:#9ca3af}
+  .result.ok{background:#065f46;color:#a7f3d0}.result.bad{background:#7f1d1d;color:#fecaca}
   button{border:0;border-radius:10px;padding:28px 40px;font-weight:900;cursor:pointer;font-size:20px;min-height:72px;min-width:200px;display:block;width:100%;margin:10px 0}
   button:active{transform:scale(0.97)}
   .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#4f46e5;color:#fff}
@@ -2316,6 +2380,7 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
     <div><span id="homeLiveLabel" class="badge bad">IDLE</span> — Bridge TX</div>
     <button id="homeLiveBtn" class="btn-live">GO LIVE</button>
   </div>
+  <div id="cmdResult" class="result">No command sent yet.</div>
 </div>
 <div class="card">
   <h2 style="margin-top:0">Firefly &rarr; Espar Bridge</h2>
@@ -2351,10 +2416,29 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
   <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
 </div>
 <script>
+async function postCmd(cmd){
+  try {
+    const r = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+    const t = await r.text();
+    try { return JSON.parse(t); } catch(e) { return {ok: r.ok, msg: t || ('HTTP ' + r.status)}; }
+  } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
+}
+function cleanMsg(msg){
+  return String(msg || '').trim().replace(/^(?:\[[A-Za-z0-9 _.-]+\]\s*)+/, '');
+}
+function showCmdResult(id, j){
+  const d = document.getElementById(id);
+  if(!d) return;
+  d.className = 'result ' + (j.ok ? 'ok' : 'bad');
+  d.textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
+}
 async function act(cmd){
   const btn = document.getElementById('homeLiveBtn');
   btn.disabled = true;
-  await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+  const d = document.getElementById('cmdResult');
+  if(d){ d.className='result'; d.textContent='Sending "' + cmd + '"...'; }
+  const j = await postCmd(cmd);
+  showCmdResult('cmdResult', j);
   btn.disabled = false;
   refresh();
 }
@@ -2425,6 +2509,8 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
   .entity-box h3{grid-column:1/-1}
   .warnflag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:50%;background:#92400e;color:#fde68a;font-weight:900;text-decoration:none;font-size:12px}
   .warnflag:hover{background:#b45309}
+  .result{padding:8px 12px;border-radius:8px;margin:8px 0 0;font-size:13px;background:#374151;color:#9ca3af}
+  .result.ok{background:#065f46;color:#a7f3d0}.result.bad{background:#7f1d1d;color:#fecaca}
 </style>
 </head>
 <body>
@@ -2446,6 +2532,7 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
   <div class="msg" id="msgLine">Listening passively on both buses. TX is locked until you approve it via the web UI.</div>
+  <div id="cmdResult" class="result">No command sent yet.</div>
 </div>
 
 <div class="card">
@@ -2515,12 +2602,29 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
 
 <script>
 function el(id){return document.getElementById(id);}
-async function act(cmd){
-  const isOff = cmd.includes('test_off');
-  document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
+async function postCmd(cmd){
   try {
-    const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
-    const t = await res.text();
+    const r = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+    const t = await r.text();
+    try { return JSON.parse(t); } catch(e) { return {ok: r.ok, msg: t || ('HTTP ' + r.status)}; }
+  } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
+}
+function cleanMsg(msg){
+  return String(msg || '').trim().replace(/^(?:\[[A-Za-z0-9 _.-]+\]\s*)+/, '');
+}
+function showCmdResult(id, j){
+  const d = document.getElementById(id);
+  if(!d) return;
+  d.className = 'result ' + (j.ok ? 'ok' : 'bad');
+  d.textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
+}
+async function act(cmd){
+  document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
+  const d = document.getElementById('cmdResult');
+  if(d){ d.className='result'; d.textContent='Sending "' + cmd + '"...'; }
+  try {
+    const j = await postCmd(cmd);
+    showCmdResult('cmdResult', j);
   } finally {
     document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
     refresh();
@@ -2700,6 +2804,7 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <button id="mcpLoopbackBtn" class="btn-sec" onclick="runMcpLoopback()">Run MCP Loopback</button>
   <button class="btn-sec" onclick="act('listen250kf')">Listen 250k Filtered (Firefly IDs Only)</button>
   <button class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
+  <div id="cmdResult250k" class="result none">No command sent yet.</div>
   <div id="mcpTestResult" class="result none">No test run yet.</div>
   <div id="mcpTestLog" style="margin-top:8px;font-size:12px;opacity:.8"></div>
   <div>Comms: <span id="mcpTestComms">-</span> CANSTAT: <span id="mcpTestCanStat">0x00</span> EFLG: <span id="mcpTestEflg">0x00</span></div>
@@ -2730,12 +2835,29 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 <div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
 
 <script>
-async function act(cmd){
-  const isOff = cmd.includes('test_off');
-  document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
+async function postCmd(cmd){
   try {
-    const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
-    const t = await res.text();
+    const r = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+    const t = await r.text();
+    try { return JSON.parse(t); } catch(e) { return {ok: r.ok, msg: t || ('HTTP ' + r.status)}; }
+  } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
+}
+function cleanMsg(msg){
+  return String(msg || '').trim().replace(/^(?:\[[A-Za-z0-9 _.-]+\]\s*)+/, '');
+}
+function showCmdResult(id, j){
+  const d = document.getElementById(id);
+  if(!d) return;
+  d.className = 'result ' + (j.ok ? 'ok' : 'bad');
+  d.textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
+}
+async function act(cmd){
+  document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
+  const d = document.getElementById('cmdResult250k');
+  if(d){ d.className='result none'; d.textContent='Sending "' + cmd + '"...'; }
+  try {
+    const j = await postCmd(cmd);
+    showCmdResult('cmdResult250k', j);
   } finally {
     document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
     refresh();
@@ -2756,7 +2878,13 @@ async function runMcpTest(){
   res.className = 'result none';
   res.textContent = 'Running MCP2515 test for 15s...';
   const log0 = document.getElementById('mcpTestLog'); if(log0) log0.textContent = '';
-  await fetch('/api/action?cmd=mcp_test', {method:'POST'});
+  const j0 = await postCmd('mcp_test');
+  if(!j0.ok){
+    res.className = 'result bad';
+    res.textContent = 'FAIL — ' + (cleanMsg(j0.msg) || 'MCP test was not started.');
+    btn.disabled = false;
+    return;
+  }
   const poll = setInterval(async () => {
     try{
       const r = await fetch('/api/status', {cache:'no-store'});
@@ -2785,13 +2913,11 @@ async function runMcpTest(){
     btn.disabled = true;
     res.className = 'result none';
     res.textContent = 'Running loopback...';
-    try{
-      const r = await fetch('/api/action?cmd=mcp_loopback', {method:'POST'});
-      const t = await r.text();
-      const ok = t.includes('PASS');
-      res.className = 'result ' + (ok ? 'ok' : 'bad');
-      res.textContent = t;
-    } catch(e){ res.className='result bad'; res.textContent='ERROR: '+e; }
+    const j = await postCmd('mcp_loopback');
+    let txt = cleanMsg(j.msg).replace(/^(PASS|FAIL)\s*[: ]?\s*/, '');
+    res.className = 'result ' + (j.ok ? 'ok' : 'bad');
+    res.textContent = (j.ok ? 'LOOPBACK PASS' : 'LOOPBACK FAIL') + (txt ? ' — ' + txt : '');
+    refresh();
     btn.disabled = false;
   }
   async function refresh(){
@@ -2898,6 +3024,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
 <div class="card">
   <h3>Last Test Result</h3>
   <div id="testResult500k" class="result none">No test run yet.</div>
+  <div id="cmdResult500k" class="result none">No command sent yet.</div>
 </div>
 
 <div class="card">
@@ -2920,12 +3047,29 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <script>
-async function act(cmd){
-  const isOff = cmd.includes('test_off');
-  document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
+async function postCmd(cmd){
   try {
-    const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
-    const t = await res.text();
+    const r = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+    const t = await r.text();
+    try { return JSON.parse(t); } catch(e) { return {ok: r.ok, msg: t || ('HTTP ' + r.status)}; }
+  } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
+}
+function cleanMsg(msg){
+  return String(msg || '').trim().replace(/^(?:\[[A-Za-z0-9 _.-]+\]\s*)+/, '');
+}
+function showCmdResult(id, j){
+  const d = document.getElementById(id);
+  if(!d) return;
+  d.className = 'result ' + (j.ok ? 'ok' : 'bad');
+  d.textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
+}
+async function act(cmd){
+  document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
+  const d = document.getElementById('cmdResult500k');
+  if(d){ d.className='result none'; d.textContent='Sending "' + cmd + '"...'; }
+  try {
+    const j = await postCmd(cmd);
+    showCmdResult('cmdResult500k', j);
   } finally {
     document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
     refresh();
@@ -2960,8 +3104,10 @@ async function refresh(){
     const resDiv = el('testResult500k');
     if(s.lastTestMs > 0){
       const ok = s.lastTestOk === 'true';
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Safe OFF probe','temp-only-bridge':'Temp-only bridge'};
+      const nm = names[s.lastTestCmd] || s.lastTestCmd;
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
-      resDiv.textContent = s.lastTestCmd + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)');
+      resDiv.textContent = nm + (ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.');
     } else {
       resDiv.className = 'result none';
       resDiv.textContent = 'No test run yet.';
@@ -3027,19 +3173,53 @@ a:hover{text-decoration:underline}
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
       <button class="btn-pri" type="submit">Save & Apply</button>
       <button type="button" class="btn-sec" onclick="location.href='/'">Cancel</button>
-      <button type="button" class="btn-sec" onclick="fetch('/api/action?cmd=debug+on',{method:'POST'}).then(()=>location.reload())">Debug ON</button>
-  <button type="button" class="btn-sec" onclick="fetch('/api/action?cmd=debug+off',{method:'POST'}).then(()=>location.reload())">Debug OFF</button>
-  <button type="button" class="btn-red" style="margin-left:auto" onclick="if(confirm('Reset AP settings to defaults?')){fetch('/settings/reset',{method:'POST'}).then(()=>location.reload())}">Reset to Defaults</button>
+      <button type="button" class="btn-sec" onclick="setDebug('on')">Debug ON</button>
+  <button type="button" class="btn-sec" onclick="setDebug('off')">Debug OFF</button>
+  <button type="button" class="btn-red" style="margin-left:auto" onclick="resetAp()">Reset to Defaults</button>
     </div>
   </form>
+  <p id="dbgState" style="margin-top:10px">Debug mode: ...</p>
   <p id="msg" style="margin-top:10px"></p>
 </div>
 <script>
+function showMsg(ok, text){
+  const msg = document.getElementById('msg');
+  msg.style.color = ok ? '#a7f3d0' : '#fecaca';
+  msg.textContent = (ok ? 'PASS: ' : 'FAIL: ') + text;
+}
+async function postCmd(cmd){
+  try {
+    const r = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+    const t = await r.text();
+    try { return JSON.parse(t); } catch(e) { return {ok: r.ok, msg: t || ('HTTP ' + r.status)}; }
+  } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
+}
+async function loadDebug(){
+  try{
+    const r = await fetch('/api/status', {cache:'no-store'});
+    const s = await r.json();
+    document.getElementById('dbgState').textContent = 'Debug mode: ' + (s.debugMode === 'true' ? 'ON' : 'OFF');
+  }catch(e){}
+}
+async function setDebug(state){
+  const j = await postCmd('debug ' + state);
+  showMsg(j.ok, (j.msg || '').replace(/^\[[A-Za-z0-9 _.-]+\]\s*/, ''));
+  loadDebug();
+}
+async function resetAp(){
+  if(!confirm('Reset AP settings to defaults?')) return;
+  try{
+    const r = await fetch('/settings/reset', {method:'POST'});
+    const t = await r.text();
+    if(r.ok){ showMsg(true, 'AP settings reset to defaults. Reconnect to the default AP and reload.'); }
+    else { showMsg(false, 'Reset failed: ' + t); }
+  }catch(e){ showMsg(false, 'Reset failed: ' + e); }
+}
 async function load(){
   const r = await fetch('/api/settings');
   const j = await r.json();
   document.getElementById('ssid').value = j.ssid || '';
-  document.getElementById('msg').textContent = j.msg || '';
+  loadDebug();
 }
 document.getElementById('settingsForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
@@ -3048,11 +3228,12 @@ document.getElementById('settingsForm').addEventListener('submit', async (e)=>{
   const form = new FormData();
   form.append('ssid', ssid);
   form.append('pass', pass);
-  const r = await fetch('/settings/save', {method:'POST', body:form});
-  const t = await r.text();
-  const msg = document.getElementById('msg');
-  if(r.ok){ msg.style.color='#a7f3d0'; msg.textContent = 'Saved. Reconnect to AP "' + ssid + '" and reload.'; setTimeout(()=>location.href='/', 1500); }
-  else { msg.style.color='#fecaca'; msg.textContent = 'Save failed: ' + t; }
+  try{
+    const r = await fetch('/settings/save', {method:'POST', body:form});
+    const t = await r.text();
+    if(r.ok){ showMsg(true, 'Saved. Reconnect to AP "' + ssid + '" and reload.'); setTimeout(()=>location.href='/', 1500); }
+    else { showMsg(false, 'Save failed: ' + t); }
+  }catch(e){ showMsg(false, 'Save failed: ' + e); }
 });
 load();
 </script>
@@ -3226,15 +3407,30 @@ const char DEBUG_HTML[] PROGMEM = R"rawliteral(
 </div>
 <script>
 function el(id){return document.getElementById(id);}
+async function postCmd(cmd){
+  try {
+    const r = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+    const t = await r.text();
+    try { return JSON.parse(t); } catch(e) { return {ok: r.ok, msg: t || ('HTTP ' + r.status)}; }
+  } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
+}
+function cleanMsg(msg){
+  return String(msg || '').trim().replace(/^(?:\[[A-Za-z0-9 _.-]+\]\s*)+/, '');
+}
 async function toggleDbg(state){
-  el('dbgState').textContent = state.toUpperCase();
-  el('dbgOut').textContent = 'DEBUG ' + state.toUpperCase() + ' — serial commands ' + (state==='on'?'accepted':'blocked') + '.';
+  el('dbgOut').textContent = 'Sending DEBUG ' + state.toUpperCase() + '...';
+  const j = await postCmd('debug ' + state);
+  el('dbgOut').textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
+  refresh();
 }
 async function sendDbg(){
   const cmd = el('dbgCmd').value.trim();
-  if(!cmd) return;
-  el('dbgOut').textContent = '> ' + cmd + '\n(send via Serial Monitor — this page is a UI placeholder)';
+  if(!cmd) { el('dbgOut').textContent = 'Type a command first.'; return; }
+  el('dbgOut').textContent = '> ' + cmd + '\nSending...';
+  const j = await postCmd(cmd);
+  el('dbgOut').textContent = '> ' + cmd + '\n' + (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
   el('dbgCmd').value = '';
+  refresh();
 }
 async function refresh(){
   try{

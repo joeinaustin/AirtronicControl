@@ -54,6 +54,13 @@
 - 250k page: both `listen250kf` (filtered) and `listen250k` (accept-all) buttons are present.
 - Tests clear prior blocking state (now also mcp test/loopback blocked in LIVE; GO LIVE/test OFF clear test state).
 
+12. **UI button feedback (new, 2026-12-23):**
+    - `/api/action` now returns JSON `{"ok":true|false,"msg":"..."}` for every command (including `kilover`, `mcp_loopback`, and `processBridgeCmd` commands). `processBridgeCmd` records the result of each command for web replies (`g_webReplyOk`, `g_webReplyMsg`), and on a failure the message is copied into `g_lastActionMsg` so the status message shows the reason.
+    - Every page has a result box that shows `PASS: ...` (green) or `FAIL: ...` (red) after a button press, with the technical detail kept after a plain result: Home and Bridge (`cmdResult`), 250k test (`cmdResult250k`), 500k test (`cmdResult500k`), Settings (`msg`, Debug state line, reset message), Debug page (`dbgOut`, and Send now posts the command to `/api/action`).
+    - `runMcpTest()` shows FAIL right away if the server refuses to start the test. `runMcpLoopback()` shows `LOOPBACK PASS — ...` or `LOOPBACK FAIL — ...`.
+    - `mcpRunLoopback()` is shared by serial and web. It refuses while the MCP test is running, and runs `mcpInitAny(true)` first if the sketch has not configured the chip yet (`g_mcpConfigured`).
+    - Messages were made human readable: `listen250kf`/`listen250k` start lines, `mcp_test` start line, loopback PASS/FAIL detail, and the 500k Last Test Result names.
+
 ### Compile and bench test result (local PC, 2026-12-23)
 
 - **Compile PASSED (ESP32-S3)** with Arduino CLI 1.6.0 (bundled with Arduino IDE) and `esp32:esp32` core 3.3.12. FQBN: `esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PSRAM=enabled,UploadSpeed=115200`. Size: 1006359 bytes (76%) flash, 48884 bytes (14%) RAM. No warnings or errors.
@@ -66,6 +73,8 @@
   - `listen250k` → `[MCP FILTER] ACCEPT-ALL masks=0 PASS`, NORMAL at 100000 Hz SPI, `ok=1`
   - `mcp_loopback` → `[MCP LOOPBACK] PASS send=ERROR_OK recv=ERROR_OK id=0x99FFE098 dlc=4 data=DEADBEEF`, `ok=1`
   - `mcp_test` (15 s init/recovery test) → `[MCP DIAG] comms=rw@100000`, then `[MCP TEST] OK` on repeated attempts (14+ seen), each with `[MCP FILTER] DGNS ... PASS` and NORMAL mode at 100000 Hz SPI
+  - After the UI feedback change (recompiled for C3 and S3, flashed to C3 COM3): `listen250kf` → `[LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=0)`; `mcp_loopback` → `[MCP LOOPBACK] PASS: frame sent and received back (id=0x99FFE098 data=DEADBEEF)`. C3 size 1109515 bytes (84%) flash, 40408 bytes (12%) RAM; S3 size 1011731 bytes (77%) flash, 49076 bytes (14%) RAM.
+  - Web buttons were not clicked in a browser from this PC (it is not connected to the bridge AP). Check the `/`, `/bridge`, `/test-250k`, `/test-500k`, `/settings`, `/debug` result boxes after a button press.
 - **Not tested on the bench:** live CAN traffic (filter blocking of foreign IDs on a real bus, real DGN decode, LIVE follow behavior). Next: flash and test on the ESP32-S3 on a live CAN bus.
 
 ### NOT verified yet
