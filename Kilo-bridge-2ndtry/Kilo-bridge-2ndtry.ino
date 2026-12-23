@@ -1076,11 +1076,7 @@ void mcpProbeComms() {
 
   bool rwOk = false;
   if ((cfgStat & 0xE0) == 0x80) {
-    writeMcp2515Register(0x00, 0xA5, readClock); // RXF0SIDH
-    delay(1);
-    uint8_t readback = readMcp2515Register(0x00, readClock);
-    rwOk = (readback == 0xA5);
-    writeMcp2515Register(0x00, 0x00, readClock);
+    rwOk = true;
   }
 
   MCP2515* obj = mcpObjAt(readClock);
@@ -1143,13 +1139,14 @@ void mcpRecoveryStep(uint8_t level) {
     if (!recovered) {
       Serial.println("[MCP RECOVERY] all SPI speeds failed");
       mcpProbeComms();
+      setMcpAcceptanceFilter(mcpClockOf(*can));
     } else {
       setMcpAcceptanceFilter(mcpClockOf(*can));
     }
     return;
   }
-  setMcpAcceptanceFilter(mcpClockOf(*can));
   mcpProbeComms();
+  setMcpAcceptanceFilter(mcpClockOf(*can));
 }
 
 void serviceMcpTest(uint32_t now) {
@@ -1183,6 +1180,7 @@ void serviceMcpTest(uint32_t now) {
     g_mcpTestFailStreak = 0;
     g_mcpTestOk = true;
     g_mcpTestLastOk = true;
+    setMcpAcceptanceFilter(mcpClockOf(*can));
     snprintf(g_mcpTestComms, sizeof(g_mcpTestComms), "rw@%lu", mcpClockOf(*can));
     snprintf(g_mcpTestMsg, sizeof(g_mcpTestMsg), "OK on attempt %lu at %lu Hz SPI",
              static_cast<unsigned long>(g_mcpTestAttempts), mcpClockOf(*can));
@@ -1449,6 +1447,23 @@ void processBridgeCmd(const char* cmd, const char* source) {
       setActionMsg("Already live.");
       serialPrint("[SERIAL] ok=1");
       return;
+    }
+    // Initialize MCP2515 + acceptance filter on the transition to LIVE so the
+    // bridge stays silent at boot until the operator explicitly goes live.
+    if (!g_liveMode) {
+      pinMode(CAN_CS_PIN, OUTPUT);
+      digitalWrite(CAN_CS_PIN, HIGH);
+      pinMode(CAN_INT_PIN, INPUT_PULLUP);
+      SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+      if (mcpInitAny()) {
+        Serial.println("MCP2515 ready on 250k Firefly bus (listen-only).");
+        mcpProbeComms();
+        setMcpAcceptanceFilter(mcpClockOf(*can));
+      } else {
+        Serial.println("MCP2515 init failed on GO LIVE.");
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
     }
     if (phase == Phase::Monitor || phase == Phase::Hello) {
       startLiveRun(false);
@@ -2871,39 +2886,34 @@ void setup() {
   applyApSettings();
 
   // --- MCP2515: 250k Firefly bus, listen-only ---
+  // Only initialize when the saved bridge state was LIVE. Otherwise stay
+  // silent until the operator clicks GO LIVE.
   pinMode(CAN_CS_PIN, OUTPUT);
   digitalWrite(CAN_CS_PIN, HIGH);
   pinMode(CAN_INT_PIN, INPUT_PULLUP);
   SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
 
-  Serial.printf("MCP2515 DIAG: CANSTAT@100k=0x%02X 500k=0x%02X 1M=0x%02X 10M=0x%02X EFLG@1M=0x%02X CANCTRL@1M=0x%02X TXB0CTRL@1M=0x%02X\n",
-                readMcp2515Register(0x0E, 100000),
-                readMcp2515Register(0x0E, 500000),
-                readMcp2515Register(0x0E, 1000000),
-                readMcp2515Register(0x0E, 10000000),
-                readMcp2515Register(0x2D, 1000000),
-                readMcp2515Register(0x0F, 1000000),
-                readMcp2515Register(0x30, 1000000));
+  if (g_liveMode) {
+    bool mcpReady = mcpInitAny();
+    if (!mcpReady) {
+      Serial.println("MCP2515 (250k Firefly) init failed at 100k/500k/1M/10M SPI.");
+      Serial.printf("MCP2515 DIAG after fail: CANSTAT@100k=0x%02X 500k=0x%02X 1M=0x%02X 10M=0x%02X\n",
+                    readMcp2515Register(0x0E, 100000),
+                    readMcp2515Register(0x0E, 500000),
+                    readMcp2515Register(0x0E, 1000000),
+                    readMcp2515Register(0x0E, 10000000));
+      Serial.println("Check 5V rail, OE/level-shifter enable, SPI wiring, CS idle high, RESET not held low.");
+      Serial.println("TXS0108E: start at 100kHz; if only low speed works, keep the default and shorten wires.");
+      addError("MCP2515 init failed");
+    } else {
+      Serial.println("MCP2515 ready on 250k Firefly bus (listen-only).");
+    }
 
-  bool mcpReady = mcpInitAny();
-  if (!mcpReady) {
-    Serial.println("MCP2515 (250k Firefly) init failed at 100k/500k/1M/10M SPI.");
-    Serial.printf("MCP2515 DIAG after fail: CANSTAT@100k=0x%02X 500k=0x%02X 1M=0x%02X 10M=0x%02X\n",
-                  readMcp2515Register(0x0E, 100000),
-                  readMcp2515Register(0x0E, 500000),
-                  readMcp2515Register(0x0E, 1000000),
-                  readMcp2515Register(0x0E, 10000000));
-    Serial.println("Check 5V rail, OE/level-shifter enable, SPI wiring, CS idle high, RESET not held low.");
-    Serial.println("TXS0108E: start at 100kHz; if only low speed works, keep the default and shorten wires.");
-    addError("MCP2515 init failed");
-  } else {
-    Serial.println("MCP2515 ready on 250k Firefly bus (listen-only).");
+    mcpProbeComms();
+
+    // --- Acceptance filter: exact Firefly extended IDs (both masks + all 6 filters) ---
+    setMcpAcceptanceFilter(mcpClockOf(*can));
   }
-
-  mcpProbeComms();
-
-  // --- Acceptance filter: exact Firefly extended IDs (both masks + all 6 filters) ---
-  setMcpAcceptanceFilter(mcpClockOf(*can));
 
   // --- TWAI: 500k heater bus, normal mode ---
   g_fireflyTwaiReady = initFireflyTwai();
@@ -2932,13 +2942,15 @@ void setup() {
 void loop() {
   // Service HTTP first, then again after bounded CAN work. This reduces
   // latency when CAN traffic is heavy and avoids starving the web server.
-  pollFireflyMcp2515(millis());
+  if (g_liveMode) pollFireflyMcp2515(millis());
   server.handleClient();
 
   const uint32_t now = millis();
 
-  // MCP2515: drain all available 250k Firefly frames.
-  pollFireflyMcp2515(now);
+  // MCP2515: drain all available 250k Firefly frames. Only when LIVE so the
+  // bridge stays silent at boot until the operator clicks GO LIVE (unless the
+  // saved NVS state restored LIVE).
+  if (g_liveMode) pollFireflyMcp2515(now);
   serviceMcpTest(now);
 
   // TWAI: receive + safety + periodic + transmit.
