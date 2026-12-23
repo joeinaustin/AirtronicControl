@@ -120,7 +120,9 @@ reads every register back, then `setNormalMode()` verifies CANSTAT opmode 0x00.
 
 Register math check (real capture IDs): `0x19FFE29A`, `0x19FF9C9A`,
 `0x19FEF99F`, `0x19FFE098` match; foreign `0x18FF968E` is rejected.
-Expected readback: mask `E3 FF FF 00`, filter `1FFE2` = `E3 FF E2 00`.
+Expected readback: mask `1F E3 FF 00` (mask SIDL compared with `& 0xE3`),
+filter `1FFE2` = `0F EB E2 00`, filter `1FF9C` = `0F EB 9C 00`.
+The firmware prints `[MCP FILTER] ... PASS` or `FAIL` after reading every byte.
 
 ## MCP2515 bus errors (error frames)
 

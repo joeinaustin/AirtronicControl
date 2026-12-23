@@ -1,218 +1,146 @@
 # Computer transfer — Buffy-Bridge (AirtronicControl)
 
-**Purpose:** Move the Buffy-Bridge work between computers using **GitHub only**.
-If it is not on `main`, it does not exist on the other machine.
+**Purpose:** Full handoff for the Buffy-Bridge work. A new chat, another computer, or the desktop app must be able to continue from this file alone, using GitHub.
 
 - Repository: `https://github.com/joeinaustin/AirtronicControl`
-- Branch: `main`
+- Working branch for this work: `freebuff/31b9e05d17e70916e3848f19`
+- Last pushed commit on that branch: `efeedfc` (then this doc update commit; check `git log -1`)
+- `main` is unchanged. Merge or open a pull request when the user wants it on `main`.
 - Last updated: 2026-12-23
-- Active sketch for this work: `Buffy-bridge/Buffy-bridge.ino`
-  (copy of `Kilo-bridge-2ndtry/`, which was left untouched).
-- Board: ESP32-S3 SuperMini, USB CDC on boot, 115200 baud.
+- Active sketch: `Buffy-bridge/Buffy-bridge.ino` (copy of `Kilo-bridge-2ndtry/`, which was left untouched)
+- Do not edit `Kilo-bridge-2ndtry/` or `COMPUTER_TRANSFER.md` for Buffy work. Edit only `Buffy-bridge/` and this file.
+- Board: ESP32-S3 SuperMini, USB CDC on boot, 115200 baud. Arduino IDE + `autowp/autowp-mcp2515@1.3.1`.
 
-> **IMPORTANT — GitHub-only transfer.** Transfer **ALL** project directories with
-> `git push` / `git pull`. Do **not** copy via USB, email, chat, or any
-> out-of-band method. If it is not on GitHub, treat it as nonexistent.
+> **HANDOFF RULE — always update this file before any push or update.** The user requires this on every push or update. Write the current branch, the last commit, what is done, what is not verified, and exact next steps. Then commit and push `Buffy-bridge/` and this file.
 
-> **NOTE (2026-12-23):** The Buffy-Bridge edits below are in this chat's working
-> tree only. They were **not committed or pushed** (the user did not ask to
-> commit). Before switching computers, review `git status`, then commit and push
-> `Buffy-bridge/` and `COMPUTER_TRANSFER_BUFFY.md`.
+> **GitHub-only transfer.** Transfer all project files with `git push` / `git pull`. Do not copy via USB, email, or chat. If it is not on GitHub, treat it as nonexistent.
 
-## 1. First time on a new computer
+## 1. Current state (read this first)
 
-Prerequisites: Git for Windows, VS Code, Arduino IDE with the ESP32 Arduino
-core, and the `autowp/autowp-mcp2515@1.3.1` library.
+### Done and in this branch
+
+1. `Buffy-bridge/` is a copy of `Kilo-bridge-2ndtry/` with all v5 and v6 changes.
+2. **Filter root cause fixed.** MCP2515 Listen-Only mode receives all valid and invalid frames **regardless of filters and masks** (datasheet DS20001801K, section 10.3). Old code always called `setListenOnlyMode()` after writing filters, so filters never had an effect. v6 uses **Normal mode** for all RX paths. Filters only work in Normal mode.
+3. **Filter config is verified by readback.** `setMcpFilterConfig()` enters Configuration mode, writes both masks and all 6 filters, reads every byte back, prints `[MCP FILTER] PASS` or `FAIL`. `mcpInitOn()` then calls `setNormalMode()` and checks CANSTAT opmode `0x00`.
+4. **Filter values corrected against the real capture** (`EsparWebController/captures/firefly250kheat70heat75offheat.asc`, same bus as the user's device):
+   - Mask `0x03FFFF00` (18 DGN bits only; priority and source address ignored).
+   - Filter word = `DGN << 8`.
+   - 6 DGNs: `1FFE2, 1FF9C, 1FEF9, 1FFE0, 1FFE3, 1FFF9`.
+   - Real IDs `0x19FFE29A`, `0x19FF9C9A`, `0x19FEF99F`, `0x19FFE098` match. Foreign `0x18FF968E` is rejected.
+   - Register readback expected: mask `1F E3 FF 00` (mask SIDL bits 4:2 are unimplemented; compare masks SIDL with `& 0xE3`), filter `1FFE2` = `0F EB E2 00`, filter `1FF9C` = `0F EB 9C 00`.
+5. **Real decode implemented** (legacy layout kept as fallback):
+   - `0x1FFE2` THERMOSTAT_STATUS_1: `data[0]` = `0x81`/`0x91`, `data[1] & 0x0F` = opMode (`0` OFF, `1` COOL, `2` HEAT), `data[3..4]` = heat setpoint (RV-C temp). Sets `g_fireflyDesiredMode` (HEAT only when opMode==2) and setpoint in F.
+   - `0x1FF9C` THERMOSTAT_AMBIENT_STATUS: `data[1..2]` = ambient temp. `data[0]=1` is the valid zone sensor; invalid sensor (`data[0]=2`, raw ~`0x1845`) fails `rvcTempValid()`.
+   - `0x1FEF9` THERMOSTAT_COMMAND_1: timestamp/diagnostic only. Do not take mode or setpoint from it (`data[1]=0xFF`).
+   - `0x1FFE0` legacy ambient (when `data[0]==0`) is kept as fallback.
+   - Capture check: valid ambient ≈ `0x22BB` → ~41 F; status setpoints `0x2484` ≈ 66 F, etc.
+6. **Heater payload fixed.** `0x54` HEAT setpoint is Celsius×10 (`fahrenheitToHeaterSetpointRaw()`, 80 F → 267, matching `fireflybridge_twai_web/heater_control_core.h`). Room word is `(C+50)*10` from Firefly ambient. `0x65` status burst sends `roomLo, roomHi, burst index`.
+7. **LIVE bridge follows the Firefly** (`servicePeriodic` + `liveBridgeWantsHeat`): HEAT only when thermostat is fresh (30 s), `g_fireflyDesiredMode == HEAT`, no cooling, ambient fresh, setpoint present and settled 30 s; OFF for 12 s before each OFF→HEAT edge; `canMakeControlChange()` rate limits (15 s min interval, 2 changes/min). Manual `test_heat`/`HEAT` path uses `g_heatTestRunning` and still works when not LIVE.
+8. **Safety:** the 90 s "heater did not report HEATING" stop applies to manual HEAT tests only, not LIVE. `listen250k`, `listen250kf`, `test_off`, `test_heat`, `mcp_test`, `mcp_loopback` are blocked while LIVE. GO LIVE clears sim cooling, listen state, and any running MCP test; Test OFF clears sim cooling and cancels a running MCP test.
+9. **Earlier v5 fixes kept:** poll MCP2515 when `g_liveMode || g_mcpListening`; `listen250k` and `listen250kf` always full re-init; RX drain capped at 32 frames/pass; no filter register clobber in `mcpProbeComms`; recovery re-applies filter.
+10. **MCP bus error counter + safety page (new):**
+    - `g_mcpErrEvents` counts each new non-overflow MCP2515 EFLG error episode (EWARN `0x01`, RXWAR `0x02`, TXWAR `0x04`, RXEP `0x08`, TXEP `0x10`, TXBO `0x20`). `g_mcpLastErrFlags` stores the raw EFLG byte.
+    - Shown as **MCP Bus Errors (EFLG)** on `/test-250k` and `/bridge`, with a small clickable `!` flag that opens `/mcp-safety`. Hover shows the last EFLG.
+    - `/mcp-safety` explains Normal vs Listen-Only, why filters failed before, CAN ACK behavior, error frames, counters, and what to check if errors rise. It also shows live counters.
+    - `checkErrorFlags()` runs only when the MCP2515 is active (`g_liveMode || g_mcpListening || g_mcpTestActive`), so an idle chip cannot add false counts. RX overflows stay in the separate `rx_overflows` counter.
+    - Status JSON has `mcpErrEvents`, `mcpLastEflg`; buffer increased to 2700.
+11. **Build marker:** boot banner, serial `KILOVER`, web `/api/action?cmd=kilover` all print `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`.
+
+### Checked older UI notes — already implemented (v5, identical to Kilo)
+
+- Settings page: Debug ON/OFF stacked vertically in a flex column, saved in NVS (`PREFS_KEY_DEBUG`), default ON, page sends `Cache-Control: no-store`. Note: Debug buttons share the column with Save/Cancel/Reset.
+- Bridge page: GO LIVE is after Home/Back in the markup and wraps below them in the sticky header. It shares the flex row, not a separate row.
+- 500k page: Test OFF is the first button in the Test Buttons card. No Listen 250k buttons on this page.
+- 250k page: both `listen250kf` (filtered) and `listen250k` (accept-all) buttons are present.
+- Tests clear prior blocking state (now also mcp test/loopback blocked in LIVE; GO LIVE/test OFF clear test state).
+
+### NOT verified yet
+
+- **The sketch has not been compiled or flashed.** This environment has no ESP32 toolchain and no device.
+- All checks done here were source review, register math in Python against the capture IDs, HTML/JS ID checks, and brace/paren balance. No browser view, no hardware test.
+- Filter blocking, decode, live bridge behavior, `/mcp-safety` page, `!` flag, and the error counter must be checked on the device.
+
+## 2. Get this on a new PC / desktop app
 
 ```powershell
-git clone https://github.com/joeinaustin/AirtronicControl.git
+git fetch origin
+git switch -c buffy-v6 --track origin/freebuff/31b9e05d17e70916e3848f19
+# or, to put it on main first (via PR on GitHub), then:
+# git switch main
+# git pull --ff-only origin main
 ```
 
-Open the cloned `AirtronicControl` folder in VS Code. If it already exists,
-inspect it first and do not overwrite it.
-
-## 2. Updating from GitHub (every session)
-
-One computer at a time. Before editing on a PC:
+If the repo already exists locally:
 
 ```powershell
 git status --short --branch
 git fetch origin
-git switch main
-git pull --ff-only origin main
+git switch freebuff/31b9e05d17e70916e3848f19
+git pull --ff-only origin freebuff/31b9e05d17e70916e3848f19
 ```
 
-Before switching away: commit and push everything:
+Before pushing from a PC: commit and push, and **update this file first**. Use **Joe <0415joeinaustin@austinlakes.com>** only if Git complains about a missing identity. Never store credentials in the repo.
 
-```powershell
-git add -A
-git commit -m "Describe the completed work"
-git push origin main
-```
+## 3. Files that matter
 
-Use **Joe <0415joeinaustin@austinlakes.com>** as the commit author identity if
-Git complains about a missing user. Never store credentials in the repo.
+- `Buffy-bridge/Buffy-bridge.ino` — active sketch (~3370 lines). All web pages are embedded as `PROGMEM` raw literals: `HOME_HTML`, `BRIDGE_HTML`, `TEST_250K_HTML`, `TEST_500K_HTML`, `SETTINGS_HTML`, `MCP_SAFETY_HTML`, `DEBUG_HTML`.
+- `Buffy-bridge/README.md` — build, architecture, filter history, v6 changes, safety page notes.
+- `Buffy-bridge/BUILD_ESP32S3.md`, `Buffy-bridge/.gitignore`, `Buffy-bridge/mockups/*.html`, `Buffy-bridge/CHATGPT-Bridge-ESP32S3-stability.v1` — copied from Kilo; mockups are static previews.
+- `COMPUTER_TRANSFER_BUFFY.md` — this handoff file.
+- Reference only (do not edit for Buffy): `Kilo-bridge-2ndtry/`, `COMPUTER_TRANSFER.md`, `EsparWebController/captures/firefly250kheat70heat75offheat.asc`, `fireflybridge_twai_web/heater_control_core.h`, `fireflybridge/capturesandanalysis/Claudeheatframesummary.txt`.
 
-## 3. What Buffy-Bridge changed (v6)
+## 4. Hardware facts
 
-Buffy-Bridge is a copy of `Kilo-bridge-2ndtry/` (which already contained the
-v4 acceptance-filter fixes). The marker was bumped so you can prove the new
-build is running:
+- 250k Firefly bus: MCP2515 on SPI, pins CS=10, INT=1, SCK=4, MISO=5, MOSI=6, through a TXS0108E level shifter. Crystal assumed 8 MHz (`CAN_CRYSTAL` / `MCP_8MHZ`); a 16 MHz crystal would make the bitrate wrong.
+- 500k heater bus: ESP32 TWAI internal, TX=7, RX=3 via SN65HVD230, normal mode, accept-all.
+- MCP2515 Normal mode on 250k: ACKs valid frames and can send error frames if it sees a bad frame. It sends no data frames. Listen-Only mode is fully silent (no ACK, no error frames) but bypasses filters; it is not used for the filtered path because unfiltered listening floods RX buffers (old `FOREIGN(!filter?)`, `WARN: MCP2515 RX overflow`, `roomF=-1.0`).
+- CAN ACK: every receiver ACKs every error-free frame on the same bit; multiple ACKs do not conflict. Our ACK cannot make the real target miss a frame. It can hide that a missing/failed target did not receive the frame, so the sender may not retry. This is true for any node on CAN. The bigger bus risk is an error frame from a bad wire/termination/bitrate/crystal.
 
-- Boot banner and `KILOVER` (serial) and `/api/action?cmd=kilover` (web) now
-  print:
-  `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
+## 5. Flash and verify on the device (Arduino IDE)
 
-### Root cause of all earlier filter failures (v6)
-
-The MCP2515 datasheet (DS20001801K, section 10.3) is explicit: **in Listen-Only
-mode the chip receives every valid and invalid message regardless of filters
-and masks.** Every older sketch wrote filters and then ended with
-`setListenOnlyMode()`. The filters were stored correctly but never used. That
-is why `listen250kf` showed foreign IDs such as `0x18FF968E`.
-
-Fix: the 250k MCP2515 now runs in **NORMAL mode**. Filters only work there.
-The bridge sends no data frames on the 250k bus in normal mode; it only
-acknowledges frames. TX on 250k happens only in the explicit loopback test.
-
-### Other real bugs fixed in v6
-
-1. **Wrong DGN list.** Real `firefly250k...asc` capture contains DGNs
-   `0x1FFE2` THERMOSTAT_STATUS_1, `0x1FF9C` THERMOSTAT_AMBIENT_STATUS and
-   `0x1FEF9` THERMOSTAT_COMMAND_1. It does not contain `0x1FFE0`, `0x1FFF9`
-   or `0x1FFE3`. The filter now covers 6 DGNs:
-   `1FFE2, 1FF9C, 1FEF9, 1FFE0, 1FFE3, 1FFF9` with mask `0x03FFFF00`
-   (18 DGN bits only; priority and SA ignored).
-2. **Wrong decode.** Old code read ambient from `0x1FFE0` and setpoint from
-   `0x1FFE2` only when `data[0]==0`. Real frames are:
-   - `0x1FFE2` status: `data[1]&0x0F` = opMode (2=HEAT), `data[3..4]` = heat
-     setpoint (e.g. `84 24` = 66 F).
-   - `0x1FF9C` ambient: `data[1..2]` = ambient temp (e.g. `BB 22` = ~41 F;
-     second sensor `45 18` is invalid and rejected).
-   - `0x1FEF9` command: diagnostic only (no mode/setpoint).
-   Legacy `0x1FFE0` ambient decode is kept as fallback.
-3. **Wrong heater setpoint scaling.** `0x54` HEAT setpoint word must be
-   Celsius x10 (80 F -> 267), as in `heater_control_core.h`. v5 sent
-   `(C+50)*10` (767). Fixed with `fahrenheitToHeaterSetpointRaw()`.
-4. **Room temp source.** `0x54` HEAT and `0x65` burst now carry the Firefly
-   ambient word in the room bytes (`0x65` sends `roomLo, roomHi, burst`).
-5. **LIVE bridge ignored the Firefly.** v5 sent `queueCommandGroup(true, 0)`
-   every second, so setpoint was 0 and HEAT never followed the Firefly.
-   v6 follows Firefly mode: HEAT only when thermostat is fresh, opMode=HEAT,
-   no cooling, ambient fresh, setpoint present and settled 30 s; OFF for 12 s
-   before every OFF->HEAT edge; rate limits kept. HEAT tests still work when
-   not LIVE.
-6. **Safety stop in LIVE.** The 90 s "heater did not report HEATING" stop is
-   now only for manual HEAT tests, not for LIVE (Firefly may be OFF).
-7. **Mode checks on start.** `listen250k` and `listen250kf` are blocked while
-   LIVE; each always re-inits the chip with the right config.
-8. **Filter readback.** Init now prints `[MCP FILTER] PASS` or `FAIL` plus
-   `[MCP MODE] NORMAL ...`. Both masks and all 6 filters are read back in
-   Configuration mode.
-9. **Bus error counter + safety page.** New counter `MCP Bus Errors (EFLG)`
-   counts each new non-overflow MCP2515 error-flag episode (EWARN, RXWAR,
-   TXWAR, RXEP, TXEP, TXBO). It appears on `/test-250k` and `/bridge` with a
-   small clickable `!` flag that opens `/mcp-safety`. That page explains
-   Normal vs Listen-Only mode, ACK behavior, error frames, the counters, and
-   what to check if errors rise. Serial prints `WARN: MCP2515 bus error
-   flags=...` when a new error episode starts.
-10. **Test blocking and clearing.** LIVE now blocks `mcp_test` and
-    `mcp_loopback` too (in addition to OFF/HEAT/listen tests). GO LIVE clears
-    simulated cooling, listen state, and any running MCP test. Test OFF clears
-    simulated cooling and cancels a running MCP test. `checkErrorFlags()` runs
-    only when the MCP2515 is active, so idle chips do not add false counts.
-
-### Bugs found and fixed in `Buffy-bridge/Buffy-bridge.ino`
-
-1. **Listen 250k buttons did nothing (main bug).**
-   `listen250k` and `listen250kf` set `g_mcpListening = true`, but `loop()`
-   only called `pollFireflyMcp2515()` when `g_liveMode` was true. So in passive
-   mode no MCP2515 frame was ever read, `rx250` stayed 0, and `roomF` stayed
-   `-1.0`. Fix: poll when `g_liveMode || g_mcpListening`.
-2. **Unfiltered listen did not clear an old filter.**
-   Switching from filtered listen to unfiltered listen skipped re-init, so the
-   acceptance filter stayed active. Fix: `listen250k` now always re-inits the
-   MCP2515 (reset clears masks/filters to accept-all).
-3. **Unbounded RX drain loop.**
-   `pollFireflyMcp2515()` drained with no cap, so a busy 250k bus could starve
-   the web server and the rest of `loop()`. Fix: cap at 32 frames per pass
-   (still far faster than the bus).
-
-### Filter register math (checked against capture)
-
-- Mask `0x03FFFF00`, filter IDs `DGN << 8`. Real IDs `0x19FFE29A`,
-  `0x19FF9C9A`, `0x19FEF99F`, `0x19FFE098` match. Foreign `0x18FF968E` does not.
-- Readback expected bytes: mask `E3 FF FF 00` (SIDL bits 4:2 read 0), filter
-  for `1FFE2` = `E3 FF E2 00`, for `1FF9C` = `E3 FF 9C 00`.
-- `autowp` `setFilterMask()` / `setFilter()` enter Configuration mode and
-  write the registers; `mcpInitOn()` calls `setConfigMode()` first and reads
-  back before switching to normal mode.
-
-### NOT verified yet (no hardware or ESP32 toolchain in this environment)
-
-- The sketch has **not** been compiled or flashed here. No ESP32 toolchain is
-  installed in this environment.
-- The filter blocking and live decode must be confirmed on the device.
-
-## 4. Flash and verify on the device (Arduino IDE)
-
-1. Close every serial monitor / serial script first (an open COM port blocks
-   flashing: `Access to the port 'COMx' is denied`).
+1. Close every serial monitor/script first (open COM port gives `Access to the port 'COMx' is denied`).
 2. Open `Buffy-bridge/Buffy-bridge.ino` in Arduino IDE.
-3. Board **ESP32S3 Dev Module**, **USB CDC On Boot: Enabled**, USB Mode
-   Hardware CDC and JTAG, upload speed 115200.
-4. Flash, then open **one** serial monitor at 115200.
-5. Confirm the build marker (boot banner, or type `KILOVER`):
-   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
-6. Test the 250k listen path on `/test-250k` (or serial):
-   - `listen250kf` then wait: `[MCP FILTER] DGNS ... PASS`, `[MCP MODE] NORMAL`
-     and `[LISTEN250KF] id=... dgn=...` lines should appear ONLY for Firefly
-     DGNs (`1FFE2`, `1FF9C`, `1FEF9`, `1FFE0`, `1FFE3`, `1FFF9`).
-   - If `[MCP FILTER] ... FAIL` or `[MCP INIT] ... filter config FAILED`
-     appears, copy the `MASK/RXF byte got/expected` lines.
-   - `STATUS` should show `rx250` rising, `roomF` a real changing number
-     (about 41 F on the bench capture), and no foreign `last250kId` such as
-     `0x18FF968E`.
-   - `listen250k` should show all bus IDs (`[LISTEN250K]`), to compare; it
-     should print `[MCP FILTER] ACCEPT-ALL masks=0 PASS`.
-7. If a foreign ID still passes `listen250kf`, copy the exact serial output
-   (including the `[MCP FILTER] ...` readback and CANSTAT/CANCTRL values) into
-   this file.
+3. Board **ESP32S3 Dev Module**, **USB CDC On Boot: Enabled**, USB Mode Hardware CDC and JTAG, Flash 4MB, PSRAM QSPI PSRAM, upload speed 115200.
+4. **Compile first and fix any compile errors.** The sketch has not been compiled anywhere yet. Report exact IDE errors in this file.
+5. Flash, then open one serial monitor at 115200.
+6. Confirm the marker: `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`.
+7. Test `/test-250k` (or serial):
+   - `listen250kf`: expect `[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS`, `[MCP MODE] NORMAL (RX-only, filters active) at <n> Hz SPI`, and `[LISTEN250KF] id=... dgn=...` lines only for Firefly DGNs.
+   - If `[MCP FILTER] ... FAIL` or `[MCP INIT] ... filter config FAILED`: copy the `MASK/RXF byte got/expected` lines and CANSTAT values.
+   - `STATUS`: `rx250` rises; `roomF` is real (about 41 F on the bench capture); `last250kId` is never a foreign ID such as `0x18FF968E`; `MCP Bus Errors (EFLG)` stays 0 on a clean bus; RX overflows stay low/0.
+   - `listen250k`: expect `[MCP FILTER] ACCEPT-ALL masks=0 PASS` and all bus IDs (`[LISTEN250K]`), to compare.
+   - `mcp_loopback`: uses extended ID `0x19FFE098` (passes the filter) and should PASS; it is blocked when LIVE. Expected register bytes can be verified from `[MCP FILTER]` lines.
+   - `mcp_test`: 15 s init/recovery test; blocked when LIVE.
+8. Live test: `HEAT`/`test_heat` when not LIVE (needs fresh ambient and plain IDLE heater). GO LIVE must follow Firefly mode (OFF ↔ HEAT with 12 s OFF dwell, 30 s setpoint settle, cooling override, rate limits). STOP LIVE/PAUSE returns to passive listen.
+9. Check web pages: `/`, `/bridge`, `/test-250k`, `/test-500k`, `/settings`, `/mcp-safety`, and the `!` flag next to MCP Bus Errors opening `/mcp-safety`.
+10. If a foreign ID passes `listen250kf`, or compile fails, copy exact serial/IDE output into this file.
 
-## 5. Serial commands (same as Kilo-Bridge)
+## 6. Web and serial reference
 
-`DEBUG ON/OFF`, `STATUS`, `FRAMES 250K`, `GO LIVE`, `PAUSE/STOP`, `MCP TEST`,
-`mcp_loopback`, `HELLO`, `HEAT`, `OFF`, `test_off`, `test_heat`, `hb500`,
-`wake500`, `temp-only-bridge`, `listen250k`, `listen250kf`, `KILOVER`.
+- `/` Home; `/bridge` Bridge UI; `/test-250k` 250k test + listen buttons + MCP test/loopback; `/test-500k` 500k tests; `/settings` AP + Debug ON/OFF; `/mcp-safety` bus safety page; `/debug` serial debug placeholder.
+- `/api/status` JSON includes `rx250`, `rxOverflows`, `mcpErrEvents`, `mcpLastEflg`, `ffMode`, `ffSpF`, `roomF`, `roomFresh`, `liveMode`, `debugMode`, `mcpTest*`, frames arrays.
+- `/api/action?cmd=<cmd>` (POST) dispatches to `processBridgeCmd(cmd, "web")`; `mcp_loopback` and `kilover` handled directly.
+- Serial commands: `DEBUG ON/OFF`, `STATUS`, `FRAMES 250K`, `FRAMES RX`, `GO LIVE`/`GOLIVE`, `PAUSE`/`STOP`, `MCP TEST`/`mcp_test`, `mcp_loopback`, `HELLO`, `HEAT`, `OFF`, `test_off`, `test_heat`, `TEST COOL ON/OFF`, `hb500`, `wake500`, `temp-only-bridge`, `listen250k`, `listen250kf`, `NEXT`, `PREV`, `CLEAR`, `RESET`, `KILOVER`.
+- Debug mode default ON, saved in NVS (`PREFS_KEY_DEBUG`). Debug ON/OFF buttons on `/settings` call `/api/action?cmd=debug+on` / `debug+off`.
+- `test_off` = Test OFF (cancels sim cooling and MCP test; queues 500k OFF). `test_heat [F]` = manual continuous HEAT (needs fresh ambient, IDLE heater, not LIVE). `temp-only-bridge` forwards ambient only, no heat. `mcpStartHeat` (`HEAT`) uses `fahrenheitToHeaterSetpointRaw(g_fireflySetpointF)`.
 
-Debug mode defaults ON and persists in NVS (`PREFS_KEY_DEBUG`).
+## 7. Open items / risks for the next session
 
-## 6. Gotchas
+1. Compile on PC and fix any errors; none of the v6 code has been compiled.
+2. Verify `listen250kf` filter PASS and no foreign IDs on hardware.
+3. Verify real capture decode in the UI: ambient ~41 F, setpoint ~66 F, mode OFF/HEAT, no invalid sensor reading.
+4. Verify live bridge follows Firefly and OFF dwell/settle/cooling rules.
+5. Verify `MCP Bus Errors (EFLG)` counter and `!` flag open `/mcp-safety`.
+6. Older UI notes are present but minimal: Debug ON/OFF share the Save/Cancel/Reset column on Settings; GO LIVE shares the flex row with Home/Back (wraps below); Test OFF is first in the Test Buttons card on the 500k page, not the very top of the page. Change only if the user asks.
+7. `/mcp-safety` and new HTML have not been viewed in a browser. Check rendering.
+8. Docs: check `Buffy-bridge/README.md` versions/markers match the sketch.
+9. When done, commit, update this file first, push the branch, and offer a PR to `main` if the user wants it merged.
 
-- Never have the same COM port open in two tools at once.
-- `Access to the port is denied` = another process holds the port; stop it.
-- Open serial AFTER flashing; ESP32 auto-resets on port open (DTR/RTS).
-- Firefly frames are extended IDs. `listen250kf` uses hardware filtering; the
-  firmware assumes an 8 MHz MCP2515 crystal (`MCP_8MHZ`).
-- MCP2515 normal mode ACKs Firefly frames but sends no data frames. Do not
-  use listen-only mode for the filtered path; filters are ignored there.
-- Commit and push before switching computers; pull before continuing.
+## 8. Quick checklist on a new PC / desktop app
 
-## 7. Quick checklist on a new PC
-
-1. `git clone` / `git pull --ff-only origin main`.
-2. Read this file and `SKETCH_CONVENTIONS.md`.
-3. Open `Buffy-bridge/Buffy-bridge.ino` in Arduino IDE (keep the folder name).
-4. Close serial tools, flash, open one serial tool at 115200.
-5. Confirm `KILOVER v6 ...`, then run `listen250kf` and `STATUS`.
-6. Record results (good or bad) in this file.
-
-## 8. Confirmed UI notes (latest, 2026-12-23)
-
-- Settings page: Debug ON/OFF stacked vertically, saved to NVS, default ON,
-  `Cache-Control: no-store`.
-- Bridge page: GO LIVE button is below Home/Back.
-- 500k page: Test OFF at the top. Listen 250k moved to the 250k page.
-- 250k page: two buttons, `listen250kf` (filtered) and `listen250k`
-  (accept-all).
-- Tests clear the prior blocking state. LIVE blocks tests. GO LIVE stops tests.
+1. `git fetch` and switch to `freebuff/31b9e05d17e70916e3848f19` (or `main` after merge).
+2. Read this file, then `Buffy-bridge/README.md`.
+3. Open `Buffy-bridge/Buffy-bridge.ino` in Arduino IDE (keep folder/sketch name).
+4. Compile. Fix errors. Flash. Open one serial monitor at 115200.
+5. Confirm `KILOVER v6 ...`, then run `listen250kf` and `STATUS`; check `/mcp-safety`.
+6. Record results (good or bad) in this file, then commit and push.
