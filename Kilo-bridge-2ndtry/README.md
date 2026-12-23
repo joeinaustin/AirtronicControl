@@ -34,7 +34,7 @@ Arduino IDE standard layout: `Kilo-Bridge.ino` at project root, HTML pages along
 
 ## Serial Commands
 
-`HELLO`, `HEAT`, `OFF`, `STOP`, `STATUS`, `FRAMES 250K`, `GO LIVE`, `PAUSE`, `DEBUG ON/OFF`, `hb500`, `wake500`, `test_off`, `test_heat`, `temp-only-bridge`, `listen250k`, `next`, `prev`, `clear`, `reset`, `help`
+`HELLO`, `HEAT`, `OFF`, `STOP`, `STATUS`, `FRAMES 250K`, `GO LIVE`, `PAUSE`, `DEBUG ON/OFF`, `hb500`, `wake500`, `test_off`, `test_heat`, `temp-only-bridge`, `listen250k`, `listen250kf`, `next`, `prev`, `clear`, `reset`, `help`, `KILOVER`
 
 Debug mode defaults to OFF — serial commands blocked until `DEBUG ON`.
 
@@ -42,8 +42,32 @@ Debug mode defaults to OFF — serial commands blocked until `DEBUG ON`.
 
 Forwards 250k Firefly ambient temp (from MCP2515) to 500k heater room bytes in a 0x54 OFF frame via TWAI. Does **not** start heat. Blocked if ambient stale/not fresh.
 
-## RX Overflow Fix
+## 250k Listen Buttons (test-250k page + serial)
 
+Two buttons on `/test-250k`, each with a serial equivalent:
+
+| UI button | Serial command | Behavior |
+|-----------|----------------|----------|
+| Listen 250k Filtered (Firefly IDs Only) | `listen250kf` | Initializes MCP2515, applies acceptance filter (both masks + all 6 filters, exact Firefly IDs `0x1FFE0/0x1FFE2/0x1FF9C/0x1FFF9/0x1FFE3`), then listens. Frames that pass the filter are decoded; foreign frames are dropped by hardware. With `DEBUG ON` each received frame prints `[LISTEN250KF] id=... dgn=... sa=... dlc=...`. |
+| Listen 250k (MCP2515 - RX Only) | `listen250k` | Initializes MCP2515 with **no** acceptance filter (accept-all), then listens. Every received frame prints `[LISTEN250K] id=... dgn=... sa=... dlc=...` with `DEBUG ON`. Use this to confirm what IDs are actually on the bus. |
+
+Both commands are idle until the operator clicks a button or sends the serial command — the bridge does **not** listen at boot unless the saved NVS state was `LIVE`. `PAUSE`/`STOP` clears listening state.
+
+Every test/button clears any prior operation or blocking state before running (except the live bridge state). When the bridge is LIVE, no test or other function is available until the bridge is stopped via `PAUSE`/`STOP`. GO LIVE stops any running test and clears any blocking/prior hardware setup first.
+
+## Why the acceptance filter was not working (fixed in commit bfdf5b7)
+
+Three independent bugs prevented the filter from blocking foreign frames:
+
+1. **`mcpProbeComms()` clobbered filter register 0.** It wrote `0x00` to `RXF0SIDH` (register `0x00`), which is acceptance filter 0's SIDH high byte. With filter 0 destroyed, foreign frames passed. Fix: removed the `0x00` write; `rwOk` is now determined purely from CANSTAT entering CONFIG mode (`0x80`).
+
+2. **`mcpInitOn()` → `reset()` clears all filter/mask registers.** `serviceMcpTest()` called `initFireflyMcp2515()` (which does `reset()`) on every OK attempt but never re-applied `setMcpAcceptanceFilter()`. Fix: re-apply the acceptance filter after each successful `mcpInitOn()`.
+
+3. **`mcpRecoveryStep()` applied the filter before `mcpProbeComms()`.** Since probe clobbered filter 0, the filter was destroyed immediately after being set. Fix: call `mcpProbeComms()` first, then `setMcpAcceptanceFilter()`.
+
+Live-mode gating (same commit): the MCP2515 is only initialized/probed/filter-applied at boot when the saved NVS state was `LIVE`, or when the operator explicitly clicks GO LIVE / sends `golive`. Otherwise the bridge stays silent (zero RX polling, zero TX) until the operator starts it.
+
+## RX Overflow Fix
 - `pollFireflyMcp2515()` drains both MCP2515 RX buffers via `checkReceive()` while-loop
 - `checkErrorFlags()` runs every loop iteration, clears overflow immediately
 - Extra `receiveHeaterFrames()` call after `server.handleClient()` to drain TWAI frames during web processing

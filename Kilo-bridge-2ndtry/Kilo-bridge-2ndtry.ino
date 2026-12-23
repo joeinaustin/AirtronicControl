@@ -259,6 +259,8 @@ static constexpr uint8_t RECENT_RX_SLOTS = 6;
 
 BridgePhase g_phase = BridgePhase::PASSIVE_LISTEN;
 bool g_liveMode = false;
+static bool g_mcpListening = false;
+static bool g_mcpFiltered = false;
 bool g_bussesConfirmed = false;
 bool g_simCoolingTest = false;
 char g_lastActionMsg[96] = "Listening passively on both buses. TX is locked until you approve it via the web UI.";
@@ -1301,6 +1303,12 @@ void pollFireflyMcp2515(uint32_t now) {
   while (can->checkReceive()) {
     if (can->readMessage(&f) != MCP2515::ERROR_OK) break;
     processFireflyMcpMessage(f, now);
+    if (g_debugMode && g_mcpListening) {
+      const uint32_t canId = f.can_id & CAN_EFF_MASK;
+      Serial.printf("[LISTEN250K%s] id=0x%05X dgn=0x%05X sa=%02X dlc=%u\n",
+                    g_mcpFiltered ? "F" : "", canId, (canId >> 8) & 0x3FFFFUL,
+                    static_cast<uint8_t>(canId & 0xFFU), f.can_dlc);
+    }
   }
 }
 
@@ -1480,6 +1488,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "pause" || cmdWord == "stop") {
     g_liveMode = false;
     g_phase = BridgePhase::PASSIVE_LISTEN;
+    g_mcpListening = false;
+    g_mcpFiltered = false;
     if (phase == Phase::Running) {
       beginStopping("operator request");
     } else if (phase == Phase::Hello) {
@@ -1684,10 +1694,44 @@ void processBridgeCmd(const char* cmd, const char* source) {
   }
 
   if (cmdWord == "listen250k") {
-    serialPrintf("[LISTEN250K] rx250=%lu lastId=%08lX lastRxMs=%lu",
-                 static_cast<unsigned long>(g_250kRxCount),
-                 static_cast<unsigned long>(g_250kLastId),
-                 static_cast<unsigned long>(g_250kLastRxMs));
+    // Unfiltered listen: accept all 250k frames, no acceptance filter.
+    if (!g_mcpListening) {
+      pinMode(CAN_CS_PIN, OUTPUT);
+      digitalWrite(CAN_CS_PIN, HIGH);
+      pinMode(CAN_INT_PIN, INPUT_PULLUP);
+      SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+      if (!mcpInitAny()) {
+        serialPrint("[LISTEN250K] MCP init failed");
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
+    }
+    g_mcpListening = true;
+    g_mcpFiltered = false;
+    serialPrintf("[LISTEN250K] unfiltered listening rx250=%lu", static_cast<unsigned long>(g_250kRxCount));
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "listen250kf") {
+    // Filtered listen: apply the live-bridge acceptance filter (both masks +
+    // all 6 filters, exact Firefly IDs) then listen.
+    if (!g_mcpListening) {
+      pinMode(CAN_CS_PIN, OUTPUT);
+      digitalWrite(CAN_CS_PIN, HIGH);
+      pinMode(CAN_INT_PIN, INPUT_PULLUP);
+      SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+      if (!mcpInitAny()) {
+        serialPrint("[LISTEN250KF] MCP init failed");
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
+    }
+    mcpProbeComms();
+    setMcpAcceptanceFilter(mcpClockOf(*can));
+    g_mcpListening = true;
+    g_mcpFiltered = true;
+    serialPrintf("[LISTEN250KF] filtered listening rx250=%lu", static_cast<unsigned long>(g_250kRxCount));
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -2433,6 +2477,7 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <p id="mcpTestDesc">Runs init attempts for 15s. After 10 consecutive failures it tries reset, CS toggle, flag clear, and 100k/500k/1M/10M SPI recovery.</p>
   <button id="mcpTestBtn" class="btn-sec" onclick="runMcpTest()">Run MCP Test (15s)</button>
   <button id="mcpLoopbackBtn" class="btn-sec" onclick="runMcpLoopback()">Run MCP Loopback</button>
+  <button class="btn-sec" onclick="act('listen250kf')">Listen 250k Filtered (Firefly IDs Only)</button>
   <button class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
   <div id="mcpTestResult" class="result none">No test run yet.</div>
   <div id="mcpTestLog" style="margin-top:8px;font-size:12px;opacity:.8"></div>

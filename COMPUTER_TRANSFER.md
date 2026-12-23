@@ -5,7 +5,21 @@ If it is not on `main`, it does not exist on the other machine.
 
 - Repository: `https://github.com/joeinaustin/AirtronicControl`
 - Branch: `main`
-- Last updated: 2026-12-22
+- Last updated: 2026-12-23
+
+## Current status (2026-12-23)
+
+Active sketch: `Kilo-bridge-2ndtry/Kilo-bridge-2ndtry.ino` (ESP32-S3 SuperMini, COM18 @ 115200).
+
+- **v4 build confirmed on device via `KILOVER v4 library-API-filter+both-masks+all-6-filters+last250kId`.**
+- **Filter was NOT blocking foreign frames** (last250kId showed non-Firefly ID `0x18FF968E`; RX overflow still flooding; `roomF=-1.0`). Root cause: three bugs, all fixed in commit `bfdf5b7`:
+  1. `mcpProbeComms()` wrote `0x00` to `RXF0SIDH` (register `0x00` = filter 0 SIDH high byte), clobbering filter 0 → removed the write.
+  2. `mcpInitOn()` → `reset()` clears all filter/mask registers; `serviceMcpTest()` never re-applied `setMcpAcceptanceFilter()` → now re-applies after each successful init.
+  3. `mcpRecoveryStep()` set filter before `mcpProbeComms()`, so probe clobbered it → now calls probe first, then filter.
+- **Live-mode gating:** MCP2515 init/probe/filter only runs at boot when saved NVS state was `LIVE`, or when operator clicks GO LIVE/sends `golive`. Otherwise bridge is silent (zero RX polling, zero TX).
+- **New 250k listen buttons + serial commands:** `listen250kf` (filtered, exact Firefly IDs) and `listen250k` (unfiltered accept-all). Both print per-frame debug output with `DEBUG ON`. Every button/test clears prior blocking state; LIVE blocks all tests until stopped.
+
+Sketch not yet re-flashed after commit `bfdf5b7` — user flashes externally in Arduino IDE.
 
 > **CRITICAL — GitHub-only transfer.** Transfer **ALL** project directories with
 > `git push` / `git pull`. Do **not** copy via USB, email, chat, or any
