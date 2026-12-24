@@ -23,9 +23,11 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Compiled for ESP32-C3 and ESP32-S3 on 2026-12-23. Flashed and serial-tested on
-ESP32-C3 (COM3, bench, no CAN traffic): filter config PASS, NORMAL mode,
-mcp_loopback PASS. Live CAN test on ESP32-S3 is still pending.
+Compiled for ESP32-C3 (85% flash) and ESP32-S3 (77% flash) on 2026-12-24.
+Flashed and serial-tested on ESP32-C3 (COM3, bench, no CAN traffic): filter
+config PASS, NORMAL mode, mcp_loopback PASS, "No frame ACK" print on wake500.
+The ESP32-S3 build is compiled but NOT flashed yet. Live CAN test on ESP32-S3 is
+still pending; see `COMPUTER_TRANSFER_BUFFY.md` for the S3 test plan.
 
 ## Architecture
 
@@ -38,8 +40,12 @@ mcp_loopback PASS. Live CAN test on ESP32-S3 is still pending.
 
 - `/` — Home: status grid + nav to all sub-pages
 - `/bridge` — Bridge UI: heater status, firefly status, telemetry, commissioning steps, recent frames; GO LIVE / STOP LIVE only
-- `/test-250k` — 250k Firefly test (listen-only, no TX)
-- `/test-500k` — 500k heater test: heartbeat, OFF probe, test heat, **temp-only-bridge**, listen 250k
+- `/test-250k` — 250k Firefly test: Run MCP Test, loopback, Listen filtered/listen all, Stop all (no TX except loopback)
+- `/test-500k` — 500k heater test: Stop all (no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, **temp-only-bridge**
+- Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `heatTestRunning`, `stopping`), only Stop all stays enabled (plus Heat OFF while live heat runs on the 500k page). While LIVE, all test buttons are disabled.
+- Stop all popup: when live heat is running, Stop all asks Yes/No. Yes sends the 500k OFF stop frame (`stop_all_and_off`); No stops with no frame (`stop_all`).
+- "No frame ACK": every 500k test frame sent outside LIVE is ACK-checked in `pumpTx()` (4 ms wait). A missing ACK shows the common popup titled "No frame ACK" on `/test-500k` and prints `[NO ACK] ...` on serial, but the frame is still sent. Status JSON field `noAckSeq`. LIVE traffic is not checked; `mcp_loopback` is internal loopback (no ACK).
+- Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK
   behavior, error frames, counters, and what to check if errors rise
 - `/settings` — AP SSID/password (saved to NVS); Debug ON/OFF stacked
@@ -50,8 +56,8 @@ mcp_loopback PASS. Live CAN test on ESP32-S3 is still pending.
 
 `HELLO`, `HEAT`, `OFF`, `STOP`, `STATUS`, `FRAMES 250K`, `GO LIVE`, `PAUSE`,
 `DEBUG ON/OFF`, `hb500`, `wake500`, `test_off`, `test_heat`, `temp-only-bridge`,
-`listen250k`, `listen250kf`, `mcp_test`, `mcp_loopback`, `next`, `prev`, `clear`,
-`reset`, `help`, `KILOVER`
+`listen250k`, `listen250kf`, `mcp_test`, `mcp_loopback`, `stop_all`,
+`stop_all_and_off`, `next`, `prev`, `clear`, `reset`, `help`, `KILOVER`
 
 Debug mode defaults **ON** and is saved in NVS (`PREFS_KEY_DEBUG`).
 
@@ -170,11 +176,17 @@ see the last raw EFLG byte. RX overflows are counted separately.
   returned `0xFF`. See `mcp2515_txs0108e_test/MCP2515_TXS0108E_BasicTest/`.
 - Kilo v4/v5 filter fixes were never confirmed on the device.
 - Buffy v6 changes: compiled for C3 and S3. On ESP32-C3 (COM3) the sketch was
-  flashed and serial-tested: `KILOVER v6 ...` marker, `listen250kf` printed
-  `[MCP FILTER] DGNS ... PASS` and `[MCP MODE] NORMAL`, `listen250k` printed
-  `ACCEPT-ALL masks=0 PASS`, and `mcp_loopback` PASS. Live CAN traffic, real
-  DGN decode, and LIVE follow behavior are not tested yet; test them on the
-  ESP32-S3 with the live bus.
+  flashed and serial-tested (latest at commit `c6199f8`): `KILOVER v6 ...`
+  marker, `listen250kf` printed `[MCP FILTER] DGNS ... PASS` and
+  `[MCP MODE] NORMAL`, `listen250k` printed `ACCEPT-ALL masks=0 PASS`,
+  `mcp_loopback` PASS, `stop_all` OK, and `wake500` printed
+  `[NO ACK] Frame 0x60D (0x60D) was sent but NOT acknowledged on the 500k bus.`
+  once. The "No frame ACK" popup was confirmed in the browser by the user.
+  The S3 build is compiled only (not flashed). Live CAN traffic, real DGN
+  decode, LIVE follow behavior, the 500k ACK-present case and the 90 s safety
+  stop are not tested yet; test them on the ESP32-S3 with the live bus. See
+  `COMPUTER_TRANSFER_BUFFY.md` for the full S3 live bus test plan and the
+  transfer steps.
 
 ## Git
 
@@ -183,3 +195,18 @@ v6 is committed on branch `buffy-v6` (merged to `main` later if the user wants).
 The build notes in `BUILD_ESP32S3.md` name the S3; the sketch also builds and
 runs on ESP32-C3. Transfer between computers with Git only; see
 `COMPUTER_TRANSFER_BUFFY.md`.
+
+## Transfer to another computer / S3 live tests
+
+1. `git fetch origin`, switch to `buffy-v6` (same commits as
+   `freebuff/31b9e05d17e70916e3848f19`), `git pull --ff-only origin buffy-v6`.
+2. Open `Buffy-bridge/Buffy-bridge.ino` in Arduino IDE with board package
+   `esp32` and library `autowp/autowp-mcp2515@1.3.1`.
+3. Select ESP32S3 Dev Module (USB CDC On Boot: Enabled, USB Mode Hardware CDC
+   and JTAG, Flash 4MB, PSRAM QSPI PSRAM, upload speed 115200). Compile.
+4. Ask the user before flashing. Flash, open serial at 115200, confirm
+   `KILOVER v6 ...`.
+5. Follow the S3 live bus test plan in `COMPUTER_TRANSFER_BUFFY.md` section 5.
+   Keep the TX rule: only labelled TX tests send frames; Stop all never sends a
+   frame. Status may restore LIVE from NVS after reset; press STOP LIVE before
+   tests if it did.

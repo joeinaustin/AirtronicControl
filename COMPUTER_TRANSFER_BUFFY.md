@@ -3,17 +3,19 @@
 **Purpose:** Full handoff for the Buffy-Bridge work. A new chat, another computer, or the desktop app must be able to continue from this file alone, using GitHub.
 
 - Repository: `https://github.com/joeinaustin/AirtronicControl`
-- Working branch for this work: `freebuff/31b9e05d17e70916e3848f19`
-- Last pushed code commit on that branch: `e99aa8a` (this doc edit is the next commit; check `git log -1` for the tip)
+- Working branches: `buffy-v6` and `freebuff/31b9e05d17e70916e3848f19` (same commits, both pushed)
+- Last code commit: `aaa3f6d` (this doc edit is the next commit; check `git log --oneline -1` for the tip)
 - `main` is unchanged. Merge or open a pull request when the user wants it on `main`.
-- Last updated: 2026-12-23
+- Last updated: 2026-12-24
 - Active sketch: `Buffy-bridge/Buffy-bridge.ino` (copy of `Kilo-bridge-2ndtry/`, which was left untouched)
 - Do not edit `Kilo-bridge-2ndtry/` or `COMPUTER_TRANSFER.md` for Buffy work. Edit only `Buffy-bridge/` and this file.
-- Board: ESP32-S3 SuperMini, USB CDC on boot, 115200 baud. Arduino IDE + `autowp/autowp-mcp2515@1.3.1`.
+- Boards: ESP32-S3 SuperMini (target for live bus tests), ESP32-C3 (bench board on COM3). USB CDC on boot, 115200 baud. Arduino IDE + `autowp/autowp-mcp2515@1.3.1`. Arduino CLI / IDE `esp32:esp32` core 3.3.12.
 
 > **FLASH RULE — always ask the user before flashing any board.** Only compile and push until the user says to flash.
 
-> **TX RULE — a stop/cancel/stop-all/test-check command must never send a CAN frame.** Only tests designed and labelled to transmit may TX: Heat OFF, Test HEAT, heartbeat wakeup, Temp-Only Bridge, MCP Loopback (250k). `stop_all` never transmits: it clears the TX queue, ends listening, cancels the MCP test and simulated cooling, and resets the manual-test state. While live heat is running (`heatTestRunning`), the 250k and 500k pages show a Yes/No popup (`stopModal`): Yes calls `stop_all_and_off` (stop all + queue the 500k OFF group), No calls `stop_all` (no frame, heater state unchanged). On the 500k page the Heat OFF button also stays enabled while live heat runs. Status JSON has `stopping` (`phase == Phase::Stopping`); during a safe stop sequence only Stop all stays enabled, and the server blocks every test and stop command with "a stop (OFF) sequence is in progress" until the heater reports IDLE. `test_off` (serial) still queues the 500k OFF probe.
+> **TX RULE — a stop/cancel/stop-all/test-check command must never send a CAN frame.** Only tests designed and labelled to transmit may TX: Heat OFF, Test HEAT, heartbeat wakeup (`wake500`), Temp-Only Bridge, MCP Loopback (250k). `stop_all` never transmits: it clears the TX queue, ends listening, cancels the MCP test and simulated cooling, and resets the manual-test state. While live heat is running (`heatTestRunning`), the 250k and 500k pages show a Yes/No popup (`stopModal`): Yes calls `stop_all_and_off` (stop all + queue the 500k OFF group), No calls `stop_all` (no frame, heater state unchanged). On the 500k page the Heat OFF button also stays enabled while live heat runs. Status JSON has `stopping` (`phase == Phase::Stopping`); during a safe stop sequence only Stop all stays enabled, and the server blocks every test and stop command with "a stop (OFF) sequence is in progress" until the heater reports IDLE. `test_off` (serial) still queues the 500k OFF probe.
+
+> **ACK RULE — every 500k test frame must report a missing ACK but must still be sent.** After a 500k test/control frame is transmitted outside LIVE, `pumpTx()` waits 4 ms and checks `twai_status_info_t`: a rising `tx_error_counter` or `tx_failed_count`, or a pending `msgs_to_tx`, means no ACK. The frame is not cancelled and the test continues. One event per command (`g_noAckLatched` resets at the start of `processBridgeCmd`, `g_noAckSeq` increments once). Serial prints `[NO ACK] Frame 0xXXX (label) was sent but NOT acknowledged on the 500k bus.` Status JSON has `noAckSeq`. The `/test-500k` page shows a common modal `#noAckModal` titled "No frame ACK" with an OK button. LIVE traffic is not ACK-checked. `mcp_loopback` is internal MCP2515 loopback and has no ACK.
 
 > **HANDOFF RULE — always update this file before any push or update.** The user requires this on every push or update. Write the current branch, the last commit, what is done, what is not verified, and exact next steps. Then commit and push `Buffy-bridge/` and this file.
 
@@ -42,66 +44,55 @@
 7. **LIVE bridge follows the Firefly** (`servicePeriodic` + `liveBridgeWantsHeat`): HEAT only when thermostat is fresh (30 s), `g_fireflyDesiredMode == HEAT`, no cooling, ambient fresh, setpoint present and settled 30 s; OFF for 12 s before each OFF→HEAT edge; `canMakeControlChange()` rate limits (15 s min interval, 2 changes/min). Manual `test_heat`/`HEAT` path uses `g_heatTestRunning` and still works when not LIVE.
 8. **Safety:** the 90 s "heater did not report HEATING" stop applies to manual HEAT tests only, not LIVE. `listen250k`, `listen250kf`, `test_off`, `test_heat`, `mcp_test`, `mcp_loopback` are blocked while LIVE. GO LIVE clears sim cooling, listen state, and any running MCP test; Test OFF clears sim cooling and cancels a running MCP test.
 9. **Earlier v5 fixes kept:** poll MCP2515 when `g_liveMode || g_mcpListening`; `listen250k` and `listen250kf` always full re-init; RX drain capped at 32 frames/pass; no filter register clobber in `mcpProbeComms`; recovery re-applies filter.
-10. **MCP bus error counter + safety page (new):**
-    - `g_mcpErrEvents` counts each new non-overflow MCP2515 EFLG error episode (EWARN `0x01`, RXWAR `0x02`, TXWAR `0x04`, RXEP `0x08`, TXEP `0x10`, TXBO `0x20`). `g_mcpLastErrFlags` stores the raw EFLG byte.
-    - Shown as **MCP Bus Errors (EFLG)** on `/test-250k` and `/bridge`, with a small clickable `!` flag that opens `/mcp-safety`. Hover shows the last EFLG.
-    - `/mcp-safety` explains Normal vs Listen-Only, why filters failed before, CAN ACK behavior, error frames, counters, and what to check if errors rise. It also shows live counters.
-    - `checkErrorFlags()` runs only when the MCP2515 is active (`g_liveMode || g_mcpListening || g_mcpTestActive`), so an idle chip cannot add false counts. RX overflows stay in the separate `rx_overflows` counter.
-    - Status JSON has `mcpErrEvents`, `mcpLastEflg`; buffer increased to 2700.
+10. **MCP bus error counter + safety page:** `g_mcpErrEvents` counts each new non-overflow MCP2515 EFLG error episode (EWARN `0x01`, RXWAR `0x02`, TXWAR `0x04`, RXEP `0x08`, TXEP `0x10`, TXBO `0x20`). `g_mcpLastErrFlags` stores the raw EFLG byte. Shown as **MCP Bus Errors (EFLG)** on `/test-250k` and `/bridge`, with a small clickable `!` flag that opens `/mcp-safety`. `/mcp-safety` explains Normal vs Listen-Only, why filters failed before, CAN ACK behavior, error frames, counters, and what to check if errors rise. `checkErrorFlags()` runs only when the MCP2515 is active (`g_liveMode || g_mcpListening || g_mcpTestActive`). RX overflows stay in the separate `rx_overflows` counter. Status JSON has `mcpErrEvents`, `mcpLastEflg`.
 11. **Build marker:** boot banner, serial `KILOVER`, web `/api/action?cmd=kilover` all print `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`.
+12. **UI button feedback and test gating (2026-12-23/24):**
+    - `/api/action` returns JSON `{"ok":true|false,"msg":"..."}` for every command. `processBridgeCmd` records the result (`g_webReplyOk`, `g_webReplyMsg`); on failure the reason is copied into `g_lastActionMsg`.
+    - Every page shows `PASS: ...` (green) or `FAIL: ...` (red) in a result box after a button press: Home/Bridge (`cmdResult`), 250k (`cmdResult250k`), 500k (`cmdResult500k`), Settings (`msg`, Debug state, reset message), Debug page (`dbgOut`; Send posts to `/api/action`).
+    - 250k test page: test buttons and `Stop all` (`stopAllBtn`, top of the test stack). While any test or stop sequence runs (`mcpTestActive`, `mcpListening`, `heatTestRunning`, `stopping`), only Stop all stays enabled on the 250k and 500k pages; other buttons are disabled and greyed. While LIVE, all test buttons including Stop all are disabled. A status line (`testButtonsDesc250k`, `testButtonsDesc500k`) says why.
+    - 500k page: one stop button (`stopAllBtn500k`, "Stop all (no TX)"). While live heat runs, Stop all shows the Yes/No popup (`stopModal`) and `Heat OFF` (`heatOffBtn500k`) stays enabled to send the stop frame directly. TX buttons are labelled with what they send: `send_off` ("Heat OFF (send OFF frame, 500k TWAI)", directly below Test Live HEAT): queues 0x54 OFF + 0x55/0x56/0x57; `test_heat` ("Test Live HEAT (500k TWAI)"): HEAT; `wake500` ("Send heartbeat wakeup"): one 0x60D heartbeat wake frame (no OFF, no init burst); `temp-only-bridge` ("Temp-Only Bridge ... TX"): temp-only 0x54. Serial `hello` / GO LIVE still use the init burst. Serial `TEST COOL` is blocked while LIVE.
+    - Stop all result text on the 500k page: `stop_all` shows "all tests stopped. No frame was sent."; `stop_all_and_off` shows "the 500k OFF stop frame was queued".
+    - Status JSON flags are quoted strings (`"true"`/`"false"`), not JSON booleans: `bussesOk`, `roomFresh`, `liveMode`, `debugMode`, `mcpListening`, `mcpFiltered`, `heatTestRunning`, `stopping`, `mcpTestActive`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`. The pages compare `=== 'true'`. (Fixed in `57f46bf`; before that, gating, LIVE badge, fresh/STALE display and the Debug button state were broken.)
+    - 250k page "Last 250k Frame" shows `<n>s ago` or `never` (`last250RxMs` is an age in ms; fixed in `ea5fc3f`).
+    - Settings page: one Debug toggle (`#dbgToggle`). Yellow "Turn debug off" when ON, green "Turn debug on" when OFF, state from `debugMode`.
+13. **"No frame ACK" (2026-12-24, commit `c6199f8`):** see the ACK RULE above. Implementation: `pumpTx()` ACK check, `g_noAckSeq`, `g_noAckLatched`, status field `noAckSeq`, serial line `[NO ACK] ...`, 500k page modal `#noAckModal`. Serial test on C3 bench (no heater): `wake500` → `[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).` then `[NO ACK] Frame 0x60D (0x60D) was sent but NOT acknowledged on the 500k bus.` once, `stop_all` OK. The browser popup was confirmed by the user ("looks good") on 2026-12-24.
 
 ### Checked older UI notes — already implemented (v5, identical to Kilo)
 
-- Settings page: Debug ON/OFF stacked vertically in a flex column, saved in NVS (`PREFS_KEY_DEBUG`), default ON, page sends `Cache-Control: no-store`. Note: Debug buttons share the column with Save/Cancel/Reset.
-- Bridge page: GO LIVE is after Home/Back in the markup and wraps below them in the sticky header. It shares the flex row, not a separate row.
-- 500k page: Test OFF is the first button in the Test Buttons card. No Listen 250k buttons on this page.
+- Settings page: Debug toggle on `/settings` is in NVS (`PREFS_KEY_DEBUG`), default ON, page sends `Cache-Control: no-store`.
+- Bridge page: GO LIVE is after Home/Back in the markup and wraps below them in the sticky header.
 - 250k page: both `listen250kf` (filtered) and `listen250k` (accept-all) buttons are present.
-- Tests clear prior blocking state (now also mcp test/loopback blocked in LIVE; GO LIVE/test OFF clear test state).
 
-12. **UI button feedback (new, 2026-12-23):**
-    - `/api/action` now returns JSON `{"ok":true|false,"msg":"..."}` for every command (including `kilover`, `mcp_loopback`, and `processBridgeCmd` commands). `processBridgeCmd` records the result of each command for web replies (`g_webReplyOk`, `g_webReplyMsg`), and on a failure the message is copied into `g_lastActionMsg` so the status message shows the reason.
-    - Every page has a result box that shows `PASS: ...` (green) or `FAIL: ...` (red) after a button press, with the technical detail kept after a plain result: Home and Bridge (`cmdResult`), 250k test (`cmdResult250k`), 500k test (`cmdResult500k`), Settings (`msg`, Debug state line, reset message), Debug page (`dbgOut`, and Send now posts the command to `/api/action`).
-    - 250k test page: test buttons (`mcpTestBtn`, `mcpLoopbackBtn`, `listen250kfBtn`, `listen250kBtn`) and the new `Stop all` button (`stopAllBtn`, top of the stack) are disabled and greyed (`button:disabled` opacity + grayscale) while `liveMode`, `mcpTestActive`, or `mcpListening` is true. Status JSON now has `mcpListening`, `mcpFiltered`, and `heatTestRunning`. While any test is running (`mcpTestActive`, `mcpListening`, or `heatTestRunning`), only the Stop all button stays enabled on both the 250k and 500k pages; the other test buttons are disabled and greyed until the test completes or Stop all is pressed. While LIVE, all test buttons including Stop all are disabled. A status line (`testButtonsDesc250k`) says why they are disabled. New command `stop_all` cancels the MCP test (sets `g_mcpTestMsg` to "Stopped by user."), stops listening, clears simulated cooling, and stops a running manual test; it is blocked while LIVE. The MCP test poll shows `STOPPED — Stopped by user.` in that case. The 500k test page has one stop button (`stopAllBtn500k`, "Stop all (no TX)") that calls `stop_all` (with the Test Live HEAT Yes/No popup), plus these TX buttons, each labelled with what it sends: `send_off` ("Heat OFF (send OFF frame, 500k TWAI)", directly below the Test Live HEAT button, `heatOffBtn500k`): queues the 0x54 OFF + 0x55/0x56/0x57 config group; `test_heat` ("Test Live HEAT (500k TWAI)"): HEAT; `wake500` ("Send heartbeat wakeup"): sends one 0x60D heartbeat-style wakeup frame (`queueHeartbeat`). It does not send OFF and does not send the init burst. The old "Send 1x Safe OFF Probe" label was a mistake and is removed; serial `hello` / GO LIVE still use the init burst; `temp-only-bridge` ("Temp-Only Bridge ... TX"): temp-only 0x54. All test buttons on the 500k page are disabled while LIVE. Serial `TEST COOL` is also blocked while LIVE.
-    - Settings page: the two Debug buttons are now one button (`#dbgToggle`). It reads `Turn debug off` and is yellow when debug is ON, and reads `Turn debug on` and is green when debug is OFF. State comes from `/api/status` (`debugMode`).
-    - `runMcpTest()` shows FAIL right away if the server refuses to start the test. `runMcpLoopback()` shows `LOOPBACK PASS — ...` or `LOOPBACK FAIL — ...`.
-    - `mcpRunLoopback()` is shared by serial and web. It refuses while the MCP test is running, and runs `mcpInitAny(true)` first if the sketch has not configured the chip yet (`g_mcpConfigured`).
-    - Messages were made human readable: `listen250kf`/`listen250k` start lines, `mcp_test` start line, loopback PASS/FAIL detail, and the 500k Last Test Result names.
+### Compile and bench results (local PC)
 
-### Compile and bench test result (local PC, 2026-12-23)
+Latest builds (2026-12-24, branch tip code):
+- **ESP32-C3 compile PASSED:** FQBN `esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,UploadSpeed=115200`. Size 1119441 bytes (85% flash), RAM 40416 bytes (12%). Flashed on the C3 bench board (COM3) after user approval at commit `c6199f8`; serial checks passed (`KILOVER`, `listen250kf`, `stop_all`, `mcp_test`, `mcp_loopback`, `wake500` with `[NO ACK]`).
+- **ESP32-S3 compile PASSED:** FQBN `esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PSRAM=enabled,UploadSpeed=115200`. Size 1021535 bytes (77% flash), RAM 49084 bytes (14%). **Not flashed** — no S3 board on this PC (COM3 board is an ESP32-C3; an S3 image fails with "This chip is ESP32-C3, not ESP32-S3").
 
-- **Compile PASSED (ESP32-S3)** with Arduino CLI 1.6.0 (bundled with Arduino IDE) and `esp32:esp32` core 3.3.12. FQBN: `esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PSRAM=enabled,UploadSpeed=115200`. Size: 1006359 bytes (76%) flash, 48884 bytes (14%) RAM. No warnings or errors.
-- **Compile PASSED (ESP32-C3)** with FQBN `esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,UploadSpeed=115200`. Size: 1103811 bytes (84%) flash, 40208 bytes (12%) RAM.
-- **Flashed and serial-tested on ESP32-C3 (COM3).** The board on COM3 is an ESP32-C3 (the S3 target fails with "This chip is ESP32-C3, not ESP32-S3"). The sketch header says it supports both C3 and S3.
-- Serial results on the C3 (no CAN traffic on the bench):
-  - `KILOVER` → `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
-  - `STATUS` → `phase=Passive Listen ... rx250=0 ...`
-  - `listen250kf` → `[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS`, `[MCP MODE] NORMAL (RX-only, filters active) at 100000 Hz SPI`, `[MCP init-OK] CANSTAT=0x00 ... EFLG=0x00`, `ok=1`
-  - `listen250k` → `[MCP FILTER] ACCEPT-ALL masks=0 PASS`, NORMAL at 100000 Hz SPI, `ok=1`
-  - "No frame ACK" feature: every 500k test/control frame sent outside LIVE is ACK-checked in `pumpTx()` (4 ms wait, then `tx_error_counter` / `tx_failed_count` rise or `msgs_to_tx` stays pending = no ACK). The frame is still sent and the test continues. One event per command: `g_noAckLatched` resets at the start of `processBridgeCmd()`, `g_noAckSeq` increments once, status JSON has `noAckSeq`, and the 500k page shows a common modal `#noAckModal` titled "No frame ACK" with an OK button. Serial log line `[NO ACK] Frame 0xXXX (label) was sent but NOT acknowledged...`. LIVE traffic is not checked. `mcp_loopback` is MCP internal loopback (no ACK concept). Compiled C3 (1119441 bytes, 85%) and **flashed to the C3 on COM3 after the user approved**. Serial test: `wake500` → `[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).`, then `[NO ACK] Frame 0x60D (0x60D) was sent but NOT acknowledged on the 500k bus.` (one line only), `stop_all` OK. Not checked: the browser popup `#noAckModal`, and the ACK-present case on a real heater.
-  - `mcp_loopback` → `[MCP LOOPBACK] PASS send=ERROR_OK recv=ERROR_OK id=0x99FFE098 dlc=4 data=DEADBEEF`, `ok=1`
-  - `mcp_test` (15 s init/recovery test) → `[MCP DIAG] comms=rw@100000`, then `[MCP TEST] OK` on repeated attempts (14+ seen), each with `[MCP FILTER] DGNS ... PASS` and NORMAL mode at 100000 Hz SPI
-  - After the UI feedback change (recompiled for C3 and S3, flashed to C3 COM3): `listen250kf` → `[LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=0)`; `mcp_loopback` → `[MCP LOOPBACK] PASS: frame sent and received back (id=0x99FFE098 data=DEADBEEF)`. C3 size 1109515 bytes (84%) flash, 40408 bytes (12%) RAM; S3 size 1011731 bytes (77%) flash, 49076 bytes (14%) RAM.
-  - Web buttons were not clicked in a browser from this PC (it is not connected to the bridge AP). Check the `/`, `/bridge`, `/test-250k`, `/test-500k`, `/settings`, `/debug` result boxes after a button press.
-  - 250k page Stop all / greyed buttons change, then the Stop all on both pages / no tests in LIVE change: compiled for C3 and S3, and **flashed to the C3 on COM3 after the user approved** (commit `ae1fa2b`, data verified). Serial checks on the C3: `listen250kf` started, `stop_all` replied `[STOP ALL] OK: stopped all tests and listening.` and `[UI] Stopped all tests and listening.`; during `mcp_test`, `mcp_loopback` replied `[MCP LOOPBACK] Blocked: MCP test is running. Wait for it to finish.`; `stop_all` stopped the test (`g_mcpTestMsg` = "Stopped by user."); `mcp_loopback` then PASSed. Web buttons were not clicked in a browser from this PC. **Flash rule: always ask the user before flashing.**
-  - **Status JSON boolean fix (after 4a37f81 user report "buttons did not grey out during MCP test"):** `/api/status` sent real JSON booleans (`"mcpTestActive":true`) but the web pages compare `=== 'true'`. The boolean fields are now sent as quoted strings (`"true"`/`"false"`): `bussesOk`, `roomFresh`, `liveMode`, `debugMode`, `mcpListening`, `mcpFiltered`, `heatTestRunning`, `stopping`, `mcpTestActive`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`. This also fixes LIVE detection, ambient fresh/STALE display, and the Settings Debug button state.
-  - Full UI/status audit done after that fix: every `s.*` field used by the pages exists in `/api/status`. One more mismatch found and fixed in `ea5fc3f`: the 250k page "Last 250k Frame" treated the `last250RxMs` age (ms) as a timestamp via `fmtMs()`. It now shows `<n>s ago` or `never`. Other API paths checked and OK: `/api/action` `{ok,msg}` on every page, `/api/settings` save/error, `/settings/reset` with `r.ok`, `/api/status` fields on Home, Bridge, 250k, 500k, Settings, Debug, Safety.
-  - UI gating / popup / Heat OFF / stopping-guard work (commits `40c0010`..`4a37f81`): compiled for C3 (1118079 bytes, 85%) and **flashed to the C3 on COM3 after the user approved**. Serial check after flash: `KILOVER v6 ...`, `listen250kf` OK, `stop_all` → `[STOP ALL] OK: stopped all tests and listening.`, `mcp_test` started then `stop_all` stopped it, `mcp_loopback` PASS. Not checked: browser button states, popup Yes/No path, Stopping guard, and any TX on real 500k hardware.
-  - Status JSON boolean fix + 250k Last Frame fix (commits `57f46bf`, `ea5fc3f`): compiled and **flashed to the C3 on COM3 after the user approved**. Serial check: `KILOVER v6 ...`, `listen250kf` OK, `mcp_test` started, `stop_all` OK, `mcp_loopback` PASS. (One serial command in the check was a typo `nnstop_all` and replied Unknown command.) Not checked: JSON flag values over HTTP, button greying in the browser, popup path, 500k TX.
-- **Not tested on the bench:** live CAN traffic (filter blocking of foreign IDs on a real bus, real DGN decode, LIVE follow behavior). Next: flash and test on the ESP32-S3 on a live CAN bus.
+Older bench history (C3, no CAN traffic):
+- `listen250kf` → `[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS`, `[MCP MODE] NORMAL (RX-only, filters active) at 100000 Hz SPI`, `[MCP init-OK] CANSTAT=0x00 ... EFLG=0x00`, `ok=1`; `[LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=0)`.
+- `listen250k` → `[MCP FILTER] ACCEPT-ALL masks=0 PASS`, NORMAL at 100000 Hz SPI, `ok=1`.
+- `mcp_loopback` → `[MCP LOOPBACK] PASS: frame sent and received back (id=0x99FFE098 data=DEADBEEF)`, `ok=1`.
+- `mcp_test` (15 s) → `[MCP DIAG] comms=rw@100000`, repeated `[MCP TEST] OK` with filter PASS and NORMAL mode. During `mcp_test`, `mcp_loopback` replies `[MCP LOOPBACK] Blocked: MCP test is running. Wait for it to finish.`; `stop_all` cancels it (`Stopped by user.`).
+- `stop_all` → `[STOP ALL] OK: stopped all tests and listening.` (or "nothing was running").
+- UI fixes (commit `4a37f81`) serial check: `KILOVER`, `listen250kf`, `stop_all`, `mcp_test` start + `stop_all`, `mcp_loopback` PASS.
+- Boolean/status fixes + 250k Last Frame fix (`57f46bf`, `ea5fc3f`): serial re-check passed (one serial command in the script had a typo `nnstop_all` → Unknown command; not a firmware fault).
 
 ### NOT verified yet
 
-- Live bus tests: filter blocking on real traffic, real capture decode in the UI (ambient ~41 F, setpoint ~66 F, mode OFF/HEAT, no invalid sensor reading), live bridge follow rules, `MCP Bus Errors (EFLG)` counter and `!` flag, `/mcp-safety` page rendering.
-- No browser view of the web pages yet.
+- Everything on the **ESP32-S3** and on a **live CAN bus**: real Firefly traffic decode in the UI (ambient ~41 F, setpoint ~66 F, mode OFF/HEAT, no invalid sensor reading), filter blocking of foreign IDs on a live bus, `MCP Bus Errors (EFLG)` and the `!` flag → `/mcp-safety`.
+- LIVE follow behavior on the real heater/thermostat (HEAT only on Firefly HEAT, 12 s OFF dwell, 30 s setpoint settle, cooling override, rate limits).
+- Any **500k TX ACK-present case** on a real heater (bench has no heater, so ACK pops always). What a real heater replies to `wake500`/`send_off`/`test_heat` is not yet seen.
+- Browser pass over all pages from the user's phone/PC while connected to the bridge AP: button gating during MCP test, Stop all popup Yes/No while live heat runs, stopped-sequence blocking, Heat OFF during live heat, Settings Debug toggle colors, `/mcp-safety` rendering.
+- **Safety stop path:** the 90 s no-HEATING stop and the "stop sequence in progress" guard need a real heater/status feed (untested).
+- S3-specific: USB CDC serial port behavior, PSRAM setting, AP start, pin mapping on the actual S3 board.
 
 ## 2. Get this on a new PC / desktop app
 
 ```powershell
 git fetch origin
-git switch -c buffy-v6 --track origin/freebuff/31b9e05d17e70916e3848f19
-# or, to put it on main first (via PR on GitHub), then:
-# git switch main
-# git pull --ff-only origin main
+git switch -c buffy-v6 --track origin/buffy-v6
+# or: git switch -c buffy-v6 --track origin/freebuff/31b9e05d17e70916e3848f19
 ```
 
 If the repo already exists locally:
@@ -109,72 +100,102 @@ If the repo already exists locally:
 ```powershell
 git status --short --branch
 git fetch origin
-git switch freebuff/31b9e05d17e70916e3848f19
-git pull --ff-only origin freebuff/31b9e05d17e70916e3848f19
+git switch buffy-v6
+git pull --ff-only origin buffy-v6
 ```
+
+Then install/open the Arduino toolchain on that PC:
+- Arduino IDE with board package **esp32 by Espressif** (core 3.3.12 or newer; board list shows `esp32:esp32`).
+- Library **autowp/autowp-mcp2515@1.3.1**.
+- Open `Buffy-bridge/Buffy-bridge.ino` (keep folder and sketch name).
+- Arduino CLI path on this PC: `C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe`.
 
 Before pushing from a PC: commit and push, and **update this file first**. Use **Joe <0415joeinaustin@austinlakes.com>** only if Git complains about a missing identity. Never store credentials in the repo.
 
 ## 3. Files that matter
 
-- `Buffy-bridge/Buffy-bridge.ino` — active sketch (~3370 lines). All web pages are embedded as `PROGMEM` raw literals: `HOME_HTML`, `BRIDGE_HTML`, `TEST_250K_HTML`, `TEST_500K_HTML`, `SETTINGS_HTML`, `MCP_SAFETY_HTML`, `DEBUG_HTML`.
+- `Buffy-bridge/Buffy-bridge.ino` — active sketch (all web pages embedded as `PROGMEM` raw literals: `HOME_HTML`, `BRIDGE_HTML`, `TEST_250K_HTML`, `TEST_500K_HTML`, `SETTINGS_HTML`, `MCP_SAFETY_HTML`, `DEBUG_HTML`).
 - `Buffy-bridge/README.md` — build, architecture, filter history, v6 changes, safety page notes.
-- `Buffy-bridge/BUILD_ESP32S3.md`, `Buffy-bridge/.gitignore`, `Buffy-bridge/mockups/*.html`, `Buffy-bridge/CHATGPT-Bridge-ESP32S3-stability.v1` — copied from Kilo; mockups are static previews.
+- `Buffy-bridge/BUILD_ESP32S3.md`, `Buffy-bridge/.gitignore`, `Buffy-bridge/mockups/*.html`, `Buffy-bridge/CHATGPT-Bridge-ESP32S3-stability.v1` — copied from Kilo; mockups are static previews, not served by the device.
 - `COMPUTER_TRANSFER_BUFFY.md` — this handoff file.
 - Reference only (do not edit for Buffy): `Kilo-bridge-2ndtry/`, `COMPUTER_TRANSFER.md`, `EsparWebController/captures/firefly250kheat70heat75offheat.asc`, `fireflybridge_twai_web/heater_control_core.h`, `fireflybridge/capturesandanalysis/Claudeheatframesummary.txt`.
+- `serial_capture.ps1`, `check_marker.ps1` (repo root, this PC) — PowerShell serial helpers at COM3 115200. `serial_capture.ps1 -Port COM3 -WaitMs <ms> -Commands "cmd1`ncmd2"`; `check_marker.ps1` resets the board via DTR.
 
 ## 4. Hardware facts
 
 - 250k Firefly bus: MCP2515 on SPI, pins CS=10, INT=1, SCK=4, MISO=5, MOSI=6, through a TXS0108E level shifter. Crystal assumed 8 MHz (`CAN_CRYSTAL` / `MCP_8MHZ`); a 16 MHz crystal would make the bitrate wrong.
 - 500k heater bus: ESP32 TWAI internal, TX=7, RX=3 via SN65HVD230, normal mode, accept-all.
-- MCP2515 Normal mode on 250k: ACKs valid frames and can send error frames if it sees a bad frame. It sends no data frames. Listen-Only mode is fully silent (no ACK, no error frames) but bypasses filters; it is not used for the filtered path because unfiltered listening floods RX buffers (old `FOREIGN(!filter?)`, `WARN: MCP2515 RX overflow`, `roomF=-1.0`).
-- CAN ACK: every receiver ACKs every error-free frame on the same bit; multiple ACKs do not conflict. Our ACK cannot make the real target miss a frame. It can hide that a missing/failed target did not receive the frame, so the sender may not retry. This is true for any node on CAN. The bigger bus risk is an error frame from a bad wire/termination/bitrate/crystal.
+- MCP2515 Normal mode on 250k: ACKs valid frames and can send error frames if it sees a bad frame. It sends no data frames. Listen-Only mode is fully silent (no ACK, no error frames) but bypasses filters; it is not used for the filtered path because unfiltered listening floods RX buffers.
+- CAN ACK: every receiver ACKs every error-free frame on the same bit; multiple ACKs do not conflict. Our ACK cannot make the real target miss a frame. It can hide that a missing/failed target did not receive the frame, so the sender may not retry. On a live bus the 500k ACK check expects the heater (or another node) to ACK; if nothing answers, the "No frame ACK" popup appears while the frame is still sent.
+- Pin mapping is the same in the sketch for C3 and S3; verify it matches the S3 board wiring in use.
+- NVS: Live state is saved (`PREFS_KEY_LIVE`). If an S3 was left LIVE before flashing/reset, it boots back into LIVE. Check status and press STOP LIVE before tests.
 
-## 5. Flash and verify on the device (Arduino IDE)
+## 5. Flash and verify on the device (Arduino IDE or CLI)
 
 1. Close every serial monitor/script first (open COM port gives `Access to the port 'COMx' is denied`).
 2. Open `Buffy-bridge/Buffy-bridge.ino` in Arduino IDE.
-3. Board **ESP32S3 Dev Module**, **USB CDC On Boot: Enabled**, USB Mode Hardware CDC and JTAG, Flash 4MB, PSRAM QSPI PSRAM, upload speed 115200.
-4. **Compile first and fix any compile errors.** The sketch has not been compiled anywhere yet. Report exact IDE errors in this file.
-5. Flash, then open one serial monitor at 115200.
+3. Board **ESP32S3 Dev Module**, **USB CDC On Boot: Enabled**, USB Mode Hardware CDC and JTAG, Flash 4MB, PSRAM QSPI PSRAM, upload speed 115200. (CLI FQBN: `esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PSRAM=enabled,UploadSpeed=115200`.)
+4. Compile first. Latest compile passed for S3 (77% flash) and C3 (85% flash). If errors appear on the new PC (different core version), report the exact errors.
+5. **Ask the user before flashing.** After approval: flash, then open one serial monitor at 115200.
 6. Confirm the marker: `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`.
 7. Test `/test-250k` (or serial):
    - `listen250kf`: expect `[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS`, `[MCP MODE] NORMAL (RX-only, filters active) at <n> Hz SPI`, and `[LISTEN250KF] id=... dgn=...` lines only for Firefly DGNs.
    - If `[MCP FILTER] ... FAIL` or `[MCP INIT] ... filter config FAILED`: copy the `MASK/RXF byte got/expected` lines and CANSTAT values.
    - `STATUS`: `rx250` rises; `roomF` is real (about 41 F on the bench capture); `last250kId` is never a foreign ID such as `0x18FF968E`; `MCP Bus Errors (EFLG)` stays 0 on a clean bus; RX overflows stay low/0.
-   - `listen250k`: expect `[MCP FILTER] ACCEPT-ALL masks=0 PASS` and all bus IDs (`[LISTEN250K]`), to compare.
-   - `mcp_loopback`: uses extended ID `0x19FFE098` (passes the filter) and should PASS; it is blocked when LIVE. Expected register bytes can be verified from `[MCP FILTER]` lines.
-   - `mcp_test`: 15 s init/recovery test; blocked when LIVE.
-8. Live test: `HEAT`/`test_heat` when not LIVE (needs fresh ambient and plain IDLE heater). GO LIVE must follow Firefly mode (OFF ↔ HEAT with 12 s OFF dwell, 30 s setpoint settle, cooling override, rate limits). STOP LIVE/PAUSE returns to passive listen.
-9. Check web pages: `/`, `/bridge`, `/test-250k`, `/test-500k`, `/settings`, `/mcp-safety`, and the `!` flag next to MCP Bus Errors opening `/mcp-safety`.
+   - `listen250k`: expect `[MCP FILTER] ACCEPT-ALL masks=0 PASS` and all bus IDs (`[LISTEN250K]`), to compare. Then `stop_all`.
+   - `mcp_loopback`: uses extended ID `0x19FFE098` (passes the filter) and should PASS; it is blocked when LIVE.
+   - `mcp_test`: 15 s init/recovery test; blocked when LIVE. While it runs, check `/test-250k` buttons grey out; `stop_all` cancels it.
+8. Live test on the S3: see the S3 live bus test plan below.
+9. Check web pages from a device joined to the bridge AP (`http://192.168.4.1`): `/`, `/bridge`, `/test-250k`, `/test-500k`, `/settings`, `/mcp-safety`, and the `!` flag next to MCP Bus Errors opening `/mcp-safety`.
 10. If a foreign ID passes `listen250kf`, or compile fails, copy exact serial/IDE output into this file.
+
+### S3 live bus test plan (next session)
+
+Do these in order, and stop if any check fails. Record results in this file, then commit and push.
+
+1. **Setup:** pull the branch on the new PC; compile for S3; ask before flashing. Board wiring: 250k MCP2515 (CS10, INT1, SCK4, MISO5, MOSI6, TXS0108E, 8 MHz crystal), 500k TWAI (TX7, RX3, SN65HVD230), common ground, proper bus termination, short stub.
+2. **Boot check (heater OFF first):** after flash/reset, serial shows `KILOVER v6 ...`. Check `STATUS` / Home page: if it booted LIVE from saved NVS, press **STOP LIVE** first. Bridge must be IDLE before tests.
+3. **250k filter test on live Firefly bus:** `listen250kf` → `[MCP FILTER] ... PASS`, `NORMAL` mode. Watch lines: only Firefly DGNs (`1FFE2, 1FF9C, 1FEF9, 1FFE0, 1FFE3, 1FFF9`); no foreign IDs. `stop_all`.
+4. **250k accept-all compare:** `listen250k` for 10–20 s; note foreign IDs (e.g. `0x18FF968E`) appear; `stop_all`. `listen250kf` again and confirm those IDs are gone.
+5. **Decode check:** with `listen250kf` / `GO LIVE` not running heat, read `/bridge` or `/test-250k`: ambient (Firefly ambient ~41 F in the reference capture), setpoint (~66 F), mode matches the real thermostat (OFF/HEAT), no invalid sensor value; `MCP Bus Errors (EFLG)` stays 0; RX overflows low.
+6. **Loopback and self-test:** `mcp_loopback` → PASS. `mcp_test` → OK attempts; while running, `/test-250k` other buttons grey out; press Stop all → test says stopped. Check loopback is blocked while `mcp_test` runs (serial or UI).
+7. **Browser pass:** join the bridge AP and open every page. Check result boxes show PASS/FAIL for every button; Settings Debug toggle is yellow "Turn debug off" when ON and green "Turn debug on" when OFF; `/mcp-safety` renders; `!` flag opens it.
+8. **500k with heater connected (heater may be powered, use tests only):**
+   - `Send heartbeat wakeup` (`wake500`): frame 0x60D sent. With the heater bus powered and ACK present, no "No frame ACK" popup should appear and `[NO ACK]` must not print. If the heater is disconnected, the popup must appear and the frame must still be sent.
+   - `Heat OFF` (`send_off`): 0x54 OFF + config group. Heater should go to OFF/IDLE. Watch the heater response frames in `/test-500k` sent/received lists.
+   - `Test Live HEAT`: only when heater is plain IDLE and ambient is fresh (90 s no-HEATING safety stop applies). While running, only Stop all and Heat OFF are enabled; Heat OFF sends the stop frame and enters the stop sequence (only Stop all stays enabled; other commands blocked with "a stop (OFF) sequence is in progress" until IDLE).
+   - `Stop all` while live heat runs: popup "Do you want to send a stop (OFF) frame too?" Yes → sends OFF and stops; No → stops without a frame (heater may keep its state). Then check the last result text ("No frame was sent" vs "stop frame was queued").
+   - `Temp-Only Bridge`: forwards ambient only (0x54 temp bytes); no heat starts.
+9. **LIVE bridge test with the real thermostat:** GO LIVE. Verify: HEAT only when the Firefly thermostat mode is HEAT; OFF dwell 12 s before HEAT; setpoint settle 30 s; cooling overrides; rate limits (15 s min, 2 changes/min). Change the thermostat mode OFF ↔ HEAT and watch the heater follow. STOP LIVE/PAUSE returns to passive listen; after STOP LIVE, test buttons must work again (until LIVE, all test buttons disabled).
+10. **Record** every result (PASS/FAIL, serial lines, anything odd) in this file before pushing.
+
+Safety reminders on a live bus: keep Stop all / STOP LIVE within reach; never leave `test_heat` running unattended; the TX RULE and ACK RULE stay in force; `stop_all` never sends a frame. If an agent runs the next session, it must still ask the user before flashing.
 
 ## 6. Web and serial reference
 
-- `/` Home; `/bridge` Bridge UI; `/test-250k` 250k test + listen buttons + MCP test/loopback; `/test-500k` 500k tests; `/settings` AP + Debug ON/OFF; `/mcp-safety` bus safety page; `/debug` serial debug placeholder.
-- `/api/status` JSON includes `rx250`, `rxOverflows`, `mcpErrEvents`, `mcpLastEflg`, `ffMode`, `ffSpF`, `roomF`, `roomFresh`, `liveMode`, `debugMode`, `mcpTest*`, frames arrays.
-- `/api/action?cmd=<cmd>` (POST) dispatches to `processBridgeCmd(cmd, "web")`; `mcp_loopback` and `kilover` handled directly.
-- Serial commands: `DEBUG ON/OFF`, `STATUS`, `FRAMES 250K`, `FRAMES RX`, `GO LIVE`/`GOLIVE`, `PAUSE`/`STOP`, `MCP TEST`/`mcp_test`, `mcp_loopback`, `HELLO`, `HEAT`, `OFF`, `test_off`, `test_heat`, `TEST COOL ON/OFF`, `hb500`, `wake500`, `temp-only-bridge`, `listen250k`, `listen250kf`, `NEXT`, `PREV`, `CLEAR`, `RESET`, `KILOVER`.
-- Debug mode default ON, saved in NVS (`PREFS_KEY_DEBUG`). Debug ON/OFF buttons on `/settings` call `/api/action?cmd=debug+on` / `debug+off`.
+- `/` Home; `/bridge` Bridge UI; `/test-250k` 250k test + listen + MCP test/loopback + Stop all; `/test-500k` 500k tests + Stop all + Heat OFF; `/settings` AP + Debug toggle; `/mcp-safety` bus safety page; `/debug` debug page.
+- `/api/status` JSON includes `phase`, `bussesOk`, `rx250`, `rx500`, `tx500`, `txFailed`, `twaiMiss`, `twaiErr`, `rxOverflows`, `ffMode`, `ffSpF`, `roomF`, `roomFresh`, `liveMode`, `debugMode`, `mcpListening`, `mcpFiltered`, `heatTestRunning`, `stopping`, `mcpTest*`, `lastTestCmd`, `lastTestOk`, `lastTestMs`, `noAckSeq`, `frames`, `txFrames`, `rxFrames`, `msg`, etc. Flag fields are `"true"`/`"false"` strings.
+- `/api/action?cmd=<cmd>` (POST) dispatches to `processBridgeCmd(cmd, "web")`; `mcp_loopback` and `kilover` are handled directly. Reply JSON `{ok, msg}`. Commands include `golive`, `pause`, `stop_all`, `stop_all_and_off`, `mcp_test`, `mcp_loopback`, `listen250k`, `listen250kf`, `send_off`, `wake500`, `test_heat [F]`, `temp-only-bridge`, `debug on/off`.
+- Serial commands: `DEBUG ON/OFF`, `STATUS`, `FRAMES 250K`, `FRAMES RX`, `GO LIVE`/`GOLIVE`, `PAUSE`/`STOP`, `MCP TEST`/`mcp_test`, `mcp_loopback`, `HELLO`, `HEAT`, `OFF`, `test_off`, `test_heat`, `TEST COOL ON/OFF`, `hb500`, `wake500`, `stop_all`/`stop_all_and_off`, `temp-only-bridge`, `listen250k`, `listen250kf`, `NEXT`, `PREV`, `CLEAR`, `RESET`, `KILOVER`.
+- Debug mode default ON, saved in NVS (`PREFS_KEY_DEBUG`). Settings Debug toggle calls `/api/action?cmd=debug+on` / `debug+off`.
 - `test_off` = Test OFF (cancels sim cooling and MCP test; queues 500k OFF). `test_heat [F]` = manual continuous HEAT (needs fresh ambient, IDLE heater, not LIVE). `temp-only-bridge` forwards ambient only, no heat. `mcpStartHeat` (`HEAT`) uses `fahrenheitToHeaterSetpointRaw(g_fireflySetpointF)`.
+- `stop_all` never sends a frame. `stop_all_and_off` stops all and queues the 500k OFF group. While `phase == Phase::Stopping` (safe stop sequence in progress), all test/stop commands are blocked with "a stop (OFF) sequence is in progress" until the heater reports IDLE.
 
 ## 7. Open items / risks for the next session
 
-1. Compile on PC and fix any errors; none of the v6 code has been compiled.
-2. Verify `listen250kf` filter PASS and no foreign IDs on hardware.
-3. Verify real capture decode in the UI: ambient ~41 F, setpoint ~66 F, mode OFF/HEAT, no invalid sensor reading.
-4. Verify live bridge follows Firefly and OFF dwell/settle/cooling rules.
-5. Verify `MCP Bus Errors (EFLG)` counter and `!` flag open `/mcp-safety`.
-6. Older UI notes are present but minimal: Debug ON/OFF share the Save/Cancel/Reset column on Settings; GO LIVE shares the flex row with Home/Back (wraps below); Test OFF is first in the Test Buttons card on the 500k page, not the very top of the page. Change only if the user asks.
-7. `/mcp-safety` and new HTML have not been viewed in a browser. Check rendering.
-8. Docs: check `Buffy-bridge/README.md` versions/markers match the sketch.
-9. When done, commit, update this file first, push the branch, and offer a PR to `main` if the user wants it merged.
+1. S3 not yet flashed or run: flash the S3 and run the live bus test plan above.
+2. Live-bus checks still open: filter PASS and no foreign IDs, real decode in UI, LIVE follow rules, `MCP Bus Errors (EFLG)` + `!` flag/`/mcp-safety`, browser render of all pages and popups.
+3. 500k ACK-present case and the 90 s no-HEATING safety stop are untested on a real heater.
+4. Test TX RULE / ACK RULE / flash rule stay in force.
+5. Decide on GO LIVE during a running test: it stays enabled and cancels the test. User has not asked to change it.
+6. When done, update this file first, commit, push `buffy-v6` and `freebuff/31b9e05d17e70916e3848f19`, and offer a PR to `main` if the user wants it merged.
 
 ## 8. Quick checklist on a new PC / desktop app
 
-1. `git fetch` and switch to `freebuff/31b9e05d17e70916e3848f19` (or `main` after merge).
+1. `git fetch` and switch to `buffy-v6` (or `freebuff/31b9e05d17e70916e3848f19`); confirm `git log --oneline -1` shows the tip from this file.
 2. Read this file, then `Buffy-bridge/README.md`.
-3. Open `Buffy-bridge/Buffy-bridge.ino` in Arduino IDE (keep folder/sketch name).
-4. Compile. Fix errors. Flash. Open one serial monitor at 115200.
-5. Confirm `KILOVER v6 ...`, then run `listen250kf` and `STATUS`; check `/mcp-safety`.
-6. Record results (good or bad) in this file, then commit and push.
+3. Install/open Arduino IDE with `esp32:esp32` core and `autowp/autowp-mcp2515@1.3.1`; open `Buffy-bridge/Buffy-bridge.ino`.
+4. Select ESP32S3 Dev Module (USB CDC On Boot: Enabled, Hardware CDC and JTAG, Flash 4MB, PSRAM QSPI PSRAM, 115200). Compile; fix errors if any.
+5. **Ask the user before flashing.** Flash the S3. Open one serial monitor at 115200.
+6. Confirm `KILOVER v6 ...`, then run the S3 live bus test plan in section 5. Check `/mcp-safety` and the pages.
+7. Record results (good or bad) in this file, then commit and push.
