@@ -965,6 +965,8 @@ void mcpStop() {
   }
 }
 
+uint8_t readMcp2515Register(uint8_t address, uint32_t clock);
+
 void printStatus() {
   uint32_t now = millis();
   Serial.printf("STATUS phase=%s mcpPhase=%s live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu rxOverflows=%lu\n",
@@ -998,6 +1000,11 @@ void printStatus() {
                 ageText(true, last_alive_ms),
                 ageText(true, g_500kLastRxMs),
                 ageText(true, g_500kLastTxMs));
+  if (g_mcpConfigured) {
+    Serial.printf("STATUS mcp intf=0x%02X eflg=0x%02X tec=%u rec=%u\n",
+                  readMcp2515Register(0x2C, 100000), readMcp2515Register(0x2D, 100000),
+                  readMcp2515Register(0x1C, 100000), readMcp2515Register(0x1D, 100000));
+  }
   Serial.printf("STATUS lastAction=%s\n", g_lastActionMsg);
 }
 
@@ -1715,6 +1722,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("DEBUG ON/OFF        - Toggle serial debug mode");
       Serial.println("STATUS              - Full bridge status");
       Serial.println("FRAMES 250K         - Dump recent 250k MCP2515 Firefly frames");
+      Serial.println("MCPDIAG             - 6s raw 250k bus monitor: CANINTF/EFLG/TEC/REC");
       Serial.println("FRAMES RX           - Dump recent 250k RX frames");
       Serial.println("GO LIVE / GOLIVE    - Activate continuous bridge TX (500k heater)");
       Serial.println("PAUSE / STOP        - Return to passive listen (zero TX)");
@@ -1737,6 +1745,59 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "status") {
     printStatus();
+    return;
+  }
+
+  if (cmdWord == "mcpdiag") {
+    if (g_liveMode) { serialPrint("[MCPDIAG] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
+    g_mcpTestActive = false;
+    g_simCoolingTest = false;
+    pinMode(CAN_CS_PIN, OUTPUT);
+    digitalWrite(CAN_CS_PIN, HIGH);
+    pinMode(CAN_INT_PIN, INPUT_PULLUP);
+    SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+    if (!mcpInitAny(false)) {
+      serialPrint("[MCPDIAG] MCP init failed");
+      serialPrint("[SERIAL] ok=0");
+      return;
+    }
+    g_mcpListening = true;
+    g_mcpFiltered = false;
+    const uint32_t rxStart = g_250kRxCount;
+    Serial.println("[MCPDIAG] 6s bus monitor: NORMAL mode, accept-all, 250k. Watching CANINTF/EFLG/TEC/REC...");
+    uint8_t lastIntf = 0xFF, lastEflg = 0xFF, lastTec = 0xFF, lastRec = 0xFF;
+    uint8_t maxTec = 0, maxRec = 0;
+    uint32_t lastPrint = 0;
+    const uint32_t t0 = millis();
+    while (millis() - t0 < 6000) {
+      uint8_t intf = readMcp2515Register(0x2C, 100000);
+      uint8_t eflg = readMcp2515Register(0x2D, 100000);
+      uint8_t tec = readMcp2515Register(0x1C, 100000);
+      uint8_t rec = readMcp2515Register(0x1D, 100000);
+      if (tec > maxTec) maxTec = tec;
+      if (rec > maxRec) maxRec = rec;
+      if ((intf != lastIntf || eflg != lastEflg || tec != lastTec || rec != lastRec) &&
+          (millis() - lastPrint >= 150)) {
+        Serial.printf("[MCPDIAG] t=%lums CANINTF=0x%02X EFLG=0x%02X TEC=%u REC=%u\n",
+                      static_cast<unsigned long>(millis() - t0), intf, eflg, tec, rec);
+        lastIntf = intf; lastEflg = eflg; lastTec = tec; lastRec = rec;
+        lastPrint = millis();
+      }
+      delay(2);
+    }
+    uint8_t endIntf = readMcp2515Register(0x2C, 100000);
+    uint8_t endEflg = readMcp2515Register(0x2D, 100000);
+    Serial.printf("[MCPDIAG] END CANINTF=0x%02X EFLG=0x%02X maxTEC=%u maxREC=%u rx250Delta=%lu\n",
+                  endIntf, endEflg, maxTec, maxRec,
+                  static_cast<unsigned long>(g_250kRxCount - rxStart));
+    if (maxTec == 0 && maxRec == 0 && endEflg == 0 && endIntf == 0 && g_250kRxCount == rxStart) {
+      Serial.println("[MCPDIAG] Result: bus silent. No frames and no errors seen.");
+    } else if (g_250kRxCount > rxStart) {
+      Serial.println("[MCPDIAG] Result: frames received (count rose).");
+    } else {
+      Serial.println("[MCPDIAG] Result: bus activity/errors seen, but no valid 250k frames.");
+    }
+    serialPrint("[SERIAL] ok=1");
     return;
   }
 
