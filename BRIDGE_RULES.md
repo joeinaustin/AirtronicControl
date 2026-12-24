@@ -92,16 +92,20 @@ means no heat.
 - A short "I am here" heartbeat (`0x60D`) goes out every 100 ms. It uses
   the OEM steady value `0D 10 79 AC 0A 20 70 00`. If GO LIVE starts with a
   silent heater, it first uses the OEM cold-start handshake: `10 78` for
-  4.0 s, `11 78` for 6.1 s, `11 79` for 1.8 s, then `10 79`. If the heater
-  was heard in the last 5 s, it starts at `10 79` at once. (Applied
-  2026-12-24 from round 1.)
+  4.0 s, `11 78` for 6.1 s, `11 79` for 1.8 s, then `10 79`. If a fresh
+  heater status (0x2C4) was heard in the last 5 s, it starts at `10 79` at
+  once. (Applied 2026-12-24 from round 1.)
 - The command group repeats every 200 ms. It starts about 10 ms after the
   100 ms heartbeat. Frames inside the group are about 0.5 ms apart. The
   heartbeat and command group keep this rhythm during wake attempts too.
-- Every ~39 seconds the bridge sends a status burst (`0x65`): 4 identical
-  frames, 150 ms apart. The sequence byte stays the same inside one burst
-  and moves to the next number (1 to 3) on the next burst. It runs while
-  the bridge is awake in LIVE, also when the heater is idle.
+- The bridge sends a status burst (`0x65`): 4 identical frames, 150 ms
+  apart, about every 38.5 s. The first burst is about 0.1 s after GO LIVE
+  (or after wake from idle sleep). The sequence byte stays the same inside
+  one burst and moves to the next number (1 to 3) on the next burst. It
+  runs while the bridge is awake in LIVE, also when the heater is idle.
+  The room word in 0x54 and 0x65 is held at the value from the last burst
+  start (like the OEM). If Firefly room is stale, it sends `FE FF`
+  ("not available"). (Applied 2026-12-24 from round 1.)
 - Full configuration set: 18 messages in the round 1 OEM cold-start order:
   `062,063,066,06D,10A,05C,05D,05E,05F,060,061,064,067..06C`. 0x62 is
   `12 00 00 00 00 00 01 F1`; 0x63 is `32 01 01 00 00 00 00 00`. Sent as 4
@@ -169,6 +173,8 @@ Waking a silent heater (from the round 1 OEM traces):
   200 ms. No 18-message config set. No 328-frame burst. The OEM heater wakes
   about 0.1 to 0.2 s after the first 0x54. The config set is sent only at
   GO LIVE.
+- An answer needs a fresh heater status (0x2C4) in the last 5 s. A
+  `0x625`-only cold-boot flood is NOT an answer (round 1 capture 1259).
 - If there is no answer: show a 500k issue popup after 60 seconds and keep
   sending.
 - The wake burst carries the controller's settings, not an address. Its
@@ -183,8 +189,9 @@ Waking a silent heater (from the round 1 OEM traces):
   rule does not fire during bridge sleep (the heater is silent by design).
 - The heater's own controller stops the burn if the controller is silent for
   about 15 seconds. So silence is also a heater-side failsafe.
-- Still open: a 625-only cold-boot flood from the heater is counted as a
-  wake answer for now. See OEM_DIFFERENCES F2.
+- Still open: the OEM 328-frame 60D burst at each send-window start and
+  the one 313-frame 065 flood in capture 1327 are not copied. See
+  OEM_DIFFERENCES F3.
 
 ## Rule 11 — Check that the heater really started heating (manual test)
 
@@ -272,11 +279,12 @@ When the user presses GO LIVE:
   heartbeat, 200 ms OFF group). No issue popup.
 - **Heater silent, Firefly asks for HEAT:** wake attempts as in Rule 10. No
   issue popup until 60 seconds with no answer.
-- **Heater was awake or heating, then quiet:** accept either heater frame as
-  alive. After 30 seconds with no heater frame: stop HEAT, show the 500k issue
-  popup, and start wake attempts. When it answers, send OFF for the normal
-  12 second gap before HEAT. This rule does not fire while the bridge is in
-  idle sleep (no 500k TX, heater silent by design).
+- **Heater was awake or heating, then quiet:** a fresh 0x2C4 status is a
+  wake answer. After 30 seconds with no heater frame: stop HEAT, show the
+  500k issue popup, and start wake attempts. When it answers with a fresh
+  0x2C4, send OFF for the normal 12 second gap before HEAT. This rule does
+  not fire while the bridge is in idle sleep (no 500k TX, heater silent by
+  design).
 - **Idle with fault value 4:** show a 500k issue only (see Rule 12).
 - The bridge stays LIVE and keeps checking. When the problem clears, it starts
   bridging by itself.
@@ -321,7 +329,8 @@ and compiling, not by running it on a real Firefly and heater.
   (no config set, no burst), 60 s issue timer kept. OEM-like idle sleep stops
   all 500k TX after 10 s when firefly is not asking for HEAT and the heater
   is plain idle or silent; 250k listening stays on; TX resumes on HEAT.
-  Heater-lost does not fire during sleep.
+  Heater-lost does not fire during sleep. Wake answer requires fresh 0x2C4.
+  Status burst: first at 0.1 s, period 38.5 s, room word latched at burst.
 - Rule 6: OFF repeats every 200 ms during the 12 second wait.
 - Rule 9: old room or thermostat data turns heat off. Quiet heater while off
   is not an issue. Heater lost while awake or heating after 30 s is an issue.
@@ -437,13 +446,12 @@ The full 18-message config set is not identical in every OEM event:
   Heartbeat steady bytes = `10 79 AC 0A`; `10/11` and `78/79` only change
   during cold-start handshake. Flags: HEAT `09 05`, FAN `09 02`, OFF after
   a run `08 00`, idle OFF before any run `00 00`.
-  Bridge changes 1 to 5 (heartbeat identity + cold start, flags, config set
-  bytes/order/timing, no config on wake, idle sleep) are applied in code on
-  2026-12-24 (not flashed, not tested on the real bus). Changes 6 to 8 are
-  still open: 625-only boot flood as wake answer, OEM 328-frame burst / 065
-  flood, status burst first time / period / room latch. Fan-only is left
-  out on purpose. See `OEM_DIFFERENCES.md` section F and
-  `CAPTURE_ANALYSIS_ROUND1.md`.
+  Bridge changes 1 to 7 (heartbeat identity + cold start, flags, config set
+  bytes/order/timing, no config on wake, idle sleep, wake needs 0x2C4,
+  status burst timing + room latch) are applied in code on 2026-12-24 (not
+  flashed, not tested on the real bus). Change 8 (OEM 328-frame 60D burst
+  and 313-frame 065 flood) is still open. Fan-only is left out on purpose.
+  See `OEM_DIFFERENCES.md` section F and `CAPTURE_ANALYSIS_ROUND1.md`.
 
 Test and capture plan to get a better answer (round 2 plan:
 `CAPTURE_PLAN_ROUND2.md` / `CAPTURE_PLAN_ROUND2.txt`):

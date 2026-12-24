@@ -104,11 +104,14 @@ Sources:
 - **Risk:** the heater regulates on the room word it receives. A different
   number or a slower update can change run time, control pauses and comfort
   compared with the OEM, even though the frame format is the same.
-- **Bridge when Firefly room is stale:** sends OFF with "not available"
-  (`FE FF`) in the room field and 0x65 also sends `FE FF`. The OEM always has
-  a room value and sends it. (OEM warning from the other project: HEAT with
+- **Bridge (after 2026-12-24 change):** LIVE holds the room word from the
+  last 0x65 burst start and uses it in 0x54 and 0x65 until the next burst,
+  like the OEM. If Firefly room is stale, it sends `FE FF` at burst time
+  and while stale. The queued test path still sends the live room value.
+  (Applied, not flashed.) (OEM warning from the other project: HEAT with
   `FE FF` and sensor mode `01` off made the heater regulate on 0 °C. The
-  bridge only sends `FE FF` in OFF.)
+  bridge only sends `FE FF` in OFF, and in HEAT only if the Firefly room is
+  stale, which also blocks HEAT by rule.)
 
 ### A8. Status burst sequence and first burst timing
 
@@ -117,12 +120,10 @@ Sources:
   38.9 s while awake. Sequence 01, 02, 03 rolls per burst. Bursts pause
   during controller sleep. Room word in 0x65 equals the 054 room word.
   One early burst appeared 10 s after the first in 1305.
-- **Bridge:** same format. First burst 1 s after GO LIVE (and after each
-  wake from idle sleep); period 39 s; room value is live Firefly ambient,
-  not latched per burst.
-- **Open (not applied, for discussion):** first burst at about 0.1 s after
-  GO LIVE; period about 38.5 s; optionally latch the room word at each
-  burst (OEM updates room in 054 only at burst time).
+- **Bridge (after 2026-12-24 change):** same format. First burst 0.1 s
+  after GO LIVE and after each wake from idle sleep; period 38.5 s; room
+  word latched at burst start and used in 054 and 065 until the next burst.
+  (Applied, not flashed.)
 
 ### A9. Off command room value uses Firefly value
 
@@ -352,9 +353,10 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
 - **Bridge:** current wake logic treats any 0x625 as "heater answered".
   A 625-only flood would clear `g_wakeActive` while `heaterFresh()` is
   still false. After the flood ends, wake restarts.
-- **Open (not applied, for discussion):** count a wake answer only when
-  0x2C4 status is fresh, or ignore the 625-only boot flood for wake.
-  `heaterHeard()` still counts 0x625 or 0x2C4.
+- **Applied 2026-12-24 (user approved):** a wake answer needs a fresh
+  0x2C4 status in the last 5 s (`heaterStatusHeard()`). A 0x625-only cold
+  boot flood is ignored for wake and for the cold-start heartbeat check.
+  Not flashed yet.
 - **TODO 1:** still needs the 20 A heater fuse test for fault value 4.
 
 ### F3. OEM fast 60D burst and 065 flood at wake
@@ -364,9 +366,23 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   normal 100 ms heartbeat. One wake in 1327 sent 313 copies of 0x65 in
   0.09 s.
 - **Bridge:** sends none of these bursts.
+- **Sender is clear from the CAN ID:** 0x60D and 0x65 are controller
+  (EasyStart Pro) frames. The heater sends 0x625 and 0x2C4/0x2C5/0x2C6.
+  So both long bursts are from the controller, not the heater.
+- **Older traces check (2026-12-24):** the 60D burst is normal OEM
+  controller behavior. It appears in older OEM captures too, at the start
+  of each controller send window: 01 (n=327, 48.25 s), 02 (n=198 and 253),
+  03 (n=200 and 231), 05 (n=233), 07 (n=32), 09 (n=228, 22, 20, 62, 330,
+  214, 317), 10 (n=273). Usually about 90 to 120 ms long, then 100 ms
+  heartbeat. First cold start uses `0D 10 78...`, later ones `0D 10 79...`.
+  The 313-frame 065 flood appears only once, in 1327 at 317.594 s (n=313,
+  89 ms, `C0 02 02 00...`), right when 60D resumes at 317.569. No other
+  capture (old or new) has a 065 run of 20 or more frames.
 - **Action (open):** do not copy yet. Test bridge wake with normal
-  10 Hz heartbeat + 054 OFF. If the heater answers in about 0.2 s, the
-  burst is not needed.
+  10 Hz heartbeat + 054 OFF. If the heater answers with 0x2C4 in about
+  0.2 s, the burst is not needed. If it does not, copy the 328-frame 60D
+  burst at wake only. The 065 flood looks like a one-off controller glitch;
+  do not copy it.
 
 ### F4. Heater acts on 054, not on heartbeat alone
 
@@ -382,9 +398,9 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
 - OEM 054 room word changes only at 065 burst time (about every 38 s);
   between bursts it stays fixed. Bridge sends the live Firefly room value
   every 200 ms.
-- **Risk:** low (fresher data). Optional change: latch room word at each
-  065 burst and use it for 054 and 065 until the next burst. Keep the
-  "FE FF when Firefly room is stale" safety rule.
+- **Applied 2026-12-24:** latch the room word at each 065 burst start and
+  use it for 054 and 065 until the next burst. Keep the "FE FF when Firefly
+  room is stale" safety rule. Not flashed yet.
 
 ### F6. Other timing checked in round 1
 
@@ -422,12 +438,13 @@ Applied in code (not flashed, not tested on the real bus):
    no config set on wake; 60 s wake issue timer kept.
 5. Idle sleep: stop all 500k TX after 10 s idle; keep 250k listening;
    resume on HEAT; no heater-lost issue in sleep.
+6. Wake answer needs fresh 0x2C4 status; 625-only cold-boot flood ignored.
+7. Status burst: first at 0.1 s, period 38.5 s, room word latched at burst.
 
 Left out on purpose: fan-only `09 02`.
 
-Still open for discussion: 625-only boot flood as wake answer (F2),
-OEM 328-frame 60D burst / 313-frame 065 flood (F3), status burst first
-burst / period / room latch (A8, F5).
+Still open: OEM 328-frame 60D burst / one 313-frame 065 flood (F3).
+Do not guess: decide after a live bridge wake test.
 
 Related open work: TODO 1 (cold power-up test, fault value 4) and TODO 2
 (config set 0x62, heartbeat bytes at start, command flag bit) in

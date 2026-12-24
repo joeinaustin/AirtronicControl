@@ -142,8 +142,9 @@ constexpr uint32_t WAKE_ISSUE_MS = 60000;       // no heater answer after 60 s o
 constexpr uint32_t HEAT_RETURN_DELAY_MS = 30000; // after 250k returns or Force OFF
 constexpr uint32_t HEARTBEAT_MS = 100;
 constexpr uint32_t COMMAND_MS = 200;
-constexpr uint32_t STATUS_BURST_MS = 39000;   // OEM: about every 39 s
+constexpr uint32_t STATUS_BURST_MS = 38500;   // OEM round 1: 38.1 to 38.9 s between bursts
 constexpr uint32_t STATUS_FRAME_GAP_MS = 150;
+constexpr uint32_t STATUS_FIRST_BURST_US = 100000; // OEM: first 065 burst about 0.1 s after start/wake
 // OEM timing from the round 1 captures (2026-12-24).
 constexpr uint32_t LIVE_INIT_DELAY_MS = 2000;   // config set starts about 1.95 s after first frame
 constexpr uint32_t LIVE_IDLE_SLEEP_MS = 10000;  // stop all 500k TX when idle like the OEM
@@ -319,6 +320,7 @@ static bool g_liveSleeping = false;      // OEM-like idle sleep: no 500k TX
 static uint32_t g_liveIdleSinceMs = 0;
 static bool g_liveColdStart = false;     // OEM cold-start heartbeat handshake
 static bool g_cmdRunLatch = false;       // OEM 0x08 flag: set by first HEAT, cleared at GO LIVE
+static uint16_t g_latchedRoomRaw = 0;    // OEM: room word held between 065 bursts
 
 // OEM-like LIVE transmit scheduler (microsecond timing).
 static bool g_liveSchedInit = false;
@@ -958,19 +960,24 @@ void sendLiveHeartbeat() {
   sendLiveFrame(0x60D, hb, 8, "0x60D");
 }
 
+// OEM: the room word in 054 and 065 stays fixed between 065 bursts and
+// changes only when the next burst starts. If the Firefly room is stale,
+// send FE FF ("not available"), never a stale value as fresh.
+uint16_t liveRoomWord(uint32_t nowMs) {
+  if (!controlRoomFresh(nowMs)) return 0xFFFE;
+  if (g_latchedRoomRaw == 0 || g_latchedRoomRaw == 0xFFFE) return g_fireflyRoomRaw;
+  return g_latchedRoomRaw;
+}
+
 void sendLiveCommandGroup() {
   static const uint8_t cfg_a[8] = {0x10, 0x27, 0, 0, 0, 0, 0, 0};
   static const uint8_t cfg_c[8] = {0x00, 0x00, 0xFE, 0xFF, 0xFE, 0xFF, 0, 0};
   const uint32_t nowMs = millis();
   const bool heat = g_liveHeatOn && !g_forceOffActive && !g_wakeActive;
-  uint16_t room = g_fireflyRoomRaw != 0 ? g_fireflyRoomRaw : 0x0258;
-  uint16_t spRaw = heat ? fahrenheitToHeaterSetpointRaw(g_fireflySetpointF) : 0xFFFF;
-  const bool roomFresh = controlRoomFresh(nowMs);
-  const uint16_t offRoom = roomFresh ? g_fireflyRoomRaw : 0xFFFE;
-  const uint8_t roomLo = heat ? static_cast<uint8_t>(room & 0xFF)
-                              : static_cast<uint8_t>(roomFresh ? (offRoom & 0xFF) : 0xFE);
-  const uint8_t roomHi = heat ? static_cast<uint8_t>(room >> 8)
-                              : static_cast<uint8_t>(roomFresh ? (offRoom >> 8) : 0xFF);
+  const uint16_t spRaw = heat ? fahrenheitToHeaterSetpointRaw(g_fireflySetpointF) : 0xFFFF;
+  const uint16_t room = liveRoomWord(nowMs);
+  const uint8_t roomLo = static_cast<uint8_t>(room & 0xFF);
+  const uint8_t roomHi = static_cast<uint8_t>(room >> 8);
   const uint8_t cmd[8] = {
       heaterFlag0(heat), heaterFlag1(heat),
       static_cast<uint8_t>(heat ? (spRaw & 0xFF) : 0xFE),
@@ -988,7 +995,7 @@ void sendLiveCommandGroup() {
 }
 
 void sendLiveStatusFrame() {
-  const uint16_t room = controlRoomFresh(millis()) ? g_fireflyRoomRaw : 0xFFFE;
+  const uint16_t room = liveRoomWord(millis());
   const uint8_t d[8] = {static_cast<uint8_t>(room & 0xFF),
                         static_cast<uint8_t>(room >> 8), g_statusSeq,
                         0, 0, 0, 0, 0};
@@ -1039,7 +1046,8 @@ void serviceLiveTx(uint32_t nowArg) {
   if (!g_liveSchedInit) {
     g_liveHbNextUs = nowUs;
     g_liveCmdNextUs = nowUs + 10000;
-    g_statusBurstNextUs = nowUs + 1000000;
+    g_statusBurstNextUs = nowUs + STATUS_FIRST_BURST_US;
+    g_latchedRoomRaw = controlRoomFresh(millis()) ? g_fireflyRoomRaw : 0xFFFE;
     g_statusLeft = 0;
     g_initGroupActive = false;
     g_liveSchedInit = true;
@@ -1080,6 +1088,8 @@ void serviceLiveTx(uint32_t nowArg) {
       }
     } else if (static_cast<int32_t>(nowUs - g_statusBurstNextUs) >= 0) {
       g_statusSeq = (g_statusSeq >= 3) ? 1 : static_cast<uint8_t>(g_statusSeq + 1);
+      // OEM updates the room word at burst time; 054 and 065 hold it after.
+      g_latchedRoomRaw = controlRoomFresh(millis()) ? g_fireflyRoomRaw : 0xFFFE;
       g_statusLeft = 4;
       g_statusFrameNextUs = nowUs;
       g_statusBurstNextUs += static_cast<uint32_t>(STATUS_BURST_MS) * 1000UL;
@@ -1222,10 +1232,11 @@ bool heaterFresh(uint32_t now) {
          static_cast<int32_t>(now - last_alive_ms) < static_cast<int32_t>(HEATER_STALE_MS);
 }
 
-// Heard either heater frame (heartbeat or status) within windowMs.
-bool heaterHeard(uint32_t now, uint32_t windowMs) {
-  return g_lastHeaterFrameMs != 0 &&
-         static_cast<int32_t>(now - g_lastHeaterFrameMs) <= static_cast<int32_t>(windowMs);
+// Heard a fresh heater STATUS frame (0x2C4) within windowMs. A 0x625-only
+// cold-boot flood is not a wake answer (round 1 capture 1259).
+bool heaterStatusHeard(uint32_t now, uint32_t windowMs) {
+  return have_status &&
+         static_cast<int32_t>(now - last_status_ms) <= static_cast<int32_t>(windowMs);
 }
 
 bool heaterLastPlainIdle() {
@@ -1317,7 +1328,7 @@ void startLiveRun(bool restored) {
   g_initGroupActive = false;
   g_liveSleeping = false;
   g_liveIdleSinceMs = now;
-  g_liveColdStart = !heaterHeard(now, HEATER_STALE_MS);
+  g_liveColdStart = !heaterStatusHeard(now, HEATER_STALE_MS);
   g_cmdRunLatch = false;
   g_lastMcpRetryMs = now;
   g_lastTwaiRetryMs = now;
@@ -1697,7 +1708,8 @@ void serviceLiveIssues(uint32_t now) {
   }
   // A silent heater while off is normal. Only wake it when it is needed.
   const bool canTx = !i250 && !hold500;
-  const bool resp = heaterHeard(now, HEATER_STALE_MS);
+  // Wake answer needs a fresh 0x2C4 heater status, not 0x625 alone.
+  const bool resp = heaterStatusHeard(now, HEATER_STALE_MS);
   bool wantHeat = false;
   if (canTx) {
     uint16_t spRaw = 0;

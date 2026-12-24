@@ -6,11 +6,11 @@ All files are diCAN exports, mode Silent, no filter, host time stamps.
 These five captures were made with the heater and the EasyStart Pro only.
 No bridge was connected.
 
-**Status (2026-12-24, later):** changes 1 to 5 below are applied in code
+**Status (2026-12-24, later):** changes 1 to 7 below are applied in code
 (heartbeat identity + cold-start handshake, HEAT/OFF flags, config set
-bytes/order, config set at GO LIVE only, OEM-like idle sleep). No fan-only
-code. Changes 6 to 8 are still open for discussion. Not flashed, not
-tested on the real bus.
+bytes/order, config set at GO LIVE only, OEM-like idle sleep, wake needs
+fresh 0x2C4 status, status burst timing + room latch). No fan-only code.
+Change 8 is still open. Not flashed, not tested on the real bus.
 
 ## How to read the results
 
@@ -146,10 +146,12 @@ section A. Main points:
 6. OEM controller stops all 500k TX when idle/screen-off. (Applied: bridge
    sleeps after 10 s idle, resumes on HEAT; no heater-lost issue in sleep.)
 7. Heater alone at power-up sends 625-only flood for 5.6 s, then silence.
-   (Open: bridge still counts 625 as wake answer.)
-8. 0x65 first burst and period / room latch. (Open, for discussion.)
+   (Applied: wake answer and cold-start check need a fresh 0x2C4 status.)
+8. 0x65 first burst 0.1 s, period 38.5 s, room word latched at burst.
+   (Applied.)
 9. Do not copy the OEM 328-frame 60D burst or 313-frame 065 flood unless
-   a live test shows the heater needs them. (Open, not copied.)
+   a live test shows the heater needs them. (Open, not copied. The 60D
+   burst is also in older OEM traces; the 065 flood appears once, in 1327.)
 10. Fan-only (`09 02`) is left out on purpose.
 
 Open points for a round 2 OEM capture plan are in
