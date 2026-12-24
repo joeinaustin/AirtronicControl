@@ -1,84 +1,244 @@
-# Bridge rules and operation (compiled notes)
+# Bridge rules — plain English
 
-Collected from the earlier project notes on 2026-12-24, for joint review against
-`Buffy-bridge/Buffy-bridge.ino`.
+This file explains what the bridge must do and why. It is written in simple
+words on purpose. The codes (like `0x54`) are the CAN message names that the
+heater and Firefly use. They are kept so the rules can be checked against the
+code.
 
-## Sources
+Last updated: 2026-12-24.
 
-- `fireflybridge/bridgerequirementsandnotes.txt` — original 5 rules from the user.
-- `fireflybridge/HANDOFF_FIREFLY_TWAI.md` — section 3 (Firefly decode), section 4 (control rules and timing), section 1 (hardware split).
-- `fireflybridge_twai_web/heater_control_core.h` — tested heater controller state machine, frame timing, OFF-before-setpoint.
-- `EsparWebController/HANDOFF.md` — OEM vs web comparison (OFF gap, 0x54 flags, 0x65 bursts, 0x60D identity).
-- `Buffy-bridge/README.md`, `COMPUTER_TRANSFER_BUFFY.md` — Buffy v6 documentation.
+## Where these notes come from
 
-## Rules
+- `fireflybridge/bridgerequirementsandnotes.txt` — the first list of rules from the user.
+- `fireflybridge/HANDOFF_FIREFLY_TWAI.md` — Firefly message decode and the timing rules.
+- `fireflybridge_twai_web/heater_control_core.h` — the heater controller that was tested first.
+- `EsparWebController/HANDOFF.md` — real recordings of the factory (OEM) heater controller.
+- `Buffy-bridge/README.md`, `COMPUTER_TRANSFER_BUFFY.md` — what Buffy v6 says today.
 
-1. **Bus split.** 250k Firefly RV-C on MCP2515 (SPI, pins CS=10, INT=1, SCK=4, MISO=5, MOSI=6). 500k Espar heater on ESP32 TWAI (TX=7, RX=3 via SN65HVD230). MCP2515 runs in Normal mode with hardware filters (listen-only ignores filters).
-2. **Zero TX at boot.** Nothing transmits until GO LIVE or a labelled test. STOP LIVE / PAUSE stops TX. Live state is saved in NVS and restored at boot.
-3. **Firefly 250k decode.**
-   - `1FFE2` THERMOSTAT_STATUS_1: `data[1] & 0x0F` = opMode, `data[3..4]` = heat setpoint.
-   - `1FF9C` THERMOSTAT_AMBIENT_STATUS: `data[1..2]` = ambient; invalid sensor (`data[0]=2`) is rejected.
-   - `1FEF9` THERMOSTAT_COMMAND_1: diagnostic only.
-   - `1FFE0` legacy ambient kept as fallback.
-   - Mode map: 0 OFF, 1 COOL, 2 HEAT, 3 AUTO, 4 FAN_ONLY, 5 AUX_HEAT. Only HEAT commands the heater; COOL forces OFF.
-   - Temperature: raw = `data[lsb] | (data[msb] << 8)`; `tempC = raw * 0.03125 - 273.0`.
-4. **Heater 500k frames.**
-   - Command group: `0x54` then `0x55`, `0x56`, `0x57` (config A = `10 27 ...`, config C = `00 00 FE FF FE FF ...`).
-   - `0x54` HEAT: `data[0]=1`, `data[1]=5`, setpoint = Celsius x10 in `data[2..3]`, room = `(C+50)*10` in `data[4..5]`.
-   - `0x54` OFF: don't-care `0xFE/0xFF`, flags `0x00`.
-   - `0x60D` heartbeat every 100 ms. Command group every 200 ms. TX gap 3 ms.
-   - `0x65` status burst: 3 frames, 150 ms apart, every 10 s, payload `roomLo, roomHi, burstIndex`.
-   - Wake/init burst: 18 frames (`0x5C, 0x5F, 0x62, 0x63, 0x66, 0x6D, 0x10A, 0x5D, 0x5E, 0x60, 0x61, 0x64, 0x67..0x6C`).
-   - Heater status `0x2C4`: `data[0]` state, `data[1]` substate, `data[2]` fault; `0x625` alive.
-5. **Rule 1 — 30 s setpoint settle.** No setpoint change starts until the Firefly setpoint has been stable for at least 30 s (`SETPOINT_SETTLE_MS = 30000`).
-6. **Rule 2 — OFF before a new setpoint.** An OFF command goes out first. `heater_control_core.h` waits `SETPOINT_OFF_GAP_MS = 7001` ms after the OFF frame is confirmed sent. The bridge notes add a 12 s dwell (`MIN_OFF_DWELL_MS = 12000`) before HEAT (~19 s total).
-7. **Rule 4 — AC cooling override.** Any zone in COOL (zones 0..2, fresh 30 s) or simulated cooling or external cooling frame (15 s hold) forces OFF and blocks HEAT.
-8. **Rule 5 — rate limit.** Minimum 15 s between control changes (`MIN_CONTROL_INTERVAL_MS = 15000`). Maximum 2 changes per 60 s (`RATE_WINDOW_MS = 60000`, `MAX_CONTROL_CHANGES_PER_MIN = 2`). Safety/operator OFF is not rate-limited.
-9. **Staleness failsafes.** Room temp stale after 20 s (`ROOM_STALE_MS`) or thermostat stale after 30 s (`THERMOSTAT_STALE_MS`) → OFF. Heater status/heartbeat stale after 5 s (`HEATER_STALE_MS`) → old rule: stop and try OFF.
-10. **Heater start sequence (heater_control_core.h).** Waking: repeat the wake burst every 150 ms while `0x625` has not been seen (30 s timeout). Wait for plain IDLE (`state 0x03, substate 0, fault 0`), fresh room (for HEAT) and the OFF gap before HEAT. 7-minute (420 s) stop timeout.
-11. **Heater confirm.** If the heater does not report HEATING (`0x09`) within 90 s of a HEAT command, stop (manual HEAT tests in Buffy; all Running in the old core).
-12. **Fault handling.** Heater state `0x0B` or fault byte != 0 → stop and send OFF.
-13. **Stop sequence (`Phase::Stopping`).** Send OFF group + heartbeat until the heater reports plain IDLE (`0x03`, substate `0`, fault `0`), then idle. Timeout 420 s (7 min).
-14. **Manual tests.** `test_heat`/`HEAT` = continuous heat until OFF/pause. `test_off` = cancel tests + OFF probe. `send_off` = OFF group. `wake500` = one `0x60D`. `temp-only-bridge` = room bytes only in `0x54`, no heat. `HELLO` = init burst + heartbeat + OFF for 20 s. `mcp_test` = 15 s MCP self-test. `mcp_loopback` = internal MCP loopback.
-15. **TX rule.** Stop / cancel / stop-all never sends a frame. Only tests designed and labelled to transmit may TX. `stop_all_and_off` is the explicit exception that queues the OFF group; the UI asks Yes/No while live heat runs.
-16. **ACK rule.** Every 500k test/control frame outside LIVE is ACK-checked 4 ms after transmit. A missing ACK raises one `[NO ACK]` event and the UI popup, but the frame is still sent. LIVE traffic is not ACK-checked. `mcp_loopback` has no ACK.
-17. **Reset rule (new, 2026-12-24).** After every test (pass, fail or stop) and after LIVE stop, the affected CAN controller is reset to a known state: MCP2515 hardware reset to Configuration mode (no RX/ACK/TX); TWAI stop + uninstall + fresh 500k NORMAL install. GO LIVE starts from fresh controllers.
-18. **LIVE wait rule (new, user answer 2026-12-24, pending).** On GO LIVE: disable all tests, open the Bridge page, show any bus issue and a popup asking what to do. If the 250k or 500k bus has a problem, send nothing, keep checking and stay LIVE. Resume by itself when the problem clears. Only STOP LIVE ends it. Live persists across power cycles.
+## The basic idea
 
-## Buffy-bridge v6 status against the rules (2026-12-24)
+The Firefly wall panel (a thermostat) controls the coach heater. The heater is
+an Espar Airtronic. They do not talk to each other. The Firefly is on a 250 kbit
+CAN bus. The heater is on a 500 kbit CAN bus. The bridge board sits on both
+buses. It listens to the Firefly. It tells the heater what to do.
 
-| Rule | Buffy code now | Status |
-|---|---|---|
-| 1 Bus split | Same | Matches |
-| 2 Zero TX at boot, NVS live | Same | Matches |
-| 3 Firefly decode | Implemented | Not checked on a live bus |
-| 4 Heater frames | Mostly same (see gaps 2, 3) | Partial |
-| 5 30 s settle | `liveBridgeWantsHeat()` checks 30 s | Matches |
-| 6 OFF before new setpoint | 12 s local dwell then HEAT; no check that OFF went out | Partial |
-| 7 Cooling override | `isCoolingActive()`: sim, zones 0..2 fresh 30 s, external 15 s | Matches in code; decode unchecked |
-| 8 Rate limit | `canMakeControlChange()` 15 s / 2 per 60 s, only for HEAT ON | Matches |
-| 9 Staleness failsafe | Room/thermostat stale → OFF. Heater or 250k lost in LIVE → hold TX and wait (rule 18 overrides the old try-OFF rule) | Matches rules |
-| 10 Heater start sequence | One init burst on GO LIVE. No repeated wake burst while 500k has an issue (rule 18: send nothing). HEAT after 12 s dwell; fault/0x0B stops. OEM captures also show HEAT sent during cooldown | Confirmed, no conflict |
-| 11 90 s HEAT confirm | Manual HEAT tests only. Not LIVE: the heater cycles off at setpoint, so a LIVE timeout would false-stop | Confirmed |
-| 12 Stopping done check | Plain IDLE: state `0x03`, substate `0x00`, fault `0x00`. Timeout message now says 420 s (7 min) | Fixed |
-| 13 Fault handling | Same, LIVE and tests | Matches |
-| 14 Manual tests | Same | Matches |
-| 15 TX rule | Same | Matches |
-| 16 ACK rule | Same | Matches |
-| 17 Controller reset | `mcpResetToIdle()` / `twaiResetToIdle()` at all test and stop ends | Builds; not yet flashed/tested |
-| 18 LIVE wait | GO LIVE disables tests, opens `/bridge`, shows issues and a popup, holds TX while either bus has an issue, resumes by itself, stays LIVE until STOP LIVE. 5 s grace for first 250k frames after GO LIVE | Builds; not flashed/tested |
+The bridge must be careful. The heater does not like fast changes. A wrong
+command can leave the heater burning or confused. So most rules below are
+about waiting, turning off first, and never guessing.
 
-## Decisions from the 2026-12-24 audit
+---
 
-1. **LIVE wait vs try OFF.** Rule 18 (user answer) replaces the old core rule "try OFF on loss". In LIVE, a missing 250k or 500k bus holds TX, sends nothing and keeps checking. A heater that is present and reports a fault (0x0B or fault byte) still stops and sends OFF.
-2. **Heater wake on GO LIVE.** Rule 18 says send nothing while the 500k bus has an issue. So there is no repeated wake burst in LIVE. GO LIVE sends the 18-frame init burst once, only when both buses are healthy. If the heater is asleep, the 500k issue popup tells the user.
-3. **HEAT start check.** OEM captures show HEAT sent during cooldown (`03 08`) after the OFF gap. Code keeps the 12 s dwell, then HEAT. Fault or state 0x0B stops. Live waits for both buses fresh and Firefly settle/room freshness first.
-4. **90 s HEAT confirm.** Stays manual-HEAT only. In LIVE the heater turns off by itself at setpoint while the Firefly thermostat still says HEAT; a 90 s LIVE confirm timeout would false-stop.
-5. **OFF gap.** No ACK check in LIVE. The OFF group is re-sent every 200 ms for the whole 12 s dwell, so OFF precedes HEAT by at least 12 s (rule needs 7 s). No conflict.
-6. **Fixes made in this audit:**
-   - `1FEF9` (THERMOSTAT_COMMAND_1) no longer changes cooling zone state. Before, its `data[1]=0xFF` could clear a zone cooling flag.
-   - Stopping end check is now plain IDLE: state `0x03`, substate `0x00`, fault `0x00`.
-   - Stop timeout text now says 420 s (7 min), matching `OFF_WAIT_MAX_MS`.
-   - `HEAT` and `test_heat` require plain IDLE: state `0x03`, substate `0x00`, fault `0x00`.
-   - 5 s grace for the first 250k frames after GO LIVE / boot restore, so LIVE does not flag a 250k issue before the first frames arrive.
-7. **Still to verify on hardware (after user approves flashing):** live decode of 1FFE2/1FF9C, cooling zones, live follow timing, ACK-present case, wait-state popup and resume, 420 s stop timeout.
+## Rule 1 — Two separate buses
+
+- The Firefly wall panel is on the 250 kbit bus. The bridge listens to it with a
+  small CAN chip called MCP2515.
+- The Espar heater is on the 500 kbit bus. The bridge talks to it with the
+  ESP32's built-in CAN controller.
+- The bridge only listens on the Firefly bus. It never sends data there.
+  (One self-test uses the CAN chip's own internal loopback, so nothing goes
+  on the bus.)
+
+## Rule 2 — The bridge is silent at boot
+
+- At power on, nothing is sent to the heater. The bridge only listens.
+- The heater gets commands only after the user presses **GO LIVE**, or presses
+  a test button that is clearly labelled as sending a message.
+- **STOP LIVE** stops all sending.
+- If the bridge was LIVE when power was lost, it comes back LIVE after power
+  returns. The user must press **STOP LIVE** to end it.
+
+## Rule 3 — How the bridge reads the Firefly
+
+The Firefly sends many messages. The bridge uses three of them.
+
+- **Thermostat mode and setpoint** (message `1FFE2`).
+  The mode is a small number: 0 = OFF, 1 = COOL, 2 = HEAT. Other values
+  (AUTO, FAN ONLY, AUX HEAT) are treated as "not heater heat". The heat
+  setpoint is in whole degrees Fahrenheit and is kept between 45 and 99 °F.
+- **Room temperature** (message `1FF9C`).
+  The room temperature is converted to the scale the heater uses.
+  A message that says "sensor not fitted" is ignored.
+- **Panel button presses** (message `1FEF9`).
+  This is only noted for diagnostics. The bridge does not take the mode or
+  setpoint from it. It does not change the cooling state from it either.
+
+Older Firefly units send room temperature in message `1FFE0` instead. That is
+kept as a fallback.
+
+The bridge turns heat on only when the Firefly mode is HEAT. Every other mode
+means no heat.
+
+## Rule 4 — How the bridge talks to the heater
+
+- A heater command is a group of four messages, sent one after the other:
+  `0x54` carries the order (HEAT or OFF) and the numbers. `0x55`, `0x56` and
+  `0x57` carry fixed setup bytes that the heater expects.
+- For HEAT, `0x54` carries the setpoint in tenths of a degree Celsius
+  (80 °F becomes 267) and the room temperature in a different scale.
+- For OFF, the number bytes are left as "don't care" (`0xFE`/`0xFF`).
+- A short "I am here" heartbeat (`0x60D`) goes out every 100 ms.
+- The command group repeats every 200 ms while the bridge is sending.
+- Every 10 seconds the bridge sends a small status burst of three messages
+  (`0x65`), 150 ms apart.
+- At the start of a run the bridge sends a wake-up burst: 18 short
+  configuration messages that wake the heater.
+- The heater answers with a status message (`0x2C4`) and a heartbeat
+  (`0x625`). The status says the heater state, a sub-state, and a fault code.
+
+## Rule 5 — Wait 30 seconds after a setpoint change
+
+When the user changes the setpoint on the Firefly, the bridge waits until the
+new setpoint has been steady for 30 seconds. During that time it does not
+start heat. It sends OFF instead. This lets the user finish pressing buttons
+before the heater acts.
+
+## Rule 6 — Always turn the heater off before a new setpoint
+
+The heater must first get an OFF command before it gets a new HEAT command
+with a different setpoint. The old controller waited at least 7 seconds after
+the OFF message went out. The bridge notes use a 12 second wait. The bridge
+sends OFF again and again during the whole wait, so OFF always comes at least
+12 seconds before HEAT.
+
+## Rule 7 — Cooling turns the heater off
+
+If any Firefly zone is in COOL, the bridge sends OFF and does not allow heat.
+The same happens when the test "simulated cooling" switch is on, or when an
+external cooling message was seen in the last 15 seconds.
+
+## Rule 8 — Do not change the heater too often
+
+- At least 15 seconds between one change and the next.
+- No more than 2 changes in any 60 seconds.
+- An OFF caused by safety or by the user is never delayed by this limit.
+
+A "change" means the heater going from OFF to HEAT.
+
+## Rule 9 — Old or missing data turns the heat off
+
+- Room temperature from the Firefly older than 20 seconds: heat goes off.
+- Thermostat mode or setpoint older than 30 seconds: heat goes off.
+- Heater status or heartbeat missing for 5 seconds: see Rule 18 (LIVE wait).
+
+## Rule 10 — How the heater is started and woken
+
+The first controller waited for the heater to be fully idle before it sent
+HEAT. The factory recordings show the factory controller also sends HEAT while
+the heater is still cooling down, after the OFF gap. The bridge keeps the
+12 second wait and then sends HEAT. A heater fault always stops it.
+
+## Rule 11 — Check that the heater really started heating (manual test)
+
+In a manual HEAT test (`Test Live HEAT` or serial `HEAT`), the heater must
+report "heating" within 90 seconds. If not, the bridge stops the test and
+sends OFF.
+
+This check is not used in LIVE mode. In LIVE the heater turns itself off when
+the room reaches the setpoint, while the Firefly still says HEAT. A 90 second
+check would stop a normal, working heater.
+
+## Rule 12 — A heater fault means stop
+
+If the heater reports fault state or a fault code, the bridge stops heating
+and sends OFF. This applies in LIVE and in tests.
+
+## Rule 13 — Stopping means OFF until the heater says it is idle
+
+When stopping, the bridge keeps sending OFF and the heartbeat. It stops when
+the heater reports that it is plain idle: state `0x03`, sub-state `0x00`,
+fault `0x00`. The wait limit is 420 seconds (7 minutes). Then the bridge goes
+quiet and resets the CAN hardware.
+
+## Rule 14 — The test buttons
+
+- **Test Live HEAT** / `test_heat`: sends HEAT and keeps sending until OFF or
+  stop. Needs a fresh heater status, heater plain idle, and fresh room
+  temperature.
+- **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
+- **Heat OFF** / `send_off`: sends the OFF command group.
+- **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
+- **Temp-Only Bridge**: sends the Firefly room temperature to the heater in a
+  `0x54` message with "don't care" command bytes. It does not start heat.
+- **HELLO**: sends the wake burst, heartbeat and OFF for 20 seconds.
+- **MCP Test**: 15 second self-test of the Firefly CAN chip.
+- **MCP Loopback**: internal self-test of the Firefly CAN chip, no bus traffic.
+- **Listen 250k Filtered / Listen 250k**: listen-only on the Firefly bus. No
+  sending.
+
+## Rule 15 — Stop and cancel never send a message
+
+Pressing Stop, Cancel or Stop All never sends a CAN message. Only buttons
+labelled as sending may send. One exception: while live heat is running, Stop
+All asks "send a stop frame too?" If the user says yes, the OFF group is sent.
+
+## Rule 16 — A missing heater reply is shown, not hidden
+
+On a 500 kbit test message, the bridge waits 4 ms after sending. If no other
+device acknowledged the message, it raises one "No frame ACK" warning on the
+screen. The message is still sent. LIVE traffic is not checked this way.
+The loopback test does not use the bus and has no acknowledgement.
+
+## Rule 17 — Reset the CAN hardware after every test and after LIVE stop
+
+When a test ends (pass, fail or stopped), the bridge resets the CAN controller
+it used to a known quiet state. The Firefly CAN chip goes to configuration
+mode. The heater CAN controller is stopped, removed and set up fresh at 500
+kbit. The same happens when LIVE stops. GO LIVE starts with fresh hardware.
+
+## Rule 18 — GO LIVE waits and warns when a bus has a problem
+
+When the user presses GO LIVE:
+
+- All tests are disabled.
+- The browser goes to the Bridge page. That page shows bridge status and any
+  bus problems.
+- If either bus has a problem (no Firefly frames for 5 seconds, or no heater
+  status for 5 seconds), the bridge sends nothing. It shows the problem in a
+  popup with two choices: **Keep waiting** or **STOP LIVE**.
+- The bridge stays LIVE and keeps checking. When the problem clears, it starts
+  bridging by itself.
+- Only **STOP LIVE** ends LIVE.
+- LIVE stays on across power cycles.
+
+---
+
+## What the code does now
+
+Checked against the rules on 2026-12-24. Both ESP32-S3 and ESP32-C3 builds pass.
+Nothing has been flashed since this check. It was checked by reading the code
+and compiling, not by running it on a real Firefly and heater.
+
+**Matches the rules:**
+
+- Rules 1, 2, 3, 4, 5, 7, 8, 13, 14, 15, 16, 17, 18 are in the code.
+- Rule 6: OFF repeats every 200 ms during the 12 second wait.
+- Rule 9: old room or thermostat data turns heat off.
+- Rule 12: heater fault stops and sends OFF.
+
+**Fixed during this check:**
+
+- Panel button message `1FEF9` no longer changes the cooling state. Before, it
+  could wrongly clear a zone that was cooling.
+- Stopping now waits for plain idle: state `0x03`, sub-state `0x00`, fault
+  `0x00`. Before, a fault was ignored.
+- The stop timeout message said 120 seconds. The real limit is 420 seconds
+  (7 minutes). The message is fixed.
+- `HEAT` and `test_heat` now require plain idle (sub-state `0x00`).
+- LIVE gives the Firefly bus 5 seconds after GO LIVE for its first frames. It
+  no longer shows a false 250k issue at the very start.
+
+**Decisions to confirm:**
+
+- Rule 9 vs Rule 18: when the heater is lost in LIVE, the bridge waits and
+  sends nothing. It does not try to send OFF. This comes from the user's
+  answer on 2026-12-24.
+- Rule 10: GO LIVE sends the wake burst once, not again and again, because
+  Rule 18 says send nothing while the 500k bus has a problem.
+
+**Still to check on the real bus (after the user says flash):**
+
+- Firefly decode on live traffic (mode, setpoint, room temperature, cooling).
+- LIVE follow timing with a real heater.
+- Wait-state popup and automatic resume.
+- Heater that does acknowledge messages on the 500k bus.
+- 7 minute stop timeout.
