@@ -75,13 +75,29 @@ means no heat.
   `0x57` carry fixed setup bytes that the heater expects.
 - For HEAT, `0x54` carries the setpoint in tenths of a degree Celsius
   (80 °F becomes 267) and the room temperature in a different scale.
-- For OFF, the number bytes are left as "don't care" (`0xFE`/`0xFF`).
-- A short "I am here" heartbeat (`0x60D`) goes out every 100 ms.
-- The command group repeats every 200 ms while the bridge is sending.
-- Every 10 seconds the bridge sends a small status burst of three messages
-  (`0x65`), 150 ms apart.
-- At the start of a run the bridge sends a wake-up burst: 18 short
-  configuration messages that wake the heater.
+  The setpoint rounds up to the next 0.1 °C, like the OEM captures
+  (65 °F becomes 184, 70 °F becomes 212).
+- For OFF, the setpoint bytes are "don't care" (`0xFE`/`0xFF`). The room
+  field still carries the Firefly room temperature when it is fresh, like
+  the OEM. If the room is stale or missing, it sends "not available".
+- HEAT uses the control bytes `01 05`; OFF uses `00 00`. The OEM sometimes
+  sets one extra flag bit (`09 05` and `08 00`). We do not know what it means,
+  so the bridge keeps `01 05` / `00 00` for now (see TODO 2).
+- A short "I am here" heartbeat (`0x60D`) goes out every 100 ms. The bridge
+  keeps the identity from the other project (`0D 10 82 B6 09 20 70 00`) for
+  now. If the heater does not respond correctly on the real test, change it
+  to the OEM value (`0D 10 79 AC 0A 20 70 00`).
+- The command group repeats every 200 ms. It starts about 10 ms after the
+  100 ms heartbeat. Frames inside the group are about 0.5 ms apart. The
+  heartbeat and command group keep this rhythm during wake attempts too.
+- Every ~39 seconds the bridge sends a status burst (`0x65`): 4 identical
+  frames, 150 ms apart. The sequence byte stays the same inside one burst
+  and moves to the next number (1 to 3) on the next burst. It runs while
+  LIVE, also when the heater is idle.
+- Full configuration set: 18 messages, in the OEM 09 capture order and bytes.
+  It is sent as 4 groups, 150 ms apart; frames inside a group are about
+  0.85 ms apart. One full set is sent at GO LIVE and again for each wake
+  attempt. The 0x63 message starts `32 00 01` (sensor = controller).
 - The heater answers with a status message (`0x2C4`) and a heartbeat
   (`0x625`). The status says the heater state, a sub-state, and a fault code.
 
@@ -134,15 +150,15 @@ HEAT. The factory recordings show the factory controller also sends HEAT while
 the heater is still cooling down, after the OFF gap. The bridge keeps the
 12 second wait and then sends HEAT. A heater fault always stops it.
 
-Waking a silent heater (proven by the OEM traces and the other project):
+Waking a silent heater (from the OEM traces):
 
 - While Firefly says OFF and the heater is silent: send like the OEM,
   heartbeat every 100 ms and the OFF command group every 200 ms. No wake
   burst. A quiet heater is normal and gives no popup.
 - When Firefly asks for HEAT and the heater is silent: send the 18-message
-  wake burst every 150 ms, with the heartbeat, until the heater answers (up to
-  15 seconds). Then send HEAT after the normal OFF gap.
-- If there is no answer: wait 15 seconds, then try the wake burst again.
+  full set as 4 groups, 150 ms apart, like the OEM. The heartbeat and OFF
+  command group keep running through the wake.
+- If there is no answer: wait 15 seconds, then send 4 wake groups again.
 - After 60 seconds with no answer: show a 500k issue popup and keep trying.
 - The wake burst carries the controller's settings, not an address. Its
   temperature sensor field must stay set to "controller sensor" (we already
@@ -273,6 +289,11 @@ and compiling, not by running it on a real Firefly and heater.
 **Matches the rules:**
 
 - Rules 1 to 19 are in the code (Rule 19 is the new Force OFF button).
+- Rule 4: LIVE now uses a microsecond transmit scheduler. Heartbeat every
+  100 ms; command group every 200 ms about 10 ms later; group frames 0.5 ms
+  apart; burst frames 0.85 ms apart; status burst 4 identical frames 150 ms
+  apart about every 39 s; OFF carries fresh room temperature; setpoint rounds
+  up; full set uses the 09 OEM capture order and bytes, 4 groups 150 ms apart.
 - Rule 6: OFF repeats every 200 ms during the 12 second wait.
 - Rule 9: old room or thermostat data turns heat off. Quiet heater while off
   is not an issue. Heater lost while awake or heating after 30 s is an issue.
@@ -324,6 +345,11 @@ and compiling, not by running it on a real Firefly and heater.
 - Force OFF from the Bridge page, in LIVE and idle.
 - Other controller detection with a real EasyStart Pro.
 - 30 s heater-lost detection while heating.
+- Frame timing measured on a scope or CAN analyzer: heartbeat 100 ms, command
+  group 200 ms about 10 ms after heartbeat, 0.5 ms group spacing, 0.85 ms
+  burst spacing. The scheduler compiles but has not been measured on hardware.
+- The 0x62 / 0x63 config-set contents, heartbeat identity, and the extra
+  0x08 command flag: see TODO 2.
 
 ---
 
@@ -363,4 +389,43 @@ Test steps:
    appear? Does it clear on its own?
 5. If it stays locked, try one wake burst and watch. Then decide between
    "show issue only" and "release with fan".
+
+### TODO 2: Understand the config set and the 0x62 message
+
+The full 18-message config set is not identical in every OEM event:
+
+- 01: full set x4 (150 ms apart), order starts 062,063,066,06D,10A, then
+  05C..061,064,067..06C. 0x62 = `12 00 00 00 00 00 01 F1`.
+- 09: full set x4 (150 ms apart), order starts 066, then 05C..064,067..06C,
+  06D,10A. 0x62 = `12 00 00 00 00 00 00 F0`.
+- 10: no full set. Only 0x62: 3 copies of `12 00 00 00 04 00 00 F0`, then
+  4 copies of `12 00 00 00 08 00 00 F1`.
+- 0x63 is the same in 01 and 09: `32 00 01 ...`. The bridge now sends that.
+- The bridge uses the 09 full set for now (4 groups at GO LIVE and wake).
+
+Test and capture plan to get a better answer:
+
+1. Make a clean passive 500k capture tool that cannot stall. Example: a small
+   ESP32 TWAI listen-only sketch writing timestamped frames to serial, or a
+   PC adapter with an overflow counter. Check that no frame times are missing.
+2. Change one EasyStart Pro setting at a time while capturing: clock/time,
+   preset run time, temperature offset, service interval, timers, fan/heat
+   mode, sensor selection. Write down which message repeats 3 or 4 times at
+   150 ms and which bytes change.
+3. Do a true cold power cycle of controller and heater and capture from the
+   first frame. Record the full set order and 0x62 values. Repeat with one
+   setting different to see what 0x62 tracks.
+4. From the bridge test page (not LIVE, heater off), send one variant at a
+   time. Check the heater replies with heartbeat and status and then takes
+   OFF/HEAT normally. Stop if anything looks wrong.
+5. Use the results to decide whether 0x62 can be a fixed value or must follow
+   a setting. Then update the rules and the burst.
+6. Also watch the heartbeat identity during these tests. The bridge keeps the
+   identity from the other project (`0D 10 82 B6 09 20 70 00`) for now. If the
+   heater does not respond correctly on the real test, change it to the OEM
+   steady value (`0D 10 79 AC 0A 20 70 00`). Also record why the OEM changes
+   bytes 1 and 2 at controller start and wake.
+7. Watch the command flags too. The OEM uses heat commands starting `09 05`
+   in some runs and `01 05` in others, and OFF starting `08 00` or `00 00`.
+   Note which EasyStart Pro setting or event makes the extra 0x08 bit appear.
 

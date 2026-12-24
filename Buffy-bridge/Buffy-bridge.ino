@@ -137,14 +137,14 @@ constexpr uint32_t TX_GAP_MS = 3;
 constexpr uint8_t MAX_TX_FAILURES = 20;
 constexpr uint32_t HEATER_STALE_MS = 5000;
 constexpr uint32_t HEATER_LOST_MS = 30000;       // lost while awake/heating: show issue
-constexpr uint32_t WAKE_BURST_GAP_MS = 150;
-constexpr uint32_t WAKE_BURST_ON_MS = 15000;
-constexpr uint32_t WAKE_WAIT_MS = 15000;
+constexpr uint32_t WAKE_GROUP_GAP_MS = 150;
+constexpr uint8_t WAKE_GROUPS = 4;              // OEM: 4 wake groups per attempt
+constexpr uint32_t WAKE_RETRY_MS = 15000;       // wait 15 s, then try 4 groups again
 constexpr uint32_t WAKE_ISSUE_MS = 60000;       // no heater answer after 60 s of wake tries
 constexpr uint32_t HEAT_RETURN_DELAY_MS = 30000; // after 250k returns or Force OFF
 constexpr uint32_t HEARTBEAT_MS = 100;
 constexpr uint32_t COMMAND_MS = 200;
-constexpr uint32_t STATUS_BURST_MS = 10000;
+constexpr uint32_t STATUS_BURST_MS = 39000;   // OEM: about every 39 s
 constexpr uint32_t STATUS_FRAME_GAP_MS = 150;
 constexpr uint32_t OFF_WAIT_MAX_MS = 420000;
 constexpr uint16_t HEAT_SETPOINT_X10 = 267;   // 80 F
@@ -168,6 +168,7 @@ uint32_t last_burst_frame_ms = 0;
 uint32_t rx_total = 0;
 uint32_t rx_overflows = 0;
 uint8_t burst_index = 0;
+uint8_t g_statusSeq = 0;   // OEM: 1..3, same in one burst, next on next burst
 uint16_t status_counter = 0x0269;
 
 bool have_status = false;
@@ -307,8 +308,23 @@ static uint32_t g_heatBlockUntilMs = 0;   // hold HEAT after 250k return / Force
 static bool g_wakeActive = false;
 static uint32_t g_wakeStartMs = 0;
 static uint32_t g_wakeNextBurstMs = 0;
+static uint8_t g_wakeBurstsSent = 0;
+static uint32_t g_wakeCycleIdx = 0;
 static bool g_forceOffActive = false;
 static uint32_t g_forceOffStartMs = 0;
+static uint8_t g_bootBurstLeft = 0;      // GO LIVE init: 4 groups, 150 ms apart
+static uint32_t g_bootBurstNextMs = 0;
+
+// OEM-like LIVE transmit scheduler (microsecond timing).
+static bool g_liveSchedInit = false;
+static uint32_t g_liveHbNextUs = 0;
+static uint32_t g_liveCmdNextUs = 0;
+static uint32_t g_statusBurstNextUs = 0;
+static uint32_t g_statusFrameNextUs = 0;
+static uint8_t g_statusLeft = 0;
+static bool g_initGroupActive = false;
+static uint8_t g_initGroupIdx = 0;
+static uint32_t g_initFrameNextUs = 0;
 
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
 bool g_mcpTestActive = false;
@@ -422,8 +438,9 @@ uint16_t fahrenheitToHeaterRaw(uint16_t tempF) {
 // heater_control_core and HEAT_SETPOINT_X10). The room word uses a different
 // scale: (C + 50) * 10.
 uint16_t fahrenheitToHeaterSetpointRaw(uint16_t tempF) {
+  // OEM captures match ceiling to the next 0.1 C (65 F -> 184, 70 F -> 212).
   const int32_t setpoint_c10 = (static_cast<int32_t>(tempF) - 32) * 50;
-  return static_cast<uint16_t>((setpoint_c10 + 4) / 9);
+  return static_cast<uint16_t>((setpoint_c10 + 8) / 9);
 }
 
 uint16_t celsiusToClampedFahrenheit(float tempC) {
@@ -681,12 +698,19 @@ void clearTxQueue() {
 void queueCommandGroup(bool heat, uint16_t setpointRaw, uint16_t roomRaw) {
   uint16_t room = roomRaw != 0 ? roomRaw : 0x0258;
   uint16_t spRaw = heat ? setpointRaw : 0xFFFF;
+  // OEM sends its room temperature in every command, OFF included. Use the
+  // fresh Firefly room value when we have one; else send "not available".
+  const bool roomFresh = controlRoomFresh(millis());
+  const uint16_t offRoom = roomFresh ? g_fireflyRoomRaw : 0xFFFE;
+  const uint8_t roomLo = heat ? static_cast<uint8_t>(room & 0xFF)
+                              : static_cast<uint8_t>(roomFresh ? (offRoom & 0xFF) : 0xFE);
+  const uint8_t roomHi = heat ? static_cast<uint8_t>(room >> 8)
+                              : static_cast<uint8_t>(roomFresh ? (offRoom >> 8) : 0xFF);
   const uint8_t cmd[8] = {
       static_cast<uint8_t>(heat ? 0x01 : 0x00), static_cast<uint8_t>(heat ? 0x05 : 0x00),
       static_cast<uint8_t>(heat ? (spRaw & 0xFF) : 0xFE),
       static_cast<uint8_t>(heat ? (spRaw >> 8) : 0xFF),
-      static_cast<uint8_t>(heat ? (room & 0xFF) : 0xFE),
-      static_cast<uint8_t>(heat ? (room >> 8) : 0xFF), 0x00, 0x00};
+      roomLo, roomHi, 0x00, 0x00};
   static const uint8_t cfg_a[8] = {0x10, 0x27, 0, 0, 0, 0, 0, 0};
   static const uint8_t cfg_c[8] = {0x00, 0x00, 0xFE, 0xFF, 0xFE, 0xFF, 0, 0};
   enqueue(0x54, cmd, 8, heat ? "0x54 HEAT" : "0x54 OFF");
@@ -700,33 +724,38 @@ void queueHeartbeat() {
   enqueue(0x60D, hb, 8, "0x60D");
 }
 
+// Full 18-message configuration set, in the exact order and bytes of the
+// newest full OEM capture (09-heat-85F, 1258.6 s). Sent as 4 groups, 150 ms
+// apart, like the OEM. The 0x62 contents change between OEM events; this is
+// one observed full set. See TODO 2 in BRIDGE_RULES.md for the test plan.
+struct InitFrame {
+  uint32_t id;
+  uint8_t dlc;
+  uint8_t d[8];
+};
+static const InitFrame kInitBurst[] = {
+    {0x66, 8, {0, 0, 0, 0, 0, 0, 0, 0}},
+    {0x5C, 8, {0x1E, 0, 0x1E, 0, 0, 0, 0, 0}},
+    {0x5D, 8, {0, 0, 0, 0, 0, 0, 0xFE, 0xFF}},
+    {0x5E, 8, {0, 0, 0, 0, 0, 0, 0, 0}},
+    {0x5F, 8, {0x1E, 0, 0x1E, 0, 0, 0, 0, 0}},
+    {0x60, 8, {0, 0, 0, 0, 0, 0, 0xFE, 0xFF}},
+    {0x61, 8, {0, 0, 0, 0, 0, 0, 0, 0}},
+    {0x62, 8, {0x12, 0, 0, 0, 0, 0, 0, 0xF0}},
+    {0x63, 8, {0x32, 0x00, 0x01, 0, 0, 0, 0, 0}},
+    {0x64, 8, {0x3C, 0x00, 0x05, 0x00, 0xC8, 0x00, 0xFF, 0x03}},
+    {0x67, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
+    {0x68, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
+    {0x69, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
+    {0x6A, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
+    {0x6B, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
+    {0x6C, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
+    {0x6D, 8, {0x12, 0, 0, 0, 0, 0, 0, 0xF0}},
+    {0x10A, 6, {0x10, 0x00, 0x01, 0x20, 0x10, 0x01, 0, 0}},
+};
+constexpr size_t INIT_BURST_FRAMES = sizeof(kInitBurst) / sizeof(kInitBurst[0]);
 void queueInitBurst() {
-  struct Init {
-    uint32_t id;
-    uint8_t dlc;
-    uint8_t d[8];
-  };
-  static const Init burst[] = {
-      {0x5C, 8, {0x1E, 0, 0x1E, 0, 0, 0, 0, 0}},
-      {0x5F, 8, {0x1E, 0, 0x1E, 0, 0, 0, 0, 0}},
-      {0x62, 8, {0x12, 0, 0, 0, 0, 0, 0, 0xF1}},
-      {0x63, 8, {0x32, 0x01, 0x01, 0, 0, 0, 0, 0}},
-      {0x66, 8, {0, 0, 0, 0, 0, 0, 0, 0}},
-      {0x6D, 8, {0x12, 0, 0, 0, 0, 0, 0, 0xF0}},
-      {0x10A, 6, {0x10, 0x00, 0x01, 0x20, 0x10, 0x01, 0, 0}},
-      {0x5D, 8, {0, 0, 0, 0, 0, 0, 0xFE, 0xFF}},
-      {0x5E, 8, {0, 0, 0, 0, 0, 0, 0, 0}},
-      {0x60, 8, {0, 0, 0, 0, 0, 0, 0xFE, 0xFF}},
-      {0x61, 8, {0, 0, 0, 0, 0, 0, 0, 0}},
-      {0x64, 8, {0x3C, 0x00, 0x05, 0x00, 0xC8, 0x00, 0xFF, 0x03}},
-      {0x67, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
-      {0x68, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
-      {0x69, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
-      {0x6A, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
-      {0x6B, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
-      {0x6C, 8, {0xBE, 0x3E, 0x27, 0x00, 0x01, 0x1E, 0, 0}},
-  };
-  for (const Init& i : burst) enqueue(i.id, i.d, i.dlc, "init");
+  for (const InitFrame& i : kInitBurst) enqueue(i.id, i.d, i.dlc, "init");
 }
 
 void pumpTx(uint32_t now) {
@@ -847,24 +876,223 @@ bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut)
   return true;
 }
 
+// ============================================================================
+// OEM-like LIVE 500k transmit scheduler
+// Timing measured from OEM captures: heartbeat every 100 ms; command group
+// every 200 ms starting about 10 ms after the heartbeat; frames inside a
+// group about 0.5 ms apart; init/wake burst frames about 0.85 ms apart.
+// Heartbeat and command group keep running during wake groups.
+// ============================================================================
+void waitUsUntil(uint32_t targetUs) {
+  while (true) {
+    const int32_t d = static_cast<int32_t>(targetUs - micros());
+    if (d <= 0) break;
+    if (d > 1000) delayMicroseconds(1000);
+    else delayMicroseconds(static_cast<uint32_t>(d));
+  }
+}
+
+bool sendLiveFrame(uint32_t id, const uint8_t* d, uint8_t dlc, const char* label) {
+  if (!g_fireflyTwaiReady) return false;
+  twai_message_t m{};
+  m.identifier = id;
+  m.data_length_code = dlc;
+  m.flags = 0;
+  memcpy(m.data, d, dlc <= 8 ? dlc : 8);
+  const esp_err_t r = twai_transmit(&m, pdMS_TO_TICKS(5));
+  const uint32_t nowMs = millis();
+  if (r == ESP_OK) {
+    tx_failures = 0;
+    g_500kTxCount++;
+    g_500kLastTxMs = nowMs;
+    recordRecentTx(id, dlc, m.data, nowMs);
+    return true;
+  }
+  Serial.printf("LIVE TX %s id=0x%03lX failed: %d\n", label,
+                static_cast<unsigned long>(id), static_cast<int>(r));
+  if (++tx_failures >= MAX_TX_FAILURES) {
+    tx_failures = 0;
+    clearTxQueue();
+    twaiResetToIdle();
+  }
+  return false;
+}
+
+void sendLiveHeartbeat() {
+  static const uint8_t hb[8] = {0x0D, 0x10, 0x82, 0xB6, 0x09, 0x20, 0x70, 0x00};
+  sendLiveFrame(0x60D, hb, 8, "0x60D");
+}
+
+void sendLiveCommandGroup() {
+  static const uint8_t cfg_a[8] = {0x10, 0x27, 0, 0, 0, 0, 0, 0};
+  static const uint8_t cfg_c[8] = {0x00, 0x00, 0xFE, 0xFF, 0xFE, 0xFF, 0, 0};
+  const uint32_t nowMs = millis();
+  const bool heat = g_liveHeatOn && !g_forceOffActive && !g_wakeActive;
+  uint16_t room = g_fireflyRoomRaw != 0 ? g_fireflyRoomRaw : 0x0258;
+  uint16_t spRaw = heat ? fahrenheitToHeaterSetpointRaw(g_fireflySetpointF) : 0xFFFF;
+  const bool roomFresh = controlRoomFresh(nowMs);
+  const uint16_t offRoom = roomFresh ? g_fireflyRoomRaw : 0xFFFE;
+  const uint8_t roomLo = heat ? static_cast<uint8_t>(room & 0xFF)
+                              : static_cast<uint8_t>(roomFresh ? (offRoom & 0xFF) : 0xFE);
+  const uint8_t roomHi = heat ? static_cast<uint8_t>(room >> 8)
+                              : static_cast<uint8_t>(roomFresh ? (offRoom >> 8) : 0xFF);
+  const uint8_t cmd[8] = {
+      static_cast<uint8_t>(heat ? 0x01 : 0x00), static_cast<uint8_t>(heat ? 0x05 : 0x00),
+      static_cast<uint8_t>(heat ? (spRaw & 0xFF) : 0xFE),
+      static_cast<uint8_t>(heat ? (spRaw >> 8) : 0xFF),
+      roomLo, roomHi, 0x00, 0x00};
+  const uint32_t ids[4] = {0x54, 0x55, 0x56, 0x57};
+  const uint8_t* datas[4] = {cmd, cfg_a, cfg_a, cfg_c};
+  const char* labels[4] = {heat ? "0x54 HEAT" : "0x54 OFF", "0x55", "0x56", "0x57"};
+  uint32_t t = micros();
+  for (uint8_t i = 0; i < 4; i++) {
+    waitUsUntil(t);
+    sendLiveFrame(ids[i], datas[i], 8, labels[i]);
+    t += 550;   // frames about 0.5 ms apart (OEM)
+  }
+}
+
+void sendLiveStatusFrame() {
+  const uint16_t room = controlRoomFresh(millis()) ? g_fireflyRoomRaw : 0xFFFE;
+  const uint8_t d[8] = {static_cast<uint8_t>(room & 0xFF),
+                        static_cast<uint8_t>(room >> 8), g_statusSeq,
+                        0, 0, 0, 0, 0};
+  sendLiveFrame(0x65, d, 8, "0x65");
+}
+
+void liveStartInitGroup() {
+  if (g_initGroupActive) return;
+  g_initGroupActive = true;
+  g_initGroupIdx = 0;
+  g_initFrameNextUs = micros();
+}
+
+// Send one 18-message group back-to-back (about 0.85 ms apart). Urgent
+// heartbeat and command group are inserted between burst frames like the OEM.
+void sendLiveInitGroup() {
+  waitUsUntil(g_initFrameNextUs);
+  while (g_initGroupIdx < INIT_BURST_FRAMES) {
+    uint32_t nowU = micros();
+    if (static_cast<int32_t>(nowU - g_liveHbNextUs) >= 0) {
+      sendLiveHeartbeat();
+      g_liveHbNextUs += 100000;
+      g_initFrameNextUs = micros() + 850;
+      waitUsUntil(g_initFrameNextUs);
+    }
+    nowU = micros();
+    if (static_cast<int32_t>(nowU - g_liveCmdNextUs) >= 0) {
+      sendLiveCommandGroup();
+      g_liveCmdNextUs += 200000;
+      g_initFrameNextUs = micros() + 850;
+      waitUsUntil(g_initFrameNextUs);
+    }
+    const InitFrame& f = kInitBurst[g_initGroupIdx++];
+    sendLiveFrame(f.id, f.d, f.dlc, "init");
+    g_initFrameNextUs = micros() + 850;
+    if (g_initGroupIdx < INIT_BURST_FRAMES) waitUsUntil(g_initFrameNextUs);
+  }
+  g_initGroupActive = false;
+}
+
+void serviceLiveTx(uint32_t nowArg) {
+  (void)nowArg;
+  if (!g_liveMode || phase != Phase::Running || g_heatTestRunning) return;
+  if (!g_fireflyTwaiReady) return;
+  if (g_liveHold && !g_forceOffActive) return;
+  uint32_t nowUs = micros();
+  if (!g_liveSchedInit) {
+    g_liveHbNextUs = nowUs;
+    g_liveCmdNextUs = nowUs + 10000;
+    g_statusBurstNextUs = nowUs + 1000000;
+    g_statusLeft = 0;
+    g_initGroupActive = false;
+    g_liveSchedInit = true;
+  }
+  // If we fell far behind (pause, reset), resync instead of flooding.
+  if (static_cast<int32_t>(nowUs - g_liveHbNextUs) > 300000) g_liveHbNextUs = nowUs;
+  if (static_cast<int32_t>(nowUs - g_liveCmdNextUs) > 300000) g_liveCmdNextUs = nowUs + 10000;
+  // GO LIVE full config set: 4 groups, 150 ms apart.
+  const uint32_t nowMs = millis();
+  if (g_bootBurstLeft > 0 && !g_initGroupActive &&
+      static_cast<int32_t>(nowMs - g_bootBurstNextMs) >= 0) {
+    g_bootBurstLeft--;
+    g_bootBurstNextMs = nowMs + WAKE_GROUP_GAP_MS;
+    liveStartInitGroup();
+  }
+  if (g_initGroupActive) sendLiveInitGroup();
+  for (uint8_t guard = 0; guard < 4; guard++) {
+    nowUs = micros();
+    bool did = false;
+    if (static_cast<int32_t>(nowUs - g_liveHbNextUs) >= 0) {
+      sendLiveHeartbeat();
+      g_liveHbNextUs += 100000;
+      did = true;
+    }
+    nowUs = micros();
+    if (static_cast<int32_t>(nowUs - g_liveCmdNextUs) >= 0) {
+      sendLiveCommandGroup();
+      g_liveCmdNextUs += 200000;
+      did = true;
+    }
+    nowUs = micros();
+    if (g_statusLeft > 0) {
+      if (static_cast<int32_t>(nowUs - g_statusFrameNextUs) >= 0) {
+        sendLiveStatusFrame();
+        g_statusLeft--;
+        g_statusFrameNextUs = nowUs + 150000;
+        did = true;
+      }
+    } else if (static_cast<int32_t>(nowUs - g_statusBurstNextUs) >= 0) {
+      g_statusSeq = (g_statusSeq >= 3) ? 1 : static_cast<uint8_t>(g_statusSeq + 1);
+      g_statusLeft = 4;
+      g_statusFrameNextUs = nowUs;
+      g_statusBurstNextUs += static_cast<uint32_t>(STATUS_BURST_MS) * 1000UL;
+      did = true;
+    }
+    if (!did) break;
+  }
+}
+
 void servicePeriodic(uint32_t now) {
   if (phase == Phase::Monitor) return;
   if (g_liveHold) return;
   if (g_forceOffActive) return;
 
+  // LIVE uses the OEM-like microsecond scheduler (serviceLiveTx). This block
+  // only updates the HEAT/OFF decision; it does not queue frames.
+  if (g_liveMode && phase == Phase::Running && !g_heatTestRunning) {
+    uint16_t spRaw = 0;
+    uint16_t roomRaw = 0;
+    const bool wantHeat = !g_wakeActive && liveBridgeWantsHeat(now, &spRaw, &roomRaw);
+    if (wantHeat) {
+      if (!g_liveHeatOn) {
+        if ((now - g_liveOffSinceMs) >= MIN_OFF_DWELL_MS && canMakeControlChange(now)) {
+          g_liveHeatOn = true;
+          recordControlChange(now);
+          Serial.printf("[BRIDGE] HEAT ON setpoint=%u F spRaw=%u roomRaw=%u\n",
+                        g_fireflySetpointF, spRaw, roomRaw);
+        }
+      }
+    } else if (g_liveHeatOn) {
+      g_liveHeatOn = false;
+      g_liveOffSinceMs = now;
+      Serial.println("[BRIDGE] HEAT OFF (Firefly OFF / cooling / stale / settle)");
+    }
+    return;
+  }
+
   if (now - last_heartbeat_ms >= HEARTBEAT_MS) {
     last_heartbeat_ms = now;
     queueHeartbeat();
   }
-  // While trying to wake a silent heater, only heartbeat + wake bursts go out.
-  if (g_wakeActive) return;
   if (now - last_command_ms >= COMMAND_MS) {
     last_command_ms = now;
     bool heat = false;
     uint16_t spRaw = 0;
     uint16_t roomRaw = 0;
     if (phase == Phase::Running && g_liveMode && !g_heatTestRunning) {
-      const bool wantHeat = liveBridgeWantsHeat(now, &spRaw, &roomRaw);
+      // While waking a silent heater, keep sending OFF like the OEM, never HEAT.
+      const bool wantHeat = !g_wakeActive && liveBridgeWantsHeat(now, &spRaw, &roomRaw);
       if (wantHeat) {
         if (!g_liveHeatOn) {
           if ((now - g_liveOffSinceMs) >= MIN_OFF_DWELL_MS && canMakeControlChange(now)) {
@@ -893,17 +1121,18 @@ void servicePeriodic(uint32_t now) {
       last_burst_ms = now;
       last_burst_frame_ms = now - STATUS_FRAME_GAP_MS;
       burst_index = 1;
+      g_statusSeq = (g_statusSeq >= 3) ? 1 : static_cast<uint8_t>(g_statusSeq + 1);
     }
     if (burst_index > 0 && now - last_burst_frame_ms >= STATUS_FRAME_GAP_MS) {
       last_burst_frame_ms = now;
-      // 0x65 status burst carries the room word first (same layout as
-      // heater_control_core): roomLo, roomHi, burst index.
+      // OEM status burst: 4 identical frames, 150 ms apart. Payload is
+      // roomLo, roomHi, sequence (1..3, constant within one burst).
       const uint16_t room = controlRoomFresh(now) ? g_fireflyRoomRaw : 0xFFFE;
       const uint8_t d[8] = {static_cast<uint8_t>(room & 0xFF),
-                            static_cast<uint8_t>(room >> 8), burst_index,
+                            static_cast<uint8_t>(room >> 8), g_statusSeq,
                             0, 0, 0, 0, 0};
       enqueue(0x65, d, 8, "0x65");
-      if (++burst_index > 3) {
+      if (++burst_index > 4) {
         burst_index = 0;
         status_counter++;
       }
@@ -1046,6 +1275,10 @@ void startLiveRun(bool restored) {
   g_forceOffActive = false;
   g_heatBlockUntilMs = 0;
   g_otherCtrlLastMs = 0;
+  g_bootBurstLeft = 4;
+  g_bootBurstNextMs = now;
+  g_liveSchedInit = false;
+  g_initGroupActive = false;
   g_lastMcpRetryMs = now;
   g_lastTwaiRetryMs = now;
   last_heartbeat_ms = now - HEARTBEAT_MS;
@@ -1055,7 +1288,7 @@ void startLiveRun(bool restored) {
   status_counter = 0x0269;
   fan_confirmed = false;
   g_liveStartMs = now;
-  queueInitBurst();
+  // Full config set is sent by servicePeriodic as 4 groups, 150 ms apart.
   phase = Phase::Running;
   g_liveMode = true;
   g_phase = BridgePhase::LIVE;
@@ -1445,16 +1678,24 @@ void serviceLiveIssues(uint32_t now) {
       g_wakeActive = true;
       g_wakeStartMs = now;
       g_wakeNextBurstMs = now;
+      g_wakeBurstsSent = 0;
+      g_wakeCycleIdx = 0;
       g_liveHeatOn = false;
       g_liveOffSinceMs = now;
-      Serial.println("[LIVE] Heater silent. Start wake attempts.");
+      Serial.println("[LIVE] Heater silent. Start wake attempts (4 groups, 150 ms apart, retry 15 s).");
     }
     const uint32_t since = now - g_wakeStartMs;
-    const uint32_t cycle = WAKE_BURST_ON_MS + WAKE_WAIT_MS;
-    if ((since % cycle) < WAKE_BURST_ON_MS &&
+    const uint32_t cycleIdx = since / WAKE_RETRY_MS;
+    if (cycleIdx != g_wakeCycleIdx) {
+      g_wakeCycleIdx = cycleIdx;
+      g_wakeBurstsSent = 0;
+      g_wakeNextBurstMs = now;
+    }
+    if (g_wakeBurstsSent < WAKE_GROUPS &&
         static_cast<int32_t>(now - g_wakeNextBurstMs) >= 0) {
-      g_wakeNextBurstMs = now + WAKE_BURST_GAP_MS;
-      queueInitBurst();
+      g_wakeNextBurstMs = now + WAKE_GROUP_GAP_MS;
+      g_wakeBurstsSent++;
+      liveStartInitGroup();
     }
   } else {
     g_wakeActive = false;
@@ -1520,13 +1761,17 @@ void serviceForceOff(uint32_t now) {
     }
     return;
   }
-  if (now - last_heartbeat_ms >= HEARTBEAT_MS) {
-    last_heartbeat_ms = now;
-    queueHeartbeat();
-  }
-  if (now - last_command_ms >= COMMAND_MS) {
-    last_command_ms = now;
-    queueCommandGroup(false, 0, 0);
+  if (!g_liveMode) {
+    // Non-LIVE Force OFF uses the simple queue. In LIVE, serviceLiveTx sends
+    // the OFF command and heartbeat on the OEM timing.
+    if (now - last_heartbeat_ms >= HEARTBEAT_MS) {
+      last_heartbeat_ms = now;
+      queueHeartbeat();
+    }
+    if (now - last_command_ms >= COMMAND_MS) {
+      last_command_ms = now;
+      queueCommandGroup(false, 0, 0);
+    }
   }
   const bool idle = heaterFresh(now) && heater_state == 0x03 && heater_substate == 0 && heater_fault == 0;
   if ((idle && now - g_forceOffStartMs > 1000) || now - g_forceOffStartMs >= OFF_WAIT_MAX_MS) {
@@ -4422,6 +4667,7 @@ void loop() {
   serviceSafety(now);
   servicePeriodic(now);
   serviceForceOff(now);
+  serviceLiveTx(micros());
   pumpTx(now);
 
   // Drain any TWAI frames that arrived during the HTTP handler.
