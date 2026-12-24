@@ -389,12 +389,28 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   not appear when the heater is already awake. 1259 (heater alone) cannot
   show a 60D burst because no controller was powered. It only shows the
   heater cold-boot 625 flood.
-- **Action (open):** do not copy yet. Test bridge wake with normal
-  10 Hz heartbeat + 054 OFF. If the heater answers with 0x2C4 in about
-  0.2 s, the burst is not needed. If it does not, copy the 328-frame 60D
-  burst only when the heater is silent (no 0x2C4 in the last 5 s), like
-  the OEM cases. Do not send it when the heater is already awake (1324).
-  The 065 flood looks like a one-off controller glitch; do not copy it.
+- **Burst shape (check 2026-12-24, SH-C30G captures):** 327 copies of
+  0x60D sent back-to-back for 86.5 to 86.9 ms (mean 0.265 ms per frame).
+  That is full CAN wire speed (one 8-byte frame at 500k is about 0.26 ms).
+  No idle time between frames. Right after the 327th frame comes the normal
+  054-057 group, then 065 status, then normal 100 ms heartbeat (next 60D
+  about 9.5 ms after the group). The count is 327 every time: hot-plug,
+  cold start, resume after silence, silent heater or quiet heater. The
+  heater's first frame comes about 186 ms after burst start (about 99 ms
+  after burst end). So it is not "send until ACK" and not "send until the
+  heater wakes": it is a fixed flat-out burst of about 87 ms. If the heater
+  did not ACK, a CAN transmitter would go bus-off after about 32 failed
+  frames. Instead the stream is clean and normal traffic follows. So the
+  heater ACKs these frames even when it is off/asleep. Old captures show
+  198 to 330 frames: the old adapter drops frames at about 3750 frames/s;
+  01 (327) and 09 (330) match the new count.
+- **Action (open):** do not copy until the user says yes. If copied, send
+  327 copies of 0x60D flat-out (about 87 ms, then the normal group and
+  100 ms heartbeat), only when the bus was quiet before (no 500k frames in
+  the last 2 s), not when the heater is already awake (1324). The ESP32
+  TWAI queue is small, so the code must feed frames as slots free and stop
+  after the count/time even if no ACK arrives. Do not copy the 065 flood;
+  it looks like a one-off controller glitch.
 
 ### F4. Heater acts on 054, not on heartbeat alone
 
