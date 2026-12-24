@@ -3094,7 +3094,7 @@ async function runMcpTest(){
     el('roomF250k').textContent = s.roomFresh === 'true' ? s.roomF : 'STALE';
     el('roomF250k').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : 'bad');
     el('lastRoomMs250k').textContent = fmtMs(s.lastRoomMs);
-    el('last250RxMs250k').textContent = fmtMs(s.last250RxMs);
+    el('last250RxMs250k').textContent = s.last250RxMs ? Math.floor(s.last250RxMs / 1000) + 's ago' : 'never';
     el('rx250250k').textContent = s.rx250;
     el('ovf250k').textContent = s.rxOverflows;
     el('errEv250k').textContent = s.mcpErrEvents;
