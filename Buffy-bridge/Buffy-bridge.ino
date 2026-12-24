@@ -1609,8 +1609,19 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
     snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL: MCP not ready.");
     return false;
   }
+  // Drain real bus frames left in the RX buffers. When listening is OFF the
+  // bridge stops polling, but the MCP2515 (NORMAL mode) keeps receiving and
+  // ACKing bus frames. Stale frames would otherwise be returned instead of the
+  // loopback frame, or fill both buffers so the loopback frame is dropped.
+  uint8_t stale = 0;
   can->setNormalMode();
   delay(5);
+  can_frame junk = {};
+  while (stale < 32 && can->checkReceive()) {
+    if (can->readMessage(&junk) != MCP2515::ERROR_OK) break;
+    stale++;
+  }
+  can->clearRXnOVRFlags();
   MCP2515::ERROR mr = can->setLoopbackMode();
   if (mr != MCP2515::ERROR_OK) {
     can->setNormalMode();
@@ -1618,22 +1629,41 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
     return false;
   }
   delay(5);
+  // Loopback ignores external RX, but a frame could have latched just before
+  // the mode change; drain again so the test starts with empty buffers.
+  while (stale < 40 && can->checkReceive()) {
+    if (can->readMessage(&junk) != MCP2515::ERROR_OK) break;
+    stale++;
+  }
+  can->clearRXnOVRFlags();
   // Use an ID that passes the Firefly DGN filter (0x19FFE098 = ambient frame).
   can_frame tx = {}; tx.can_id = 0x19FFE098UL | CAN_EFF_FLAG; tx.can_dlc = 4;
   tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
   MCP2515::ERROR sr = can->sendMessage(&tx);
-  delay(10);
+  bool ok = false;
   can_frame rx = {};
-  MCP2515::ERROR rr = can->readMessage(&rx);
+  MCP2515::ERROR rr = MCP2515::ERROR_NOMSG;
+  // Wait up to 40 ms for the loopback frame instead of one fixed 10 ms read.
+  for (uint8_t tries = 0; tries < 20 && !ok; tries++) {
+    delay(2);
+    if (!can->checkReceive()) continue;
+    rr = can->readMessage(&rx);
+    if (rr == MCP2515::ERROR_OK && rx.can_id == tx.can_id && rx.can_dlc == tx.can_dlc &&
+        rx.data[0] == tx.data[0] && rx.data[1] == tx.data[1] &&
+        rx.data[2] == tx.data[2] && rx.data[3] == tx.data[3]) {
+      ok = true;
+    }
+  }
   can->setNormalMode();
-  bool ok = (sr==MCP2515::ERROR_OK)&&(rr==MCP2515::ERROR_OK)&&(rx.can_id==tx.can_id)&&(rx.can_dlc==tx.can_dlc)&&(rx.data[0]==tx.data[0])&&(rx.data[1]==tx.data[1])&&(rx.data[2]==tx.data[2])&&(rx.data[3]==tx.data[3]);
+  can->clearRXnOVRFlags();
+  const uint32_t rid = rx.can_id & CAN_EFF_MASK;
   if (ok) {
     snprintf(detail, detailSize, "[MCP LOOPBACK] PASS: frame sent and received back (id=0x%03X data=%02X%02X%02X%02X)",
-             rx.can_id, rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
+             rid, rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
   } else {
-    snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL: frame did not come back (send=%s recv=%s id=0x%03X dlc=%d data=%02X%02X%02X%02X)",
-             mcpErrorName(sr), mcpErrorName(rr), rx.can_id, rx.can_dlc,
-             rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
+    snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL: frame did not come back (send=%s recv=%s id=0x%03X dlc=%d data=%02X%02X%02X%02X stale=%u)",
+             mcpErrorName(sr), mcpErrorName(rr), rid, rx.can_dlc,
+             rx.data[0], rx.data[1], rx.data[2], rx.data[3], static_cast<unsigned>(stale));
   }
   return ok;
 }
@@ -2292,6 +2322,7 @@ void handleAction() {
   if (cmd == "mcp_loopback") {
     char lb[160];
     bool ok = mcpRunLoopback(lb, sizeof(lb));
+    Serial.printf("[WEB LOOPBACK] ok=%d %s\n", ok ? 1 : 0, lb);
     sendActionJson(ok, lb);
     return;
   }
