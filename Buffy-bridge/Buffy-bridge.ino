@@ -3113,7 +3113,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
   </div>
   <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
-  <button class="btn-sec" onclick="act('wake500')">Send 1x Bus Wakeup Frame (0x60D heartbeat, 500k TWAI)</button>
+  <button class="btn-sec" onclick="act('wake500')">Send heartbeat wakeup</button>
   <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k, TX)</button>
   </div>
 </div>
