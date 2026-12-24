@@ -190,6 +190,7 @@ static constexpr uint32_t STATUS_IDLE_MS = 60000UL;
 bool g_fireflyRoomValid = false;
 uint16_t g_fireflyRoomRaw = 0;
 uint32_t g_fireflyRoomRxMs = 0;
+uint32_t g_setpointRxMs = 0;       // last 1FFE2 frame that carried a valid setpoint
 bool g_thermostatValid = false;
 uint32_t g_lastThermostatRxMs = 0;
 uint32_t g_lastCommand1RxMs = 0;
@@ -198,8 +199,10 @@ uint16_t g_fireflySetpointF = 70;
 bool g_hasFireflySetpoint = false;
 uint32_t g_setpointLastChangedMs = 0;
 uint16_t g_heatSetpointRaw = 0;   // setpoint raw for test_heat heat commands
+uint16_t g_heatSetpointF = 70;    // setpoint F used for test_heat (not the Firefly value)
 bool g_heatTestRunning = false;   // true while test_heat is actively running
 bool g_zoneCoolingActive[FIREFLY_COOLING_INSTANCES] = {false, false, false};
+uint32_t g_zoneCoolingRxMs[FIREFLY_COOLING_INSTANCES] = {0, 0, 0};
 bool g_externalCoolingActive = false;
 uint32_t g_externalCoolingRxMs = 0;
 
@@ -317,6 +320,7 @@ uint8_t g_recentRxHead = 0;
 uint32_t g_500kRxCount = 0;        // TWAI heater RX count
 uint32_t g_500kTxCount = 0;        // TWAI heater TX count
 uint32_t g_500kLastRxMs = 0;
+uint32_t g_500kLastTxMs = 0;
 uint32_t g_500kLastId = 0;
 uint32_t g_txFailedCount = 0;
 uint32_t g_noAckSeq = 0;            // increments once per command when a sent test frame got no ACK
@@ -408,7 +412,7 @@ bool controlRoomFresh(uint32_t now) {
 bool isCoolingActive(uint32_t now) {
   if (g_simCoolingTest) return true;
   for (uint8_t i = 0; i < FIREFLY_COOLING_INSTANCES; ++i) {
-    if (g_zoneCoolingActive[i]) return true;
+    if (g_zoneCoolingActive[i] && (now - g_zoneCoolingRxMs[i]) <= THERMOSTAT_STALE_MS) return true;
   }
   if (g_externalCoolingActive && (now - g_externalCoolingRxMs) <= EXTERNAL_COOLING_HOLD_MS) return true;
   if (g_externalCoolingActive && (now - g_externalCoolingRxMs) > EXTERNAL_COOLING_HOLD_MS) {
@@ -688,6 +692,7 @@ void pumpTx(uint32_t now) {
     tx_head = (tx_head + 1) % TX_QUEUE_SIZE;
     tx_count--;
     g_500kTxCount++;
+    g_500kLastTxMs = now;
     recordRecentTx(q.msg.identifier, q.msg.data_length_code, q.msg.data, now);
     // The frame is sent even if no node ACKs it. After a short wait, no ACK
     // shows up as a rising TX error/failed counter or a still-pending frame.
@@ -910,7 +915,8 @@ void mcpStartHeat() {
   }
   Serial.printf("Starting HEAT run at %u F until OFF/STOP is sent.\n", g_fireflySetpointF);
   clearTxQueue();
-  g_heatSetpointRaw = fahrenheitToHeaterSetpointRaw(g_fireflySetpointF);
+  g_heatSetpointF = g_fireflySetpointF;
+  g_heatSetpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
   g_heatTestRunning = true;
   fan_confirmed = false;
   status_counter = 0x0269;
@@ -979,6 +985,19 @@ void printStatus() {
                 static_cast<unsigned long>(g_lastErrRepeatCount));
   Serial.printf("STATUS heaterState=0x%02X heaterFault=0x%02X fanConfirmed=%s\n",
                 heater_state, heater_fault, fan_confirmed ? "yes" : "no");
+  auto ageText = [&](bool valid, uint32_t ts) -> long {
+    if (!valid || ts == 0) return -1;
+    return static_cast<long>(now - ts);
+  };
+  Serial.printf("STATUS agesMs thermostat=%ld setpoint=%ld room=%ld rx250=%ld heaterStatus=%ld heaterAlive=%ld rx500=%ld tx500=%ld\n",
+                ageText(g_thermostatValid, g_lastThermostatRxMs),
+                ageText(g_hasFireflySetpoint, g_setpointRxMs),
+                ageText(g_fireflyRoomValid, g_fireflyRoomRxMs),
+                ageText(true, g_250kLastRxMs),
+                ageText(have_status, last_status_ms),
+                ageText(true, last_alive_ms),
+                ageText(true, g_500kLastRxMs),
+                ageText(true, g_500kLastTxMs));
   Serial.printf("STATUS lastAction=%s\n", g_lastActionMsg);
 }
 
@@ -1427,6 +1446,7 @@ void printData(const uint8_t* data, uint8_t dlc) {
 }
 
 void updateFireflySetpoint(uint16_t newTempF, uint32_t now) {
+  g_setpointRxMs = now;
   if (!g_hasFireflySetpoint || newTempF != g_fireflySetpointF) {
     g_fireflySetpointF = newTempF;
     g_hasFireflySetpoint = true;
@@ -1453,6 +1473,7 @@ void processThermostatFrame(uint32_t dgn, uint8_t dlc, const uint8_t* data, uint
   const uint8_t inst = (data[0] < FIREFLY_COOLING_INSTANCES) ? data[0] : (data[0] & 0x03);
   if (inst < FIREFLY_COOLING_INSTANCES) {
     const bool coolingNow = (opMode == RVC_MODE_COOL);
+    g_zoneCoolingRxMs[inst] = now;
     if (coolingNow != g_zoneCoolingActive[inst]) {
       g_zoneCoolingActive[inst] = coolingNow;
       Serial.printf("[FIREFLY] Zone %u cooling -> %s\n", inst, coolingNow ? "ON" : "OFF");
@@ -2008,15 +2029,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_mcpTestActive = false;
     // Use UI setpoint if provided, else Firefly setpoint; convert F->C->heater raw.
     uint16_t setpointRaw;
+    g_heatSetpointF = g_fireflySetpointF;
     if (cmdArgs.length() > 0) {
       int spF = cmdArgs.toInt();
       if (spF >= 45 && spF <= 99) {
-        g_fireflySetpointF = static_cast<uint16_t>(spF);
-        g_hasFireflySetpoint = true;
-        g_setpointLastChangedMs = now;
+        g_heatSetpointF = static_cast<uint16_t>(spF);
       }
     }
-    setpointRaw = fahrenheitToHeaterSetpointRaw(g_fireflySetpointF);
+    setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
     g_heatSetpointRaw = setpointRaw;
     g_heatTestRunning = true;
     phase = Phase::Running;
@@ -2027,7 +2047,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_lastTestMs = millis();
     float roomF = static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f;
     roomF = roomF * 9.0f / 5.0f + 32.0f;
-    float spF = static_cast<float>(g_fireflySetpointF);
+    float spF = static_cast<float>(g_heatSetpointF);
     serialPrintf("[TEST HEAT] ok=1 queued HEAT command setpoint=%.1fF ambient=%.1fF (continuous until OFF/pause)", spF, roomF);
     setActionMsg("Test HEAT running — continuous heat + ambient forwarding until OFF/pause.");
     serialPrint("[SERIAL] ok=1");
@@ -2371,24 +2391,45 @@ void handleStatus() {
   }
   snprintf(rxFramesJson + pos, sizeof(rxFramesJson) - pos, "]");
 
-  char json[2900];
+  // Every age below is computed on the device as "now - last event time" in ms.
+  // -1 means the event has never happened. Pages must not compare these with
+  // the browser clock, because device millis() is not a wall-clock time.
+  auto ageOf = [&](bool valid, uint32_t ts) -> long {
+    if (!valid || ts == 0) return -1;
+    return static_cast<long>(now - ts);
+  };
+  const bool hasThermostat = g_thermostatValid && g_lastThermostatRxMs != 0;
+  const bool hasSetpoint = g_hasFireflySetpoint && g_setpointRxMs != 0;
+  const bool hasRoom = g_fireflyRoomValid && g_fireflyRoomRxMs != 0;
+  const long ageThermostatMs = ageOf(hasThermostat, g_lastThermostatRxMs);
+  const long ageSetpointMs = ageOf(hasSetpoint, g_setpointRxMs);
+  const long ageRoomMs = ageOf(hasRoom, g_fireflyRoomRxMs);
+  const long age250Ms = ageOf(true, g_250kLastRxMs);
+  const long ageHeaterStatusMs = ageOf(have_status, last_status_ms);
+  const long ageHeaterAliveMs = ageOf(true, last_alive_ms);
+  const long age500RxMs = ageOf(true, g_500kLastRxMs);
+  const long age500TxMs = ageOf(true, g_500kLastTxMs);
+  const long ageTestMs = ageOf(g_lastTestMs != 0, g_lastTestMs);
+
+  static char json[4096];
   snprintf(json, sizeof(json),
-           "{\"phase\":%u,\"bussesOk\":\"%s\",\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
+           "{\"phase\":%u,\"phaseName\":\"%s\",\"bussesOk\":\"%s\",\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
-           "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":\"%s\",\"roomF\":%.1f,"
+           "\"ffMode\":\"%s\",\"ffSpF\":%u,\"hasSetpoint\":\"%s\",\"roomFresh\":\"%s\",\"hasRoom\":\"%s\",\"roomF\":%.1f,"
+           "\"hasThermostat\":\"%s\",\"ageThermostatMs\":%ld,\"ageSetpointMs\":%ld,\"ageRoomMs\":%ld,\"age250Ms\":%ld,\"last250Id\":\"%05lX\","
            "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\","
            "\"mcpListening\":\"%s\",\"mcpFiltered\":\"%s\",\"heatTestRunning\":\"%s\",\"stopping\":\"%s\","
            "\"mcpTestActive\":\"%s\",\"mcpTestOk\":\"%s\",\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
            "\"mcpTestCanStat\":%u,\"mcpTestEflg\":%u,"
            "\"mcpErrEvents\":%lu,\"mcpLastEflg\":%u,"
-           "\"lastTestCmd\":\"%s\",\"lastTestOk\":\"%s\",\"lastTestMs\":%lu,"
-           "\"lastModeMs\":%lu,\"lastSetpointMs\":%lu,\"lastRoomMs\":%lu,\"last250RxMs\":%lu,"
+           "\"lastTestCmd\":\"%s\",\"lastTestOk\":\"%s\",\"ageTestMs\":%ld,"
            "\"settleRemS\":%lu,\"cool\":\"%s\",\"coolSim\":\"%s\",\"msg\":\"%s\","
-           "\"corePhase\":\"%s\",\"heaterMode\":\"%s\",\"heaterSpF\":%u,"
+           "\"corePhase\":\"%s\","
+           "\"hasHeaterStatus\":\"%s\",\"ageHeaterStatusMs\":%ld,\"ageHeaterAliveMs\":%ld,\"age500RxMs\":%ld,\"age500TxMs\":%ld,"
            "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
            "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s,\"noAckSeq\":%lu}",
-           static_cast<unsigned>(g_phase),
+           static_cast<unsigned>(g_phase), phaseText(g_phase),
            g_bussesConfirmed ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount),
            static_cast<unsigned long>(g_500kRxCount),
@@ -2398,32 +2439,29 @@ void handleStatus() {
            static_cast<unsigned long>(twaiErr),
            static_cast<unsigned long>(rx_overflows),
            modeText(g_fireflyDesiredMode), g_fireflySetpointF,
-           controlRoomFresh(now) ? "true" : "false", roomF,
+           hasSetpoint ? "true" : "false", controlRoomFresh(now) ? "true" : "false",
+           hasRoom ? "true" : "false", roomF,
+           hasThermostat ? "true" : "false", ageThermostatMs, ageSetpointMs, ageRoomMs, age250Ms,
+           static_cast<unsigned long>(g_250kLastId),
            static_cast<unsigned long>(g_totalErrorCount),
            static_cast<unsigned long>(g_lastErrRepeatCount),
-g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
-            g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
-            g_heatTestRunning ? "true" : "false", (phase == Phase::Stopping) ? "true" : "false",
-            g_mcpTestActive ? "true" : "false", g_mcpTestOk ? "true" : "false",
-            g_mcpTestMsg,
-            static_cast<unsigned long>(g_mcpTestAttempts),
-            static_cast<unsigned long>(g_mcpTestFailStreak),
-            static_cast<unsigned long>(g_mcpTestRecovery),
-            g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg,
-            static_cast<unsigned long>(g_mcpErrEvents), g_mcpLastErrFlags,
-            g_lastTestCmd, g_lastTestOk ? "true" : "false",
-           static_cast<unsigned long>(g_lastTestMs),
-           static_cast<unsigned long>(g_lastThermostatRxMs),
-            static_cast<unsigned long>(g_setpointLastChangedMs),
-            static_cast<unsigned long>(g_fireflyRoomRxMs),
-            g_250kLastRxMs == 0 ? 0UL : (now - g_250kLastRxMs),
+           g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
+           g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
+           g_heatTestRunning ? "true" : "false", (phase == Phase::Stopping) ? "true" : "false",
+           g_mcpTestActive ? "true" : "false", g_mcpTestOk ? "true" : "false",
+           g_mcpTestMsg,
+           static_cast<unsigned long>(g_mcpTestAttempts),
+           static_cast<unsigned long>(g_mcpTestFailStreak),
+           static_cast<unsigned long>(g_mcpTestRecovery),
+           g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg,
+           static_cast<unsigned long>(g_mcpErrEvents), g_mcpLastErrFlags,
+           g_lastTestCmd, g_lastTestOk ? "true" : "false", ageTestMs,
            static_cast<unsigned long>(settleRemS),
            isCoolingActive(now) ? "true" : "false",
            g_simCoolingTest ? "true" : "false",
            g_lastActionMsg,
            mcpPhaseName(),
-           modeText(g_fireflyDesiredMode),
-           g_fireflySetpointF,
+           have_status ? "true" : "false", ageHeaterStatusMs, ageHeaterAliveMs, age500RxMs, age500TxMs,
            heater_state, heater_fault,
            static_cast<unsigned long>(g_500kLastId),
            framesJson, txFramesJson, rxFramesJson,
@@ -2532,6 +2570,23 @@ async function postCmd(cmd){
 function cleanMsg(msg){
   return String(msg || '').trim().replace(/^(?:\[[A-Za-z0-9 _.-]+\]\s*)+/, '');
 }
+function fmtAge(ms){
+  const n = Number(ms);
+  if(ms === null || ms === undefined || isNaN(n) || n < 0) return 'never';
+  if(n < 1000) return 'now';
+  const s = Math.floor(n / 1000);
+  if(s < 60) return s + ' s ago';
+  if(s < 3600) return Math.floor(s / 60) + ' min ago';
+  return Math.floor(s / 3600) + ' h ago';
+}
+function hasAge(ms){
+  const n = Number(ms);
+  return !(ms === null || ms === undefined || isNaN(n) || n < 0);
+}
+function ageClass(ms, freshMs){
+  if(!hasAge(ms)) return 'bad';
+  return Number(ms) <= freshMs ? 'ok' : 'warn';
+}
 function showCmdResult(id, j){
   const d = document.getElementById(id);
   if(!d) return;
@@ -2553,8 +2608,8 @@ async function refresh(){
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
     const p = s.phase;
-    document.getElementById('homePhase').textContent = (p === 6) ? 'LIVE BRIDGE' : ('Step ' + p);
-    document.getElementById('homePhase').className = 'badge ' + (p === 6 ? 'live' : 'warn');
+    document.getElementById('homePhase').textContent = s.phaseName || ('Phase ' + p);
+    document.getElementById('homePhase').className = 'badge ' + (p === 6 ? 'live' : (p === 0 ? 'ok' : 'warn'));
     document.getElementById('homeTx').textContent = s.liveMode === 'true' ? 'LIVE' : 'IDLE';
     document.getElementById('homeTx').className = 'badge ' + (s.liveMode === 'true' ? 'live' : 'bad');
     const liveBtn = document.getElementById('homeLiveBtn');
@@ -2572,10 +2627,10 @@ async function refresh(){
       liveBtn.className = 'btn-live';
       liveBtn.onclick = function(){ act('golive'); };
     }
-    document.getElementById('home250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ' ovf=' + s.rxOverflows + ')';
-    document.getElementById('home250').className = 'badge ' + (s.rx250 > 0 ? 'ok' : 'bad');
-    document.getElementById('home500').textContent = (s.rx500||0) + ' / ' + (s.tx500||0);
-    document.getElementById('home500').className = 'badge ' + ((s.rx500||0) > 0 ? 'ok' : 'bad');
+    document.getElementById('home250').textContent = s.rx250 + ' frames, last frame ' + fmtAge(s.age250Ms) + ', overflows ' + s.rxOverflows;
+    document.getElementById('home250').className = 'badge ' + ageClass(s.age250Ms, 5000);
+    document.getElementById('home500').textContent = (s.rx500||0) + ' RX / ' + (s.tx500||0) + ' TX, last heater frame ' + fmtAge(s.age500RxMs) + ', TWAI missed ' + s.twaiMiss + ', bus errors ' + s.twaiErr;
+    document.getElementById('home500').className = 'badge ' + ageClass(s.age500RxMs, 5000);
     document.getElementById('homeErr').textContent = s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
   } catch(e){}
 }
@@ -2644,34 +2699,36 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
 <div class="card">
   <h2>Heater Status (500k TWAI)</h2>
   <div class="entity-box">
-    <div class="kv"><b>Phase</b><span id="hPhase">-</span></div>
-    <div class="kv"><b>Mode</b><span id="hMode">-</span></div>
-    <div class="kv"><b>Setpoint</b><span id="hSpF">-</span> °F</div>
-    <div class="kv"><b>State</b><span id="hState">-</span></div>
-    <div class="kv"><b>Fault</b><span id="hFault">-</span></div>
+    <div class="kv"><b>Bridge Phase</b><span id="hPhase">-</span></div>
+    <div class="kv"><b>MCP Phase</b><span id="hMcp">-</span></div>
+    <div class="kv"><b>Heater State (0x2C4)</b><span id="hState">-</span></div>
+    <div class="kv"><b>Heater Fault (0x2C4)</b><span id="hFault">-</span></div>
+    <div class="kv"><b>Heater Status Frame Seen</b><span id="hStatAge">-</span></div>
+    <div class="kv"><b>Heater Heartbeat Seen (0x625)</b><span id="hAliveAge">-</span></div>
     <div class="kv"><b>Cooling Active</b><span id="hCool">-</span></div>
     <div class="kv"><b>Sim Cooling</b><span id="hCoolSim">-</span></div>
     <div class="kv"><b>Settle Remaining</b><span id="hSettle">-</span> s</div>
-    <div class="kv"><b>500k RX / TX</b><span id="h500RxTx">- / -</span></div>
+    <div class="kv"><b>Heater Frames RX / Bridge TX</b><span id="h500RxTx">- / -</span></div>
+    <div class="kv"><b>Last 500k Heater Frame</b><span id="hLast500">-</span></div>
+    <div class="kv"><b>Last 500k TX Frame</b><span id="hLastTx">-</span></div>
     <div class="kv"><b>Failed TX</b><span id="hTxFailed">-</span></div>
-    <div class="kv"><b>Last 500k ID</b><span id="hLast500">-</span></div>
-    <div class="kv"><b>TWAI Miss / Err</b><span id="hTwai">- / -</span></div>
+    <div class="kv"><b>TWAI Missed / Bus Errors</b><span id="hTwai">- / -</span></div>
   </div>
 </div>
 
 <div class="card">
   <h2>Firefly Status (250k MCP2515 Normal RX, filters active)</h2>
   <div class="entity-box">
-    <div class="kv"><b>Mode</b><span id="fMode">-</span></div>
-    <div class="kv"><b>Setpoint</b><span id="fSpF">-</span> °F</div>
-    <div class="kv"><b>Ambient Temp</b><span id="fRoom">-</span> °F</div>
-    <div class="kv"><b>Ambient Fresh?</b><span id="fRoomFresh">-</span></div>
-    <div class="kv"><b>Mode Last Updated</b><span id="fLastMode">-</span></div>
-    <div class="kv"><b>Setpoint Last Updated</b><span id="fLastSp">-</span></div>
-    <div class="kv"><b>Ambient Last Updated</b><span id="fLastRoom">-</span></div>
-    <div class="kv"><b>Last 250k Frame</b><span id="fLast250Rx">-</span></div>
-    <div class="kv"><b>250k RX Count</b><span id="fRx250">-</span></div>
-    <div class="kv"><b>RX Overflows</b><span id="fOvr">-</span></div>
+    <div class="kv"><b>Thermostat Mode (1FFE2)</b><span id="fMode">no data yet</span></div>
+    <div class="kv"><b>Thermostat Frame Seen</b><span id="fLastMode">never</span></div>
+    <div class="kv"><b>Setpoint</b><span id="fSpF">no data yet</span></div>
+    <div class="kv"><b>Setpoint Frame Seen</b><span id="fLastSp">never</span></div>
+    <div class="kv"><b>Ambient Temp (1FF9C)</b><span id="fRoom">no data yet</span></div>
+    <div class="kv"><b>Ambient State</b><span id="fRoomFresh">-</span></div>
+    <div class="kv"><b>Ambient Frame Seen</b><span id="fLastRoom">never</span></div>
+    <div class="kv"><b>Last 250k Frame (any ID)</b><span id="fLast250Rx">never</span></div>
+    <div class="kv"><b>250k Frames Received</b><span id="fRx250">0</span></div>
+    <div class="kv"><b>RX Overflows (250k)</b><span id="fOvr">0</span></div>
     <div class="kv"><b>MCP Bus Errors (EFLG)</b><span id="fErrEv">0</span><a class="warnflag" href="/mcp-safety" title="What do MCP errors mean? Click for details.">!</a></div>
   </div>
 </div>
@@ -2749,11 +2806,11 @@ async function refresh(){
     el('txBadge').textContent = s.liveMode === 'true' ? 'LIVE BRIDGE' : 'IDLE';
     el('txBadge').className = 'badge ' + (s.liveMode === 'true' ? 'live' : 'bad');
 
-    el('b250Badge').textContent = '250k RX: ' + s.rx250;
-    el('b250Badge').className = 'badge ' + (s.rx250 > 0 ? 'ok' : 'bad');
+    el('b250Badge').textContent = '250k RX: ' + s.rx250 + ' (last ' + fmtAge(s.age250Ms) + ')';
+    el('b250Badge').className = 'badge ' + ageClass(s.age250Ms, 5000);
 
-    el('b500Badge').textContent = '500k RX: ' + (s.rx500||0);
-    el('b500Badge').className = 'badge bad';
+    el('b500Badge').textContent = '500k heater RX: ' + (s.rx500||0) + ' (last ' + fmtAge(s.age500RxMs) + ')';
+    el('b500Badge').className = 'badge ' + ageClass(s.age500RxMs, 5000);
 
     const topBtn = el('btnGoLiveTop');
     topBtn.style.display = 'inline-block';
@@ -2768,44 +2825,51 @@ async function refresh(){
     }
     el('msgLine').textContent = s.msg;
 
-    el('hPhase').textContent = s.corePhase;
-    el('hPhase').className = 'badge ' + (s.corePhase === 'Running' ? 'ok' : (s.corePhase === 'Idle' ? 'bad' : 'warn'));
-    el('hMode').textContent = s.heaterMode;
-    el('hMode').className = 'badge ' + (s.heaterMode === 'OFF' ? 'bad' : (s.heaterMode === 'HEAT' ? 'ok' : 'warn'));
-    el('hSpF').textContent = s.heaterSpF;
-    el('hState').textContent = '0x' + s.stateHex;
-    el('hFault').textContent = '0x' + s.faultHex;
+    const hasHeaterStatus = (s.hasHeaterStatus === 'true');
+    el('hPhase').textContent = s.phaseName || ('Phase ' + s.phase);
+    el('hPhase').className = 'badge ' + (s.phase === 6 ? 'live' : (s.phase === 0 ? 'ok' : 'warn'));
+    el('hMcp').textContent = s.corePhase || '-';
+    el('hMcp').className = 'badge ' + (s.corePhase === 'RUNNING' ? 'ok' : 'warn');
+    el('hState').textContent = hasHeaterStatus ? ('0x' + s.stateHex) : 'no status frame yet';
+    el('hFault').textContent = hasHeaterStatus ? ('0x' + s.faultHex) : 'no status frame yet';
+    el('hStatAge').textContent = fmtAge(s.ageHeaterStatusMs);
+    el('hStatAge').className = 'badge ' + ageClass(s.ageHeaterStatusMs, 5000);
+    el('hAliveAge').textContent = fmtAge(s.ageHeaterAliveMs);
+    el('hAliveAge').className = 'badge ' + ageClass(s.ageHeaterAliveMs, 5000);
     el('hCool').textContent = s.cool === 'true' ? 'YES' : 'NO';
     el('hCool').className = 'badge ' + (s.cool === 'true' ? 'bad' : 'ok');
     el('hCoolSim').textContent = s.coolSim === 'true' ? 'YES' : 'NO';
     el('hSettle').textContent = s.settleRemS;
     el('h500RxTx').textContent = s.rx500 + ' / ' + s.tx500;
     el('hTxFailed').textContent = s.txFailed;
-    el('hLast500').textContent = s.last500 ? '0x' + s.last500 : '-';
+    el('hLast500').textContent = hasAge(s.age500RxMs) ? ('0x' + s.last500 + ' — ' + fmtAge(s.age500RxMs)) : 'never';
+    el('hLastTx').textContent = hasAge(s.age500TxMs) ? (s.tx500 + ' sent, last ' + fmtAge(s.age500TxMs)) : 'no TX yet';
     el('hTwai').textContent = s.twaiMiss + ' / ' + s.twaiErr;
 
-    el('fMode').textContent = s.ffMode;
-    el('fMode').className = 'badge ' + (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn'));
-    el('fSpF').textContent = s.ffSpF;
-    el('fRoom').textContent = s.roomFresh === 'true' ? s.roomF : 'STALE';
-    el('fRoom').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : 'bad');
-    el('fRoomFresh').textContent = s.roomFresh === 'true' ? 'FRESH' : 'STALE';
-    el('fRoomFresh').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : 'bad');
-    el('fLastMode').textContent = s.lastModeMs ? Math.floor((Date.now() - s.lastModeMs) / 1000) + 's ago' : 'never';
-    el('fLastSp').textContent = s.lastSetpointMs ? Math.floor((Date.now() - s.lastSetpointMs) / 1000) + 's ago' : 'never';
-    el('fLastRoom').textContent = s.lastRoomMs ? Math.floor((Date.now() - s.lastRoomMs) / 1000) + 's ago' : 'never';
-    el('fLast250Rx').textContent = s.last250RxMs ? Math.floor(s.last250RxMs / 1000) + 's ago' : 'never';
-    el('fRx250').textContent = s.rx250;
+    const hasMode = (s.hasThermostat === 'true');
+    const hasSet = (s.hasSetpoint === 'true');
+    const hasRoom = (s.hasRoom === 'true');
+    el('fMode').textContent = hasMode ? (s.ffMode + ' (' + fmtAge(s.ageThermostatMs) + ')') : 'no data yet';
+    el('fMode').className = 'badge ' + (hasMode ? (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn')) : 'bad');
+    el('fLastMode').textContent = fmtAge(s.ageThermostatMs);
+    el('fSpF').textContent = hasSet ? (s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')') : 'no data yet';
+    el('fLastSp').textContent = fmtAge(s.ageSetpointMs);
+    el('fRoom').textContent = hasRoom ? (s.roomF + ' °F (' + fmtAge(s.ageRoomMs) + ')') : 'no data yet';
+    el('fRoom').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : (hasRoom ? 'warn' : 'bad'));
+    el('fRoomFresh').textContent = s.roomFresh === 'true' ? 'FRESH' : (hasRoom ? 'STALE' : 'no data yet');
+    el('fRoomFresh').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : (hasRoom ? 'warn' : 'bad'));
+    el('fLastRoom').textContent = fmtAge(s.ageRoomMs);
+    el('fLast250Rx').textContent = hasAge(s.age250Ms) ? ('0x' + s.last250Id + ' — ' + fmtAge(s.age250Ms)) : 'never';
+    el('fRx250').textContent = s.rx250 + (hasAge(s.age250Ms) ? ' (frames arriving, last ' + fmtAge(s.age250Ms) + ')' : ' (no frames yet)');
     el('fOvr').textContent = s.rxOverflows;
     el('fErrEv').textContent = s.mcpErrEvents;
     el('fErrEv').title = 'Last MCP2515 EFLG = 0x' + (s.mcpLastEflg||0).toString(16).toUpperCase().padStart(2,'0');
 
-    el('t250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ' ovf=' + s.rxOverflows + ')';
-    el('t500').textContent = (s.rx500||0) + ' / ' + (s.tx500||0) + (s.last500 ? ' (0x'+s.last500+')' : '');
-    el('tFf').textContent = s.ffMode + ' @ ' + s.ffSpF + ' F';
-    el('tRoom').textContent = (s.roomFresh === 'true' ? 'FRESH ' : 'STALE ') + s.roomF + ' F';
-    el('tHeat').textContent = s.corePhase + '/' + s.heaterMode + ' @ ' + s.heaterSpF + 'F' +
-      ' | St=0x' + s.stateHex + ' Flt=0x' + s.faultHex;
+    el('t250').textContent = s.rx250 + ' frames, last frame ' + fmtAge(s.age250Ms) + ', overflows ' + s.rxOverflows;
+    el('t500').textContent = (s.rx500||0) + ' RX / ' + (s.tx500||0) + ' TX, last heater frame ' + fmtAge(s.age500RxMs);
+    el('tFf').textContent = (hasMode ? (s.ffMode + ' @ ' + s.ffSpF + ' °F, last frame ' + fmtAge(s.ageThermostatMs)) : 'no thermostat frame yet');
+    el('tRoom').textContent = (hasRoom ? (s.roomF + ' °F ' + (s.roomFresh === 'true' ? 'FRESH' : 'STALE') + ', last frame ' + fmtAge(s.ageRoomMs)) : 'no ambient frame yet');
+    el('tHeat').textContent = 'MCP ' + s.corePhase + ' | Heater state ' + (hasHeaterStatus ? ('0x' + s.stateHex + ' fault 0x' + s.faultHex + ', status frame ' + fmtAge(s.ageHeaterStatusMs)) : 'no status frame yet');
     el('tRules').textContent = 'Settle ' + s.settleRemS + 's | Cool=' + (s.cool === 'true' ? 'ON' : 'OFF') +
       ' | Err=' + s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
 
@@ -2845,6 +2909,23 @@ async function refresh(){
     }
     el('txFrames').innerHTML = html;
   } catch(e){}
+}
+function fmtAge(ms){
+  const n = Number(ms);
+  if(ms === null || ms === undefined || isNaN(n) || n < 0) return 'never';
+  if(n < 1000) return 'now';
+  const s = Math.floor(n / 1000);
+  if(s < 60) return s + ' s ago';
+  if(s < 3600) return Math.floor(s / 60) + ' min ago';
+  return Math.floor(s / 3600) + ' h ago';
+}
+function hasAge(ms){
+  const n = Number(ms);
+  return !(ms === null || ms === undefined || isNaN(n) || n < 0);
+}
+function ageClass(ms, freshMs){
+  if(!hasAge(ms)) return 'bad';
+  return Number(ms) <= freshMs ? 'ok' : 'warn';
 }
 setInterval(refresh, 2000);
 refresh();
@@ -2932,15 +3013,16 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 <div class="card">
   <h3>Primary Firefly Frame Status (250k MCP2515 Normal RX, filters active)</h3>
   <div class="grid">
-    <div class="kv"><b>Heater Mode</b><span id="ffMode250k">-</span></div>
-    <div class="kv"><b>Mode Last Updated</b><span id="lastModeMs250k">never</span></div>
-    <div class="kv"><b>Setpoint</b><span id="ffSpF250k">-</span> °F</div>
-    <div class="kv"><b>Setpoint Last Updated</b><span id="lastSetpointMs250k">never</span></div>
-    <div class="kv"><b>Ambient Temp</b><span id="roomF250k">-</span> °F</div>
-    <div class="kv"><b>Ambient Last Updated</b><span id="lastRoomMs250k">never</span></div>
-    <div class="kv"><b>Last 250k Frame</b><span id="last250RxMs250k">never</span></div>
-    <div class="kv"><b>250k RX Count</b><span id="rx250250k">0</span></div>
-    <div class="kv"><b>RX Overflows</b><span id="ovf250k">0</span></div>
+    <div class="kv"><b>Thermostat Mode (1FFE2)</b><span id="ffMode250k">no data yet</span></div>
+    <div class="kv"><b>Thermostat Frame Seen</b><span id="lastModeMs250k">never</span></div>
+    <div class="kv"><b>Setpoint</b><span id="ffSpF250k">no data yet</span></div>
+    <div class="kv"><b>Setpoint Frame Seen</b><span id="lastSetpointMs250k">never</span></div>
+    <div class="kv"><b>Ambient Temp (1FF9C)</b><span id="roomF250k">no data yet</span></div>
+    <div class="kv"><b>Ambient State</b><span id="roomFresh250k">-</span></div>
+    <div class="kv"><b>Ambient Frame Seen</b><span id="lastRoomMs250k">never</span></div>
+    <div class="kv"><b>Last 250k Frame (any ID)</b><span id="last250RxMs250k">never</span></div>
+    <div class="kv"><b>250k Frames Received</b><span id="rx250250k">0</span></div>
+    <div class="kv"><b>RX Overflows (250k)</b><span id="ovf250k">0</span></div>
     <div class="kv"><b>MCP Bus Errors (EFLG)</b><span id="errEv250k">0</span><a class="warnflag" href="/mcp-safety" title="What do MCP errors mean? Click for details.">!</a></div>
   </div>
   <p style="font-size:12px;color:#9ca3af">Mode values: OFF=heater off, COOL=cooling active (forces heater OFF), HEAT=heater heating, AUTO/FAN_ONLY/AUX_HEAT=heater OFF</p>
@@ -2999,12 +3081,18 @@ async function stopAllAnswer(sendFrame){
   showCmdResult('cmdResult250k', j);
   refresh();
 }
-function fmtMs(ms){
-  if(!ms || ms === 0) return 'never';
-  const s = Math.floor((Date.now() - ms) / 1000);
-  if(s < 60) return s + 's ago';
-  if(s < 3600) return Math.floor(s/60) + 'm ago';
-  return Math.floor(s/3600) + 'h ago';
+function fmtAge(ms){
+  const n = Number(ms);
+  if(ms === null || ms === undefined || isNaN(n) || n < 0) return 'never';
+  if(n < 1000) return 'now';
+  const s = Math.floor(n / 1000);
+  if(s < 60) return s + ' s ago';
+  if(s < 3600) return Math.floor(s / 60) + ' min ago';
+  return Math.floor(s / 3600) + ' h ago';
+}
+function hasAge(ms){
+  const n = Number(ms);
+  return !(ms === null || ms === undefined || isNaN(n) || n < 0);
 }
 async function runMcpTest(){
   const btn = document.getElementById('mcpTestBtn');
@@ -3110,16 +3198,21 @@ async function runMcpTest(){
       liveBtn.onclick = function(){ act('golive'); };
     }
 
-    el('ffMode250k').textContent = s.ffMode;
-    el('ffMode250k').className = 'badge ' + (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn'));
-    el('lastModeMs250k').textContent = fmtMs(s.lastModeMs);
-    el('ffSpF250k').textContent = s.ffSpF;
-    el('lastSetpointMs250k').textContent = fmtMs(s.lastSetpointMs);
-    el('roomF250k').textContent = s.roomFresh === 'true' ? s.roomF : 'STALE';
-    el('roomF250k').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : 'bad');
-    el('lastRoomMs250k').textContent = fmtMs(s.lastRoomMs);
-    el('last250RxMs250k').textContent = s.last250RxMs ? Math.floor(s.last250RxMs / 1000) + 's ago' : 'never';
-    el('rx250250k').textContent = s.rx250;
+    const hasMode = (s.hasThermostat === 'true');
+    const hasSet = (s.hasSetpoint === 'true');
+    const hasRoom = (s.hasRoom === 'true');
+    el('ffMode250k').textContent = hasMode ? (s.ffMode + ' (' + fmtAge(s.ageThermostatMs) + ')') : 'no data yet';
+    el('ffMode250k').className = 'badge ' + (hasMode ? (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn')) : 'bad');
+    el('lastModeMs250k').textContent = fmtAge(s.ageThermostatMs);
+    el('ffSpF250k').textContent = hasSet ? (s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')') : 'no data yet';
+    el('lastSetpointMs250k').textContent = fmtAge(s.ageSetpointMs);
+    el('roomF250k').textContent = hasRoom ? (s.roomF + ' °F (' + fmtAge(s.ageRoomMs) + ')') : 'no data yet';
+    el('roomF250k').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : (hasRoom ? 'warn' : 'bad'));
+    el('roomFresh250k').textContent = s.roomFresh === 'true' ? 'FRESH' : (hasRoom ? 'STALE' : 'no data yet');
+    el('roomFresh250k').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : (hasRoom ? 'warn' : 'bad'));
+    el('lastRoomMs250k').textContent = fmtAge(s.ageRoomMs);
+    el('last250RxMs250k').textContent = hasAge(s.age250Ms) ? ('0x' + s.last250Id + ' — ' + fmtAge(s.age250Ms)) : 'never';
+    el('rx250250k').textContent = s.rx250 + (hasAge(s.age250Ms) ? ' (frames arriving, last ' + fmtAge(s.age250Ms) + ')' : ' (no frames yet)');
     el('ovf250k').textContent = s.rxOverflows;
     el('errEv250k').textContent = s.mcpErrEvents;
     el('errEv250k').title = 'Last MCP2515 EFLG = 0x' + (s.mcpLastEflg||0).toString(16).toUpperCase().padStart(2,'0');
@@ -3216,6 +3309,22 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <div class="card">
+  <h3>500k Heater Bus Status</h3>
+  <div class="grid">
+    <div class="kv"><b>Heater Frames RX</b><span id="h500Rx">0</span></div>
+    <div class="kv"><b>Last 500k Heater Frame</b><span id="h500LastRx">never</span></div>
+    <div class="kv"><b>Heater Status Frame Seen (0x2C4)</b><span id="h500Stat">never</span></div>
+    <div class="kv"><b>Heater Heartbeat Seen (0x625)</b><span id="h500Alive">never</span></div>
+    <div class="kv"><b>Heater State / Fault</b><span id="h500State">no status frame yet</span></div>
+    <div class="kv"><b>Frames Sent (TX)</b><span id="h500Tx">0</span></div>
+    <div class="kv"><b>Last TX Frame</b><span id="h500LastTx">no TX yet</span></div>
+    <div class="kv"><b>Failed TX</b><span id="h500Fail">0</span></div>
+    <div class="kv"><b>TWAI Missed / Bus Errors</b><span id="h500Twai">0 / 0</span></div>
+    <div class="kv"><b>No ACK Events</b><span id="h500NoAck">0</span></div>
+  </div>
+</div>
+
+<div class="card">
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
@@ -3265,6 +3374,19 @@ async function act(cmd){
   }
 }
 function el(id){return document.getElementById(id);}
+function fmtAge(ms){
+  const n = Number(ms);
+  if(ms === null || ms === undefined || isNaN(n) || n < 0) return 'never';
+  if(n < 1000) return 'now';
+  const s = Math.floor(n / 1000);
+  if(s < 60) return s + ' s ago';
+  if(s < 3600) return Math.floor(s / 60) + ' min ago';
+  return Math.floor(s / 3600) + ' h ago';
+}
+function hasAge(ms){
+  const n = Number(ms);
+  return !(ms === null || ms === undefined || isNaN(n) || n < 0);
+}
 let lastStatus = null;
 let lastNoAckSeq = null;
 function stopAll(){
@@ -3313,8 +3435,20 @@ async function refresh(){
       liveBtn.onclick = function(){ act('golive'); };
     }
 
+    const hasStat = (s.hasHeaterStatus === 'true');
+    el('h500Rx').textContent = (s.rx500||0) + (hasAge(s.age500RxMs) ? ' (last ' + fmtAge(s.age500RxMs) + ')' : ' (none yet)');
+    el('h500LastRx').textContent = hasAge(s.age500RxMs) ? ('0x' + s.last500 + ' — ' + fmtAge(s.age500RxMs)) : 'never';
+    el('h500Stat').textContent = fmtAge(s.ageHeaterStatusMs);
+    el('h500Alive').textContent = fmtAge(s.ageHeaterAliveMs);
+    el('h500State').textContent = hasStat ? ('0x' + s.stateHex + ' / 0x' + s.faultHex + ' (' + fmtAge(s.ageHeaterStatusMs) + ')') : 'no status frame yet';
+    el('h500Tx').textContent = (s.tx500||0) + (hasAge(s.age500TxMs) ? ' (last ' + fmtAge(s.age500TxMs) + ')' : '');
+    el('h500LastTx').textContent = hasAge(s.age500TxMs) ? fmtAge(s.age500TxMs) : 'no TX yet';
+    el('h500Fail').textContent = s.txFailed;
+    el('h500Twai').textContent = s.twaiMiss + ' / ' + s.twaiErr;
+    el('h500NoAck').textContent = s.noAckSeq;
+
     const resDiv = el('testResult500k');
-    if(s.lastTestMs > 0){
+    if(hasAge(s.ageTestMs)){
       const ok = s.lastTestOk === 'true';
       const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
@@ -3526,6 +3660,7 @@ const char MCP_SAFETY_HTML[] PROGMEM = R"rawliteral(
     <div class="kv"><b>Last EFLG</b><span id="sEflg">-</span></div>
     <div class="kv"><b>RX Overflows</b><span id="sOvr">-</span></div>
     <div class="kv"><b>250k RX Count</b><span id="sRx">-</span></div>
+    <div class="kv"><b>Last 250k Frame</b><span id="sLastRx">-</span></div>
   </div>
   <p id="sHint" class="ok">Counters load from the bridge.</p>
 </div>
@@ -3587,7 +3722,8 @@ async function refresh(){
     document.getElementById('sErrEv').className = ev === 0 ? 'ok' : 'bad';
     document.getElementById('sEflg').textContent = '0x' + eflg.toString(16).toUpperCase().padStart(2,'0');
     document.getElementById('sOvr').textContent = ovr;
-    document.getElementById('sRx').textContent = s.rx250 || 0;
+    document.getElementById('sRx').textContent = (s.rx250 || 0) + (s.age250Ms >= 0 ? ' (last frame ' + Math.floor(s.age250Ms / 1000) + ' s ago)' : ' (no frames yet)');
+    document.getElementById('sLastRx').textContent = s.age250Ms >= 0 ? ('0x' + s.last250Id + ', ' + Math.floor(s.age250Ms / 1000) + ' s ago') : 'never';
     const hint = document.getElementById('sHint');
     if(ev === 0 && ovr === 0){ hint.className = 'ok'; hint.textContent = 'No MCP2515 bus errors or RX overflows. The bus looks clean.'; }
     else if(ev === 0){ hint.className = 'warn'; hint.textContent = 'No bus errors, but RX overflows happened. Some frames were lost. Check bus load and loop time.'; }

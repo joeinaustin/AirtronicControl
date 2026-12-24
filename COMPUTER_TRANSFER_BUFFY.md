@@ -4,7 +4,7 @@
 
 - Repository: `https://github.com/joeinaustin/AirtronicControl`
 - Working branches: `main`, `buffy-v6`, and `freebuff/31b9e05d17e70916e3848f19` — all point to the same commits and are pushed.
-- Latest code commit: `aaa3f6d`; the branch tips are this doc commit — check `git log --oneline -1`.
+- Latest code commit: see `git log --oneline -1` (doc commits follow each code change).
 - `main` now contains the Buffy-Bridge v6 work (fast-forward merge of `buffy-v6`, approved by the user on 2026-12-24).
 - Last updated: 2026-12-24
 - Active sketch: `Buffy-bridge/Buffy-bridge.ino` (copy of `Kilo-bridge-2ndtry/`, which was left untouched)
@@ -174,7 +174,8 @@ Safety reminders on a live bus: keep Stop all / STOP LIVE within reach; never le
 ## 6. Web and serial reference
 
 - `/` Home; `/bridge` Bridge UI; `/test-250k` 250k test + listen + MCP test/loopback + Stop all; `/test-500k` 500k tests + Stop all + Heat OFF; `/settings` AP + Debug toggle; `/mcp-safety` bus safety page; `/debug` debug page.
-- `/api/status` JSON includes `phase`, `bussesOk`, `rx250`, `rx500`, `tx500`, `txFailed`, `twaiMiss`, `twaiErr`, `rxOverflows`, `ffMode`, `ffSpF`, `roomF`, `roomFresh`, `liveMode`, `debugMode`, `mcpListening`, `mcpFiltered`, `heatTestRunning`, `stopping`, `mcpTest*`, `lastTestCmd`, `lastTestOk`, `lastTestMs`, `noAckSeq`, `frames`, `txFrames`, `rxFrames`, `msg`, etc. Flag fields are `"true"`/`"false"` strings.
+- `/api/status` JSON includes `phase`, `phaseName`, `bussesOk`, `rx250`, `rx500`, `tx500`, `txFailed`, `twaiMiss`, `twaiErr`, `rxOverflows`, `ffMode`, `ffSpF`, `hasSetpoint`, `roomF`, `roomFresh`, `hasRoom`, `hasThermostat`, `liveMode`, `debugMode`, `mcpListening`, `mcpFiltered`, `heatTestRunning`, `stopping`, `mcpTest*`, `lastTestCmd`, `lastTestOk`, `ageTestMs`, `settleRemS`, `cool`, `coolSim`, `noAckSeq`, `frames`, `txFrames`, `rxFrames`, `msg`, etc. Flag fields are `"true"`/`"false"` strings.
+- Stats ages (2026-12-24 audit fix): every timestamp is now sent as an age in ms, computed on the device: `ageThermostatMs`, `ageSetpointMs`, `ageRoomMs`, `age250Ms`, `last250Id`, `ageHeaterStatusMs`, `ageHeaterAliveMs`, `age500RxMs`, `age500TxMs`, `ageTestMs`. Value `-1` means "never seen since boot". Pages must NOT use `Date.now() - deviceMs`; device `millis()` is not a wall-clock time (old bug gave huge ages). Pages show value always plus age (e.g. `62.2 °F (3 s ago)`); `FRESH`/`STALE` is only an extra tag, and `STALE` no longer hides the value. `no data yet` is shown when a value was never received. `ffMode`/`ffSpF` are only valid when `hasThermostat`/`hasSetpoint` are `true`. `rx500` counts heater frames only (0x2C4 status, 0x625 alive); `twaiMiss`/`twaiErr` are 500k TWAI counters and are shown under the 500k side only. `test_heat` uses its own `g_heatSetpointF` and no longer overwrites the Firefly setpoint. Zone cooling expires after 30 s without thermostat frames. Serial `STATUS` adds an `agesMs ...` line.
 - `/api/action?cmd=<cmd>` (POST) dispatches to `processBridgeCmd(cmd, "web")`; `mcp_loopback` and `kilover` are handled directly. Reply JSON `{ok, msg}`. Commands include `golive`, `pause`, `stop_all`, `stop_all_and_off`, `mcp_test`, `mcp_loopback`, `listen250k`, `listen250kf`, `send_off`, `wake500`, `test_heat [F]`, `temp-only-bridge`, `debug on/off`.
 - Serial commands: `DEBUG ON/OFF`, `STATUS`, `FRAMES 250K`, `FRAMES RX`, `GO LIVE`/`GOLIVE`, `PAUSE`/`STOP`, `MCP TEST`/`mcp_test`, `mcp_loopback`, `HELLO`, `HEAT`, `OFF`, `test_off`, `test_heat`, `TEST COOL ON/OFF`, `hb500`, `wake500`, `stop_all`/`stop_all_and_off`, `temp-only-bridge`, `listen250k`, `listen250kf`, `NEXT`, `PREV`, `CLEAR`, `RESET`, `KILOVER`.
 - Debug mode default ON, saved in NVS (`PREFS_KEY_DEBUG`). Settings Debug toggle calls `/api/action?cmd=debug+on` / `debug+off`.
@@ -188,6 +189,9 @@ Safety reminders on a live bus: keep Stop all / STOP LIVE within reach; never le
 3. 500k ACK-present case and the 90 s no-HEATING safety stop are untested on a real heater.
 4. Test TX RULE / ACK RULE / flash rule stay in force.
 5. Decide on GO LIVE during a running test: it stays enabled and cancels the test. User has not asked to change it.
+5a. UI lockup / pages that stop responding was seen during live tests; the cause is not found yet. The 4096-byte status buffer is static now, but HTTP blocking is not proven to be the cause. Investigate next.
+5b. Web `mcp_loopback` FAIL (serial PASS): the web path still prints no serial line, and the exact UI message is still needed. See `Buffy-bridge/LOOPBACK_UI_FAIL_ANALYSIS_2026-12-24.md`.
+5c. The new stats display needs a check on a real device: value + age for each field, `no data yet` before frames arrive, Home 500k TWAI counters, 250k/500k/bridge pages.
 6. When done, update this file first, commit, push `main`, and keep `buffy-v6` and `freebuff/31b9e05d17e70916e3848f19` in step with `main` (or push them if they are the working branches).
 
 ## 8. Quick checklist on a new PC / desktop app
