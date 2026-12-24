@@ -72,9 +72,7 @@ bool rateConstant(uint32_t kbps, CAN_SPEED& out) {
 // Reset the MCP2515, set the bitrate, accept-all masks/filters, then mode.
 // normal=true: NORMAL mode (ACKs valid frames, filters active but accept-all).
 // normal=false: LISTEN-ONLY mode (no ACK, no error frames, accepts all).
-bool initChip(uint32_t kbps, bool normal) {
-  CAN_SPEED speed;
-  if (!rateConstant(kbps, speed)) return false;
+bool initChipSpeed(CAN_SPEED speed, const char* label, bool normal) {
   pinMode(CAN_CS_PIN, OUTPUT);
   digitalWrite(CAN_CS_PIN, HIGH);
   pinMode(CAN_INT_PIN, INPUT_PULLUP);
@@ -82,17 +80,17 @@ bool initChip(uint32_t kbps, bool normal) {
 
   MCP2515::ERROR r = mcp.reset();
   if (r != MCP2515::ERROR_OK) {
-    Serial.printf("[INIT] %s reset FAIL (%d)\n", rateName(kbps), (int)r);
+    Serial.printf("[INIT] %s reset FAIL (%d)\n", label, (int)r);
     return false;
   }
   r = mcp.setBitrate(speed, CAN_CRYSTAL);
   if (r != MCP2515::ERROR_OK) {
-    Serial.printf("[INIT] %s setBitrate FAIL (%d)\n", rateName(kbps), (int)r);
+    Serial.printf("[INIT] %s setBitrate FAIL (%d)\n", label, (int)r);
     return false;
   }
   r = mcp.setConfigMode();
   if (r != MCP2515::ERROR_OK) {
-    Serial.printf("[INIT] %s setConfigMode FAIL (%d)\n", rateName(kbps), (int)r);
+    Serial.printf("[INIT] %s setConfigMode FAIL (%d)\n", label, (int)r);
     return false;
   }
   // Accept-all: masks zero, RXF1 extended, the other five standard (same as bridge).
@@ -103,11 +101,17 @@ bool initChip(uint32_t kbps, bool normal) {
   }
   r = normal ? mcp.setNormalMode() : mcp.setListenOnlyMode();
   if (r != MCP2515::ERROR_OK) {
-    Serial.printf("[INIT] %s mode set FAIL (%d)\n", rateName(kbps), (int)r);
+    Serial.printf("[INIT] %s mode set FAIL (%d)\n", label, (int)r);
     return false;
   }
   printRegs("init");
   return true;
+}
+
+bool initChip(uint32_t kbps, bool normal) {
+  CAN_SPEED speed;
+  if (!rateConstant(kbps, speed)) return false;
+  return initChipSpeed(speed, rateName(kbps), normal);
 }
 
 void startListen(uint32_t kbps, bool normal) {
@@ -247,6 +251,68 @@ void runLoopback() {
   startListen(250, true);
 }
 
+void runAllScan() {
+  struct Rate { CAN_SPEED speed; const char* name; };
+  static const Rate rates[] = {
+    {CAN_5KBPS, "5k"}, {CAN_10KBPS, "10k"}, {CAN_20KBPS, "20k"}, {CAN_31K25BPS, "31.25k"},
+    {CAN_33KBPS, "33k"}, {CAN_40KBPS, "40k"}, {CAN_50KBPS, "50k"}, {CAN_80KBPS, "80k"},
+    {CAN_83K3BPS, "83.3k"}, {CAN_95KBPS, "95k"}, {CAN_100KBPS, "100k"}, {CAN_125KBPS, "125k"},
+    {CAN_200KBPS, "200k"}, {CAN_250KBPS, "250k"}, {CAN_500KBPS, "500k"}, {CAN_1000KBPS, "1M"}
+  };
+  listening = false;
+  Serial.println("[ALLSCAN] Trying every MCP2515 bitrate, 1 s each (listen-only, accept-all)...");
+  uint32_t total = 0;
+  for (const Rate& r : rates) {
+    if (!initChipSpeed(r.speed, r.name, false)) {
+      Serial.printf("[ALLSCAN] %s: init FAIL\n", r.name);
+      continue;
+    }
+    uint32_t seen = 0;
+    const uint32_t t0 = millis();
+    while (millis() - t0 < 1000UL) {
+      can_frame f = {};
+      if (mcp.checkReceive() && mcp.readMessage(&f) == MCP2515::ERROR_OK) seen++;
+      delay(1);
+    }
+    total += seen;
+    if (seen > 0) Serial.printf("[ALLSCAN] %s: FRAMES=%lu\n", r.name, static_cast<unsigned long>(seen));
+  }
+  Serial.printf("[ALLSCAN] Done: total frames=%lu (rates with no line had 0).\n", static_cast<unsigned long>(total));
+  startListen(250, true);
+}
+
+static volatile uint32_t twaiRxEdges = 0;
+static void IRAM_ATTR twaiRxIsr() { twaiRxEdges++; }
+
+// Check the S3's own TWAI/heater pins for signal (GPIO3 = RX, GPIO7 = TX) in
+// case the generator is wired to the heater-bus connector instead of the MCP.
+void runPins() {
+  const int rxPin = 3;
+  const int txPin = 7;
+  twaiRxEdges = 0;
+  pinMode(rxPin, INPUT);
+  pinMode(txPin, INPUT);
+  attachInterrupt(digitalPinToInterrupt(rxPin), twaiRxIsr, CHANGE);
+  uint32_t highRx = 0, highTx = 0, samples = 0;
+  const uint32_t t0 = millis();
+  while (millis() - t0 < 6000UL) {
+    if (digitalRead(rxPin)) highRx++;
+    if (digitalRead(txPin)) highTx++;
+    samples++;
+    delay(1);
+  }
+  detachInterrupt(digitalPinToInterrupt(rxPin));
+  Serial.printf("[PINS] 6s: GPIO3(TWAI RX) edges=%lu high=%lu/%lu; GPIO7(TWAI TX) high=%lu/%lu\n",
+                static_cast<unsigned long>(twaiRxEdges),
+                static_cast<unsigned long>(highRx), static_cast<unsigned long>(samples),
+                static_cast<unsigned long>(highTx), static_cast<unsigned long>(samples));
+  if (twaiRxEdges > 0) {
+    Serial.println("[PINS] Result: activity on GPIO3 (heater-bus RX). Something is transmitting on the heater pins.");
+  } else {
+    Serial.println("[PINS] Result: no edges on GPIO3 (heater-bus RX). No activity on the heater pins.");
+  }
+}
+
 void printHelp() {
   Serial.println("=== S3 250k Bus Test (RX only) ===");
   Serial.println("LISTEN [kbps]  - accept-all listen, NORMAL mode (default 250; 125/250/500/1000)");
@@ -254,6 +320,8 @@ void printHelp() {
   Serial.println("STAT           - counters, last frame age, MCP registers");
   Serial.println("MON            - 6 s raw register watch (CANINTF/EFLG/TEC/REC)");
   Serial.println("SCAN           - try 125k/250k/500k/1M, 2 s each, count frames");
+  Serial.println("ALLSCAN        - try every MCP2515 bitrate (5k..1M), 1 s each, count frames");
+  Serial.println("PINS           - 6 s edge check on TWAI RX/TX pins (GPIO3/GPIO7)");
   Serial.println("LOOP           - internal MCP2515 loopback test");
   Serial.println("VERBOSE ON/OFF - print every received frame (default ON)");
   Serial.println("QUIET          - stop listening");
@@ -313,6 +381,10 @@ void loop() {
           runMonitor(6);
         } else if (cmd == "SCAN") {
           runScan();
+        } else if (cmd == "ALLSCAN") {
+          runAllScan();
+        } else if (cmd == "PINS") {
+          runPins();
         } else if (cmd == "LOOP") {
           runLoopback();
         } else if (cmd == "QUIET") {
