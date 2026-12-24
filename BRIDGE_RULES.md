@@ -118,7 +118,14 @@ A "change" means the heater going from OFF to HEAT.
 
 - Room temperature from the Firefly older than 20 seconds: heat goes off.
 - Thermostat mode or setpoint older than 30 seconds: heat goes off.
-- Heater status or heartbeat missing for 5 seconds: see Rule 18 (LIVE wait).
+- A quiet heater while it is off is normal. The heater often sends nothing for
+  long periods when off. That is not an issue.
+- If the heater was awake or heating and sends no frames for 30 seconds: stop
+  HEAT, show a 500k issue, and try to wake it (see Rule 18).
+- Firefly 250k bus lost in LIVE: stop sending on 500k and show a 250k issue
+  (see Rule 18).
+- After the 250k Firefly bus comes back: wait 30 seconds of steady Firefly data
+  before the bridge sends HEAT again.
 
 ## Rule 10 — How the heater is started and woken
 
@@ -126,6 +133,24 @@ The first controller waited for the heater to be fully idle before it sent
 HEAT. The factory recordings show the factory controller also sends HEAT while
 the heater is still cooling down, after the OFF gap. The bridge keeps the
 12 second wait and then sends HEAT. A heater fault always stops it.
+
+Waking a silent heater (proven by the OEM traces and the other project):
+
+- While Firefly says OFF and the heater is silent: send like the OEM,
+  heartbeat every 100 ms and the OFF command group every 200 ms. No wake
+  burst. A quiet heater is normal and gives no popup.
+- When Firefly asks for HEAT and the heater is silent: send the 18-message
+  wake burst every 150 ms, with the heartbeat, until the heater answers (up to
+  15 seconds). Then send HEAT after the normal OFF gap.
+- If there is no answer: wait 15 seconds, then try the wake burst again.
+- After 60 seconds with no answer: show a 500k issue popup and keep trying.
+- The wake burst carries the controller's settings, not an address. Its
+  temperature sensor field must stay set to "controller sensor" (we already
+  send that).
+- The factory controller never goes silent when it is awake: heartbeat every
+  100 ms, OFF group every 200 ms, all the time.
+- The heater's own controller stops the burn if the controller is silent for
+  about 15 seconds. So silence is also a heater-side failsafe.
 
 ## Rule 11 — Check that the heater really started heating (manual test)
 
@@ -141,6 +166,12 @@ check would stop a normal, working heater.
 
 If the heater reports fault state or a fault code, the bridge stops heating
 and sends OFF. This applies in LIVE and in tests.
+
+One exception: the heater status says idle, with fault value 4. The other
+project found this is a power-up lock after a heater power cut, not a real
+fault. The bridge does not treat it as a fault. It shows a 500k issue on the
+Bridge page and does not send fan commands. The right handling is still a
+TODO test on the real heater (see TODO 1 at the end).
 
 ## Rule 13 — Stopping means OFF until the heater says it is idle
 
@@ -185,20 +216,51 @@ it used to a known quiet state. The Firefly CAN chip goes to configuration
 mode. The heater CAN controller is stopped, removed and set up fresh at 500
 kbit. The same happens when LIVE stops. GO LIVE starts with fresh hardware.
 
-## Rule 18 — GO LIVE waits and warns when a bus has a problem
+## Rule 18 — LIVE bus problems, hold and recovery
 
 When the user presses GO LIVE:
 
 - All tests are disabled.
 - The browser goes to the Bridge page. That page shows bridge status and any
   bus problems.
-- If either bus has a problem (no Firefly frames for 5 seconds, or no heater
-  status for 5 seconds), the bridge sends nothing. It shows the problem in a
-  popup with two choices: **Keep waiting** or **STOP LIVE**.
+- A ready 500k controller, Firefly frames, and a silent heater that is off are
+  all OK. LIVE starts. A silent heater is not a 500k issue.
+- **250k Firefly lost** (no Firefly frames for 5 seconds, or the Firefly CAN
+  chip is not ready): stop sending on the 500k bus. Show a 250k error on the
+  Bridge page. Do not send OFF by itself.
+- **250k comes back:** the bridge resumes. If Firefly says HEAT, wait 30
+  seconds of steady Firefly data before sending HEAT. Normal rules still
+  apply: OFF gap, 15 seconds between changes, rate limit.
+- **500k controller not ready**, or **another controller is heard on the 500k
+  bus** (the factory EasyStart Pro must be off or disconnected during LIVE;
+  two controllers cause fault P000342): hold TX and show a 500k issue.
+- **Heater quiet while off, Firefly says OFF:** send like the OEM (100 ms
+  heartbeat, 200 ms OFF group). No issue popup.
+- **Heater silent, Firefly asks for HEAT:** wake attempts as in Rule 10. No
+  issue popup until 60 seconds with no answer.
+- **Heater was awake or heating, then quiet:** accept either heater frame as
+  alive. After 30 seconds with no heater frame: stop HEAT, show the 500k issue
+  popup, and start wake attempts. When it answers, send OFF for the normal
+  12 second gap before HEAT.
+- **Idle with fault value 4:** show a 500k issue only (see Rule 12).
 - The bridge stays LIVE and keeps checking. When the problem clears, it starts
   bridging by itself.
-- Only **STOP LIVE** ends LIVE.
+- Only **STOP LIVE** ends LIVE. Any issue popup has **Keep waiting**: press it
+  to hide the popup while the issue stays shown on the Bridge page.
 - LIVE stays on across power cycles.
+
+## Rule 19 — Force OFF button
+
+- The Bridge page always shows **FORCE HEATER OFF**, whether LIVE is on or
+  not. Use it when the heater was left running and you do not know why.
+- It always asks with a warning popup. The user must press **Yes - FORCE OFF**
+  to confirm.
+- It works even while TX is held by a bus problem. It cancels tests and listen
+  mode when not LIVE.
+- After confirm, the bridge sends heartbeat and the OFF command group every
+  200 ms until the heater reports plain idle (state 0x03, sub-state 0, fault
+  0), or 7 minutes pass. Then it stops sending.
+- After Force OFF finishes, new HEAT commands are delayed 30 seconds.
 
 ---
 
@@ -210,30 +272,46 @@ and compiling, not by running it on a real Firefly and heater.
 
 **Matches the rules:**
 
-- Rules 1, 2, 3, 4, 5, 7, 8, 13, 14, 15, 16, 17, 18 are in the code.
+- Rules 1 to 19 are in the code (Rule 19 is the new Force OFF button).
 - Rule 6: OFF repeats every 200 ms during the 12 second wait.
-- Rule 9: old room or thermostat data turns heat off.
-- Rule 12: heater fault stops and sends OFF.
+- Rule 9: old room or thermostat data turns heat off. Quiet heater while off
+  is not an issue. Heater lost while awake or heating after 30 s is an issue.
+- Rule 10: wake burst every 150 ms with heartbeat, 15 s on / 15 s wait,
+  issue after 60 s. No wake burst while Firefly says OFF.
+- Rule 12: heater fault stops and sends OFF. Idle with fault value 4 is shown
+  as a locked-idle issue, not a fault.
+- Rule 18: 250k loss holds TX and shows the error. 250k return delays HEAT
+  30 s. Quiet heater while off gives no popup. Another controller on the
+  500k bus is detected and holds TX with an issue.
+- Rule 19: FORCE HEATER OFF button on the Bridge page, always shown, warning
+  popup with confirm, works during a hold, sends OFF until plain idle or
+  7 minutes, then delays HEAT 30 s.
 
-**Fixed during this check:**
+**Earlier fixes kept:**
 
-- Panel button message `1FEF9` no longer changes the cooling state. Before, it
-  could wrongly clear a zone that was cooling.
-- Stopping now waits for plain idle: state `0x03`, sub-state `0x00`, fault
-  `0x00`. Before, a fault was ignored.
-- The stop timeout message said 120 seconds. The real limit is 420 seconds
-  (7 minutes). The message is fixed.
-- `HEAT` and `test_heat` now require plain idle (sub-state `0x00`).
-- LIVE gives the Firefly bus 5 seconds after GO LIVE for its first frames. It
-  no longer shows a false 250k issue at the very start.
+- Panel button message `1FEF9` no longer changes the cooling state.
+- Stopping waits for plain idle: state `0x03`, sub-state `0x00`, fault
+  `0x00`.
+- Stop timeout is 420 seconds (7 minutes).
+- `HEAT` and `test_heat` require plain idle (sub-state `0x00`).
+- LIVE gives the Firefly bus 5 seconds after GO LIVE for its first frames.
 
-**Decisions to confirm:**
+**Decisions made on 2026-12-24 (from the rule review):**
 
-- Rule 9 vs Rule 18: when the heater is lost in LIVE, the bridge waits and
-  sends nothing. It does not try to send OFF. This comes from the user's
-  answer on 2026-12-24.
-- Rule 10: GO LIVE sends the wake burst once, not again and again, because
-  Rule 18 says send nothing while the 500k bus has a problem.
+- 250k Firefly lost in LIVE: stop sending on 500k, show the error, do not
+  send OFF by itself. The user can press FORCE HEATER OFF.
+- 250k returns and says HEAT: delay 30 seconds before sending HEAT.
+- Force OFF is always on the Bridge page, in LIVE or not, with warning and
+  confirm. It sends OFF until plain idle or 7 minutes.
+- A quiet heater while off is normal. Send OEM traffic (100 ms heartbeat,
+  200 ms OFF group) and no wake burst.
+- Silent heater when Firefly asks HEAT: wake burst first, like OEM and the
+  other project.
+- Heater lost while awake or heating: 30 seconds, then issue and wake tries.
+- Idle with fault value 4: show issue only, no fan command, until the real
+  heater power-up test is done (TODO 1).
+- Two controllers on one bus: detect the other controller's frames in LIVE,
+  hold TX and show a 500k issue.
 
 **Still to check on the real bus (after the user says flash):**
 
@@ -242,3 +320,47 @@ and compiling, not by running it on a real Firefly and heater.
 - Wait-state popup and automatic resume.
 - Heater that does acknowledge messages on the 500k bus.
 - 7 minute stop timeout.
+- Wake attempts with a real sleeping heater.
+- Force OFF from the Bridge page, in LIVE and idle.
+- Other controller detection with a real EasyStart Pro.
+- 30 s heater-lost detection while heating.
+
+---
+
+## TODO — do these after the remaining rule questions
+
+### TODO 1: Heater cold power-up test (open decision: idle with fault value 4)
+
+This decision waits for a test on the real heater. Do not add fan-based
+release until the test is done.
+
+What we need to find out:
+
+- Does the heater send nothing at true cold power-up, and wait for the
+  controller?
+- After heater power returns, does the heater report idle with fault value 4?
+- Does that value 4 clear by itself without a fan command? If yes, after how
+  long?
+
+Fuse note:
+
+- The heater control box is fed from battery positive through the 20 A
+  heater fuse (F1).
+- The EasyStart Pro has its own 5 A fuse in its control lead. Pulling only
+  that 5 A fuse does NOT power down the heater.
+- The user did not find the 5 A control fuse yet. The fuse pulled so far may
+  have been the 5 A one. Find and pull the 20 A heater fuse (or the heater
+  main power) to do the test.
+
+Test steps:
+
+1. Bridge flashed, LIVE on, heater off and asleep.
+2. Pull the 20 A heater fuse. Wait a little. Confirm the heater stops sending
+   all frames.
+3. Put the fuse back. Send nothing from the bridge. Watch the log for at
+   least 2 minutes.
+4. Record: first frame time, state, fault byte. Does idle with fault value 4
+   appear? Does it clear on its own?
+5. If it stays locked, try one wake burst and watch. Then decide between
+   "show issue only" and "release with fan".
+

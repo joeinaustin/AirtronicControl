@@ -136,6 +136,12 @@ constexpr size_t SEEN_IDS = 24;
 constexpr uint32_t TX_GAP_MS = 3;
 constexpr uint8_t MAX_TX_FAILURES = 20;
 constexpr uint32_t HEATER_STALE_MS = 5000;
+constexpr uint32_t HEATER_LOST_MS = 30000;       // lost while awake/heating: show issue
+constexpr uint32_t WAKE_BURST_GAP_MS = 150;
+constexpr uint32_t WAKE_BURST_ON_MS = 15000;
+constexpr uint32_t WAKE_WAIT_MS = 15000;
+constexpr uint32_t WAKE_ISSUE_MS = 60000;       // no heater answer after 60 s of wake tries
+constexpr uint32_t HEAT_RETURN_DELAY_MS = 30000; // after 250k returns or Force OFF
 constexpr uint32_t HEARTBEAT_MS = 100;
 constexpr uint32_t COMMAND_MS = 200;
 constexpr uint32_t STATUS_BURST_MS = 10000;
@@ -291,6 +297,18 @@ static char g_issue500Msg[80] = "";
 static uint32_t g_lastMcpRetryMs = 0;
 static uint32_t g_lastTwaiRetryMs = 0;
 static uint32_t g_liveStartMs = 0;   // LIVE start time; gives the 250k side 5 s for first frames
+
+// Heater quiet / wake / force-OFF state.
+static uint32_t g_lastHeaterFrameMs = 0;  // last 0x625 or 0x2C4 frame
+static uint8_t g_lastHeaterState = 0xFF;  // last state from 0x2C4
+static uint8_t g_lastHeaterSub = 0xFF;
+static uint32_t g_otherCtrlLastMs = 0;    // controller frames heard from another node
+static uint32_t g_heatBlockUntilMs = 0;   // hold HEAT after 250k return / Force OFF
+static bool g_wakeActive = false;
+static uint32_t g_wakeStartMs = 0;
+static uint32_t g_wakeNextBurstMs = 0;
+static bool g_forceOffActive = false;
+static uint32_t g_forceOffStartMs = 0;
 
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
 bool g_mcpTestActive = false;
@@ -611,6 +629,10 @@ void receiveFireflyFrames() {
     if ((rxMsg.flags & TWAI_MSG_FLAG_RTR) != 0) continue; // skip remote frames just in case
     if (id == 0x625) last_alive_ms = now;            // heater alive
     if (id == 0x2C4) decodeFireflyFrame(rxMsg);       // heater status
+    if (id == 0x625 || id == 0x2C4) g_lastHeaterFrameMs = now;
+    // Controller frames heard while LIVE must come from another controller
+    // (the bridge does not receive its own TX). EasyStart Pro must be off.
+    if (g_liveMode && (id == 0x60D || (id >= 0x54 && id <= 0x57))) g_otherCtrlLastMs = now;
     if (id == 0x2C4 || id == 0x625) {
       g_500kRxCount++;
       g_500kLastRxMs = now;
@@ -627,6 +649,8 @@ void decodeFireflyFrame(const twai_message_t& msg) {
   heater_substate = msg.data[1];
   heater_fault = msg.data[2];
   heater_temp_raw = msg.data[4] | (static_cast<uint16_t>(msg.data[5]) << 8);
+  g_lastHeaterState = heater_state;
+  g_lastHeaterSub = heater_substate;
   have_status = true;
   last_status_ms = millis();
   if (heater_state == 0x09 && !fan_confirmed && phase == Phase::Running) {
@@ -706,7 +730,7 @@ void queueInitBurst() {
 }
 
 void pumpTx(uint32_t now) {
-  if (g_liveHold) {
+  if (g_liveHold && !g_forceOffActive) {
     if (tx_count != 0) clearTxQueue();
     return;
   }
@@ -744,7 +768,7 @@ void pumpTx(uint32_t now) {
     }
     // One-shot test finished sending its frames while idle: reset the TWAI so
     // no un-ACKed frame keeps retrying in the driver for the next command.
-    if (tx_count == 0 && !g_liveMode && phase == Phase::Monitor) {
+    if (tx_count == 0 && !g_liveMode && phase == Phase::Monitor && !g_forceOffActive) {
       twaiResetToIdle();
     }
     return;
@@ -794,6 +818,7 @@ void beginStopping(const char* reason) {
   g_heatTestRunning = false;
   g_heatSetpointRaw = 0;
   g_liveHeatOn = false;
+  g_wakeActive = false;
   g_liveOffSinceMs = millis();
   g_liveHold = false;
   saveLiveState(false);
@@ -815,6 +840,7 @@ bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut)
   if (isCoolingActive(now)) return false;
   if (!controlRoomFresh(now)) return false;
   if (!g_hasFireflySetpoint) return false;
+  if (g_heatBlockUntilMs != 0 && static_cast<int32_t>(now - g_heatBlockUntilMs) < 0) return false;
   if (g_setpointLastChangedMs != 0 && (now - g_setpointLastChangedMs) < SETPOINT_SETTLE_MS) return false;
   *spRawOut = fahrenheitToHeaterSetpointRaw(g_fireflySetpointF);
   *roomRawOut = g_fireflyRoomRaw;
@@ -824,11 +850,14 @@ bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut)
 void servicePeriodic(uint32_t now) {
   if (phase == Phase::Monitor) return;
   if (g_liveHold) return;
+  if (g_forceOffActive) return;
 
   if (now - last_heartbeat_ms >= HEARTBEAT_MS) {
     last_heartbeat_ms = now;
     queueHeartbeat();
   }
+  // While trying to wake a silent heater, only heartbeat + wake bursts go out.
+  if (g_wakeActive) return;
   if (now - last_command_ms >= COMMAND_MS) {
     last_command_ms = now;
     bool heat = false;
@@ -893,12 +922,12 @@ void serviceSafety(uint32_t now) {
     if (g_liveMode && !g_heatTestRunning) {
       // LIVE: missing 250k/500k data is a WAIT state (serviceLiveIssues holds
       // TX), not a stop. A heater that is present and reports a fault still stops.
-      if (heaterFresh(now) && (heater_state == 0x0B || heater_fault != 0)) {
+      if (heaterFresh(now) && isHeaterFaultNow()) {
         reason = "heater reported a fault";
       }
     } else if (!heaterFresh(now)) {
       reason = "heater status/heartbeat lost";
-    } else if (heater_state == 0x0B || heater_fault != 0) {
+    } else if (isHeaterFaultNow()) {
       reason = "heater reported a fault";
     } else if (!fan_confirmed && now - run_started_ms >= 90000) {
       reason = "heater did not report HEATING within 90 s";
@@ -926,6 +955,28 @@ bool heaterFresh(uint32_t now) {
   return have_status &&
          static_cast<int32_t>(now - last_status_ms) < static_cast<int32_t>(HEATER_STALE_MS) &&
          static_cast<int32_t>(now - last_alive_ms) < static_cast<int32_t>(HEATER_STALE_MS);
+}
+
+// Heard either heater frame (heartbeat or status) within windowMs.
+bool heaterHeard(uint32_t now, uint32_t windowMs) {
+  return g_lastHeaterFrameMs != 0 &&
+         static_cast<int32_t>(now - g_lastHeaterFrameMs) <= static_cast<int32_t>(windowMs);
+}
+
+bool heaterLastPlainIdle() {
+  return g_lastHeaterState == 0x03 && g_lastHeaterSub == 0x00;
+}
+
+// Fault value 4 in plain idle is the power-up lock, not a real fault.
+bool isHeaterFaultNow() {
+  if (heater_state == 0x0B) return true;
+  if (heater_fault == 0) return false;
+  if (heater_state == 0x03 && heater_substate == 0x00 && heater_fault == 0x04) return false;
+  return true;
+}
+
+bool heaterLockedIdle() {
+  return heater_state == 0x03 && heater_substate == 0x00 && heater_fault == 0x04;
 }
 
 void mcpStartHello() {
@@ -991,6 +1042,10 @@ void startLiveRun(bool restored) {
   g_issue500 = false;
   g_issue250Msg[0] = '\0';
   g_issue500Msg[0] = '\0';
+  g_wakeActive = false;
+  g_forceOffActive = false;
+  g_heatBlockUntilMs = 0;
+  g_otherCtrlLastMs = 0;
   g_lastMcpRetryMs = now;
   g_lastTwaiRetryMs = now;
   last_heartbeat_ms = now - HEARTBEAT_MS;
@@ -1311,14 +1366,21 @@ void mcpRestoreIdleMode() {
 void serviceLiveIssues(uint32_t now) {
   if (!g_liveMode || phase != Phase::Running || g_heatTestRunning) {
     g_liveHold = false;
+    g_wakeActive = false;
     g_issue250 = false;
     g_issue500 = false;
     g_issue250Msg[0] = '\0';
     g_issue500Msg[0] = '\0';
     return;
   }
+  if (g_forceOffActive) {
+    // Force OFF owns the transmitter. Do not hold or clear its queue.
+    g_liveHold = false;
+    return;
+  }
   bool i250 = false;
   bool i500 = false;
+  bool hold500 = false;
   char m250[80] = "";
   char m500[80] = "";
   // 250k side: retry MCP2515 init every 5 s if the chip is not configured.
@@ -1350,17 +1412,78 @@ void serviceLiveIssues(uint32_t now) {
   }
   if (!g_fireflyTwaiReady) {
     i500 = true;
+    hold500 = true;
     snprintf(m500, sizeof(m500), "TWAI not ready (500k bus)");
-  } else if (!heaterFresh(now)) {
-    i500 = true;
-    snprintf(m500, sizeof(m500), "No 500k heater status/heartbeat for 5 s or more");
   }
-  const bool holdNow = i250 || i500;
+  const bool otherCtrl = g_fireflyTwaiReady && g_otherCtrlLastMs != 0 &&
+                         (now - g_otherCtrlLastMs) <= 5000;
+  if (otherCtrl) {
+    i500 = true;
+    hold500 = true;
+    snprintf(m500, sizeof(m500), "Another controller is sending on the 500k heater bus. Turn off the EasyStart Pro.");
+  }
+  // A silent heater while off is normal. Only wake it when it is needed.
+  const bool canTx = !i250 && !hold500;
+  const bool resp = heaterHeard(now, HEATER_STALE_MS);
+  bool wantHeat = false;
+  if (canTx) {
+    uint16_t spRaw = 0;
+    uint16_t roomRaw = 0;
+    wantHeat = liveBridgeWantsHeat(now, &spRaw, &roomRaw);
+  }
+  const bool lastActive = (g_lastHeaterState != 0xFF) && !heaterLastPlainIdle();
+  const bool lostActive = lastActive && !resp &&
+                          static_cast<int32_t>(now - g_lastHeaterFrameMs) >= static_cast<int32_t>(HEATER_LOST_MS);
+  if (resp) {
+    if (g_wakeActive) {
+      g_wakeActive = false;
+      g_liveOffSinceMs = now;
+      Serial.println("[LIVE] Heater answered. OFF gap before HEAT.");
+    }
+  } else if (canTx && (wantHeat || lostActive)) {
+    if (!g_wakeActive) {
+      g_wakeActive = true;
+      g_wakeStartMs = now;
+      g_wakeNextBurstMs = now;
+      g_liveHeatOn = false;
+      g_liveOffSinceMs = now;
+      Serial.println("[LIVE] Heater silent. Start wake attempts.");
+    }
+    const uint32_t since = now - g_wakeStartMs;
+    const uint32_t cycle = WAKE_BURST_ON_MS + WAKE_WAIT_MS;
+    if ((since % cycle) < WAKE_BURST_ON_MS &&
+        static_cast<int32_t>(now - g_wakeNextBurstMs) >= 0) {
+      g_wakeNextBurstMs = now + WAKE_BURST_GAP_MS;
+      queueInitBurst();
+    }
+  } else {
+    g_wakeActive = false;
+  }
+  if (canTx && !resp && lostActive) {
+    i500 = true;
+    snprintf(m500, sizeof(m500), "Heater stopped sending while it was awake or heating (30 s). Trying to wake it.");
+  }
+  if (canTx && !resp && g_wakeActive && (now - g_wakeStartMs) >= WAKE_ISSUE_MS) {
+    i500 = true;
+    snprintf(m500, sizeof(m500), "Heater is not answering wake attempts (60 s).");
+  }
+  if (!i500 && heaterFresh(now) && heaterLockedIdle()) {
+    i500 = true;
+    snprintf(m500, sizeof(m500), "Heater is locked idle after a power cut (fault value 4). Wait or power-cycle the heater.");
+  }
+  // When the 250k Firefly bus comes back, delay HEAT for 30 s.
+  if (g_issue250 && !i250) {
+    g_heatBlockUntilMs = now + HEAT_RETURN_DELAY_MS;
+    g_liveOffSinceMs = now;
+    Serial.println("[LIVE] 250k Firefly frames are back. HEAT delayed 30 s.");
+  }
+  const bool holdNow = i250 || hold500;
   if (holdNow && !g_liveHold) {
     // Enter wait: send nothing. Drop queued frames and clear the TWAI driver so
     // no frame keeps retrying. Both controllers still listen in NORMAL mode.
     clearTxQueue();
     g_liveHeatOn = false;
+    g_wakeActive = false;
     g_liveOffSinceMs = now;
     if (g_fireflyTwaiReady) twaiResetToIdle();
     Serial.printf("[LIVE] WAIT: TX held. 250k issue=%d (%s) 500k issue=%d (%s)\n",
@@ -1373,8 +1496,8 @@ void serviceLiveIssues(uint32_t now) {
     last_burst_ms = now - STATUS_BURST_MS + 1000;
     burst_index = 0;
     tx_failures = 0;
-    Serial.println("[LIVE] Buses OK. Bridge TX resumes.");
-    setActionMsg("LIVE active. Both buses OK, bridging resumed.");
+    Serial.println("[LIVE] Bus hold cleared. Bridge TX resumes.");
+    setActionMsg("LIVE active. Bridging resumed.");
   } else if (holdNow && (i250 != g_issue250 || i500 != g_issue500)) {
     Serial.printf("[LIVE] Issues changed. 250k issue=%d (%s) 500k issue=%d (%s)\n",
                   i250 ? 1 : 0, m250, i500 ? 1 : 0, m500);
@@ -1384,6 +1507,74 @@ void serviceLiveIssues(uint32_t now) {
   g_issue500 = i500;
   snprintf(g_issue250Msg, sizeof(g_issue250Msg), "%s", m250);
   snprintf(g_issue500Msg, sizeof(g_issue500Msg), "%s", m500);
+}
+
+// Force OFF: works in LIVE or not, even while TX is held. Sends heartbeat and
+// the OFF command group until the heater reports plain IDLE, or 7 minutes.
+void serviceForceOff(uint32_t now) {
+  if (!g_forceOffActive) return;
+  if (!g_fireflyTwaiReady) {
+    if (now - g_lastTwaiRetryMs >= 5000) {
+      g_lastTwaiRetryMs = now;
+      twaiResetToIdle();
+    }
+    return;
+  }
+  if (now - last_heartbeat_ms >= HEARTBEAT_MS) {
+    last_heartbeat_ms = now;
+    queueHeartbeat();
+  }
+  if (now - last_command_ms >= COMMAND_MS) {
+    last_command_ms = now;
+    queueCommandGroup(false, 0, 0);
+  }
+  const bool idle = heaterFresh(now) && heater_state == 0x03 && heater_substate == 0 && heater_fault == 0;
+  if ((idle && now - g_forceOffStartMs > 1000) || now - g_forceOffStartMs >= OFF_WAIT_MAX_MS) {
+    Serial.println(idle ? "[FORCE OFF] Heater reports plain IDLE. Done."
+                        : "[FORCE OFF] Timeout (7 min). Stop sending.");
+    g_forceOffActive = false;
+    clearTxQueue();
+    g_liveHeatOn = false;
+    g_liveOffSinceMs = now;
+    g_heatBlockUntilMs = now + HEAT_RETURN_DELAY_MS;
+    if (!g_liveMode) {
+      phase = Phase::Monitor;
+      g_phase = BridgePhase::PASSIVE_LISTEN;
+      twaiResetToIdle();
+    }
+    setActionMsg(idle ? "Force OFF done: heater reports idle." : "Force OFF done: 7 minute limit reached.");
+  }
+}
+
+void startForceOff() {
+  const uint32_t now = millis();
+  if (!g_liveMode) {
+    // Not LIVE: cancel tests and listen-only work; keep TWAI ready for OFF.
+    g_heatTestRunning = false;
+    g_heatSetpointRaw = 0;
+    g_simCoolingTest = false;
+    g_mcpTestActive = false;
+    g_mcpListening = false;
+    g_mcpFiltered = false;
+    mcpResetToIdle();
+    phase = Phase::Monitor;
+    g_phase = BridgePhase::PASSIVE_LISTEN;
+    clearTxQueue();
+    twaiResetToIdle();
+  } else {
+    clearTxQueue();
+  }
+  g_liveHold = false;
+  g_wakeActive = false;
+  g_forceOffActive = true;
+  g_forceOffStartMs = now;
+  g_liveHeatOn = false;
+  g_liveOffSinceMs = now;
+  last_heartbeat_ms = now - HEARTBEAT_MS;
+  last_command_ms = now - COMMAND_MS;
+  tx_failures = 0;
+  Serial.println("[FORCE OFF] Started: OFF + heartbeat until heater reports plain IDLE or 7 min.");
+  setActionMsg("Force OFF running: sending OFF until heater reports idle.");
 }
 
 const char* mcpErrorName(MCP2515::ERROR e) {
@@ -1958,6 +2149,13 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
+  if (cmdWord == "force_off") {
+    startForceOff();
+    serialPrint("[FORCE OFF] OK: started OFF sequence.");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
   if (cmdWord == "golive" || cmdWord == "go live") {
     if (phase == Phase::Stopping) {
       setActionMsg("Cannot GO LIVE while the bridge is stopping.");
@@ -2012,6 +2210,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "pause" || cmdWord == "stop") {
     const bool wasLive = g_liveMode && !g_heatTestRunning;
+    g_forceOffActive = false;
+    g_wakeActive = false;
+    g_heatBlockUntilMs = 0;
     g_liveMode = false;
     g_liveHold = false;
     g_issue250 = false;
@@ -2652,7 +2853,7 @@ void handleStatus() {
            "\"hasHeaterStatus\":\"%s\",\"ageHeaterStatusMs\":%ld,\"ageHeaterAliveMs\":%ld,\"age500RxMs\":%ld,\"age500TxMs\":%ld,"
            "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
            "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s,\"noAckSeq\":%lu,"
-           "\"liveWait\":\"%s\",\"issue250\":\"%s\",\"issue250Msg\":\"%s\",\"issue500\":\"%s\",\"issue500Msg\":\"%s\"}",
+           "\"liveWait\":\"%s\",\"issue250\":\"%s\",\"issue250Msg\":\"%s\",\"issue500\":\"%s\",\"issue500Msg\":\"%s\",\"forceOff\":\"%s\"}",
            static_cast<unsigned>(g_phase), phaseText(g_phase),
            g_bussesConfirmed ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount),
@@ -2692,7 +2893,8 @@ void handleStatus() {
            static_cast<unsigned long>(g_noAckSeq),
            g_liveHold ? "true" : "false",
            g_issue250 ? "true" : "false", g_issue250Msg,
-           g_issue500 ? "true" : "false", g_issue500Msg);
+           g_issue500 ? "true" : "false", g_issue500Msg,
+           g_forceOffActive ? "true" : "false");
 
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -2916,8 +3118,9 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
       <button class="btn-sec" onclick="location.href='/'">Home</button>
       <button class="btn-sec" onclick="history.back()">Back</button>
     </div>
-    <div style="margin-top:8px">
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
       <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px">GO LIVE (Skip Tests)</button>
+      <button id="btnForceOff" class="btn-red" style="font-size:16px;padding:16px 22px;min-height:52px" onclick="openForceOffConfirm()">FORCE HEATER OFF</button>
     </div>
   </div>
   <div class="msg" id="msgLine">Listening passively on both buses. TX is locked until you approve it via the web UI.</div>
@@ -2992,17 +3195,30 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
 <div class="card" id="issueCard" style="display:none;border-color:#f87171">
   <h2 style="color:#fecaca">Bridge Issues</h2>
   <div id="issueList"></div>
-  <p>No frames are sent while a bus has a problem. The bridge stays LIVE and checks again. Bridging resumes by itself when the problem clears. Press STOP LIVE BRIDGE to end LIVE.</p>
+  <p>The bridge holds normal bridging while a bus has a problem. It stays LIVE and keeps checking. Bridging resumes by itself when the problem clears. Press STOP LIVE BRIDGE to end LIVE. The FORCE HEATER OFF button always works.</p>
 </div>
 
 <div id="issueModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:50;align-items:center;justify-content:center;padding:12px">
   <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
-    <h2 style="color:#fecaca;margin-top:0">Bus problem - bridge is waiting</h2>
+    <h2 style="color:#fecaca;margin-top:0">Bus problem - bridge needs attention</h2>
     <div id="issueModalList"></div>
-    <p>No frames are sent while a bus has a problem. Stay LIVE and wait for it to clear, or stop live now.</p>
+    <p>The bridge holds normal bridging while a bus has a problem. Stay LIVE and wait for it to clear, or stop live now.</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
       <button class="btn-sec" onclick="dismissIssue()">Keep waiting</button>
+      <button class="btn-red" onclick="dismissIssue();openForceOffConfirm()">Force OFF...</button>
       <button class="btn-red" onclick="act('pause')">STOP LIVE</button>
+    </div>
+  </div>
+</div>
+
+<div id="forceOffModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:60;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
+    <h2 style="color:#fecaca;margin-top:0">WARNING: Force heater OFF?</h2>
+    <p>This sends the OFF command to the heater right now. It keeps sending OFF and heartbeat until the heater reports idle, or 7 minutes pass. It works even when TX is held by a bus problem.</p>
+    <p>Use this if the heater was left running and you do not know why. The bridge will delay new HEAT commands for 30 seconds after it finishes.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn-sec" onclick="closeForceOffConfirm()">Cancel</button>
+      <button class="btn-red" onclick="confirmForceOff()">Yes - FORCE OFF</button>
     </div>
   </div>
 </div>
@@ -3033,6 +3249,18 @@ function dismissIssue(){
   issueDismissedSig = lastIssueSig;
   const m = document.getElementById('issueModal');
   if(m) m.style.display = 'none';
+}
+function openForceOffConfirm(){
+  const m = document.getElementById('forceOffModal');
+  if(m) m.style.display = 'flex';
+}
+function closeForceOffConfirm(){
+  const m = document.getElementById('forceOffModal');
+  if(m) m.style.display = 'none';
+}
+async function confirmForceOff(){
+  closeForceOffConfirm();
+  await act('force_off');
 }
 async function act(cmd){
   document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
@@ -4193,6 +4421,7 @@ void loop() {
   serviceLiveIssues(now);
   serviceSafety(now);
   servicePeriodic(now);
+  serviceForceOff(now);
   pumpTx(now);
 
   // Drain any TWAI frames that arrived during the HTTP handler.
