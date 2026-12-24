@@ -1857,12 +1857,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "wake500") {
     if (g_liveMode) { serialPrint("[TEST WAKE500] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
-    queueInitBurst();
+    // Bus wakeup frame: one 0x60D heartbeat-style wake frame (same frame as
+    // queueHeartbeat). This button does not send OFF or an init burst.
+    queueHeartbeat();
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "wake500");
     g_lastTestOk = true;
     g_lastTestMs = millis();
-    setActionMsg("Queued 500k init burst (wake probe).");
-    serialPrint("[TEST WAKE500] ok=1 queued init burst");
+    setActionMsg("Queued 0x60D wakeup frame on 500k heater bus.");
+    serialPrint("[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).");
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -3111,7 +3113,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
   </div>
   <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
-  <button class="btn-sec" onclick="act('wake500')">Send 500k Wake Probe (init burst, TX)</button>
+  <button class="btn-sec" onclick="act('wake500')">Send 1x Bus Wakeup Frame (0x60D heartbeat, 500k TWAI)</button>
   <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k, TX)</button>
   </div>
 </div>
@@ -3179,7 +3181,7 @@ async function refresh(){
     const resDiv = el('testResult500k');
     if(s.lastTestMs > 0){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Wake probe','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF'};
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
       resDiv.textContent = nm + (ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.');

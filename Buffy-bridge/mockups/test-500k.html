@@ -59,7 +59,7 @@
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
     <button class="btn-pri" onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k TWAI)</button>
-    <button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe (500k TWAI)</button>
+    <button class="btn-sec" onclick="act('wake500')">Send 1x Bus Wakeup Frame (0x60D heartbeat, 500k TWAI)</button>
     <button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>
     <div style="display:flex;gap:8px;align-items:center">
       <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
