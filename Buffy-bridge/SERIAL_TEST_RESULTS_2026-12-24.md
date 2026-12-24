@@ -65,3 +65,18 @@ Passive Listen, listening stopped, not LIVE. `tx500=5` (OFF probe frames already
 - Accept-all floods the MCP RX buffers (overflow warnings) — expected; this is why the filtered path is used for normal operation.
 - `mcp_loopback` uses extended ID `0x19FFE098` (passes the Firefly filter) and restores Normal mode.
 - Code was NOT modified for these tests (read-only per instruction).
+
+## Ambient / 250k filtered-listen re-verify (after manual reset)
+
+Device had gone silent on serial; manually reset, then re-ran `listen250kf` + `STATUS` + `FRAMES 250K`. Filter PASS, ambient received/decoded. See `AMBIENT_250K_UI_ANALYSIS_2026-12-24.md` for the full UI-page analysis.
+
+Key serial data (filtered listen active):
+- `[LISTEN250KF]` sees `0x19FF9C9A` DGN `0x1FF9C` (ambient) and `0x19FFE29A` DGN `0x1FFE2` (status) repeatedly.
+- `FRAMES 250K` recent buffer:
+  - `19FF9C9A (DGN 1FF9C): 02 2D 18 FF FF FF FF FF`
+  - `19FFE29A (DGN 1FFE2): 91 00 00 E0 24 E0 24 FF`
+- `rx250` climbs: 6 → 8 → 16 → 26 → 28 → 40 → 46 (continuous reception).
+- `roomFresh=1`, `roomF=62.2` (stable across the ~8 s window — a steady room temp; the temp number not moving is normal).
+- `last250kId=0x19FFE29A` (the `1FFE2` status frame) because it was the **last** frame to arrive — correct, not a failure; the `1FF9C` ambient frame is in the recent list.
+
+Why the /test-250k page can look like "no ambient updates": the page polls every 2 s and shows Ambient Temp, Ambient Last Updated, Last 250k Frame, 250k RX Count, and the recent-frames list (from the same globals serial STATUS uses). The ambient *temperature* is stable (62.2 °F) so the temp number not changing is expected; the live indicators are the RX count climbing, the recent list showing `1FF9C`, and the last-updated/frame timestamps ticking. If those page counters are frozen while serial shows them advancing, that is a page refresh/throttle/cache issue (or, only if truly frozen, a display bug) — not the filter. Exact page values were not captured (no web access from this side).
