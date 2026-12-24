@@ -282,6 +282,16 @@ bool g_webReplyOk = true;
 // True after mcpInitOn() succeeded at least once (chip configured by this sketch).
 bool g_mcpConfigured = false;
 
+// LIVE bus-issue wait state (see serviceLiveIssues()).
+static bool g_liveHold = false;
+static bool g_issue250 = false;
+static bool g_issue500 = false;
+static char g_issue250Msg[80] = "";
+static char g_issue500Msg[80] = "";
+static uint32_t g_lastMcpRetryMs = 0;
+static uint32_t g_lastTwaiRetryMs = 0;
+static uint32_t g_liveStartMs = 0;   // LIVE start time; gives the 250k side 5 s for first frames
+
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
 bool g_mcpTestActive = false;
 uint32_t g_mcpTestStartMs = 0;
@@ -696,6 +706,10 @@ void queueInitBurst() {
 }
 
 void pumpTx(uint32_t now) {
+  if (g_liveHold) {
+    if (tx_count != 0) clearTxQueue();
+    return;
+  }
   if (tx_count == 0 || now - last_tx_ms < TX_GAP_MS) return;
   last_tx_ms = now;
   QueuedFrame& q = tx_queue[tx_head];
@@ -781,6 +795,7 @@ void beginStopping(const char* reason) {
   g_heatSetpointRaw = 0;
   g_liveHeatOn = false;
   g_liveOffSinceMs = millis();
+  g_liveHold = false;
   saveLiveState(false);
   clearTxQueue();
   burst_index = 0;
@@ -808,6 +823,7 @@ bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut)
 
 void servicePeriodic(uint32_t now) {
   if (phase == Phase::Monitor) return;
+  if (g_liveHold) return;
 
   if (now - last_heartbeat_ms >= HEARTBEAT_MS) {
     last_heartbeat_ms = now;
@@ -874,16 +890,23 @@ void serviceSafety(uint32_t now) {
     twaiResetToIdle();
   } else if (phase == Phase::Running) {
     const char* reason = nullptr;
-    if (!heaterFresh(now)) {
+    if (g_liveMode && !g_heatTestRunning) {
+      // LIVE: missing 250k/500k data is a WAIT state (serviceLiveIssues holds
+      // TX), not a stop. A heater that is present and reports a fault still stops.
+      if (heaterFresh(now) && (heater_state == 0x0B || heater_fault != 0)) {
+        reason = "heater reported a fault";
+      }
+    } else if (!heaterFresh(now)) {
       reason = "heater status/heartbeat lost";
     } else if (heater_state == 0x0B || heater_fault != 0) {
       reason = "heater reported a fault";
-    } else if (!g_liveMode && !fan_confirmed && now - run_started_ms >= 90000) {
+    } else if (!fan_confirmed && now - run_started_ms >= 90000) {
       reason = "heater did not report HEATING within 90 s";
     }
     if (reason != nullptr) beginStopping(reason);
   } else if (phase == Phase::Stopping) {
-    bool idle = heater_state == 0x03 && (heater_substate & 0x08) == 0;
+    // Plain IDLE per heater_control_core plainIdle(): state 0x03, substate 0x00, fault 0x00.
+    bool idle = heater_state == 0x03 && heater_substate == 0 && heater_fault == 0;
     if (heaterFresh(now) && idle && now - stop_started_ms > 1000) {
       Serial.printf("Heater is IDLE again after %lu ms. Monitoring only.\n",
                     static_cast<unsigned long>(now - stop_started_ms));
@@ -891,7 +914,7 @@ void serviceSafety(uint32_t now) {
       phase = Phase::Monitor;
       twaiResetToIdle();
     } else if (now - stop_started_ms >= OFF_WAIT_MAX_MS) {
-      Serial.println("WARN: heater did not return to IDLE in 120 s; monitoring only.");
+      Serial.println("WARN: heater did not return to IDLE in 420 s (7 min); monitoring only.");
       clearTxQueue();
       phase = Phase::Monitor;
       twaiResetToIdle();
@@ -930,7 +953,7 @@ void mcpStartHeat() {
     Serial.println("REFUSED: no fresh 500k heater status/heartbeat from TWAI.");
     return;
   }
-  if (heater_state != 0x03 || heater_fault != 0 || (heater_substate & 0x08)) {
+  if (heater_state != 0x03 || heater_fault != 0 || heater_substate != 0) {
     Serial.printf("REFUSED: heater must be plain IDLE (state=0x%02X sub=0x%02X fault=0x%02X).\n",
                   heater_state, heater_substate, heater_fault);
     return;
@@ -963,12 +986,20 @@ void startLiveRun(bool restored) {
   g_heatTestRunning = false;
   g_heatSetpointRaw = 0;
   run_started_ms = now;
+  g_liveHold = false;
+  g_issue250 = false;
+  g_issue500 = false;
+  g_issue250Msg[0] = '\0';
+  g_issue500Msg[0] = '\0';
+  g_lastMcpRetryMs = now;
+  g_lastTwaiRetryMs = now;
   last_heartbeat_ms = now - HEARTBEAT_MS;
   last_command_ms = now - COMMAND_MS;
   last_burst_ms = now - STATUS_BURST_MS + 1000;
   burst_index = 0;
   status_counter = 0x0269;
   fan_confirmed = false;
+  g_liveStartMs = now;
   queueInitBurst();
   phase = Phase::Running;
   g_liveMode = true;
@@ -1274,6 +1305,87 @@ void mcpRestoreIdleMode() {
   }
 }
 
+// LIVE bridge bus health. If either bus has a problem, hold all TX and wait:
+// keep listening, keep checking, show the issue(s) on the Bridge page. When
+// the problem clears, normal bridging resumes by itself. Only STOP LIVE ends it.
+void serviceLiveIssues(uint32_t now) {
+  if (!g_liveMode || phase != Phase::Running || g_heatTestRunning) {
+    g_liveHold = false;
+    g_issue250 = false;
+    g_issue500 = false;
+    g_issue250Msg[0] = '\0';
+    g_issue500Msg[0] = '\0';
+    return;
+  }
+  bool i250 = false;
+  bool i500 = false;
+  char m250[80] = "";
+  char m500[80] = "";
+  // 250k side: retry MCP2515 init every 5 s if the chip is not configured.
+  if (!g_mcpConfigured && now - g_lastMcpRetryMs >= 5000) {
+    g_lastMcpRetryMs = now;
+    pinMode(CAN_CS_PIN, OUTPUT);
+    digitalWrite(CAN_CS_PIN, HIGH);
+    pinMode(CAN_INT_PIN, INPUT_PULLUP);
+    SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+    mcpInitAny(true);
+  }
+  if (!g_mcpConfigured) {
+    i250 = true;
+    snprintf(m250, sizeof(m250), "MCP2515 not ready (250k bus)");
+  } else if (g_250kRxCount == 0) {
+    // Give the 250k side 5 s after GO LIVE / boot for its first frames.
+    if (now - g_liveStartMs >= HEATER_STALE_MS) {
+      i250 = true;
+      snprintf(m250, sizeof(m250), "No 250k Firefly frames for 5 s or more");
+    }
+  } else if ((now - g_250kLastRxMs) > HEATER_STALE_MS) {
+    i250 = true;
+    snprintf(m250, sizeof(m250), "No 250k Firefly frames for 5 s or more");
+  }
+  // 500k side: retry TWAI install every 5 s if the driver is not ready.
+  if (!g_fireflyTwaiReady && now - g_lastTwaiRetryMs >= 5000) {
+    g_lastTwaiRetryMs = now;
+    twaiResetToIdle();
+  }
+  if (!g_fireflyTwaiReady) {
+    i500 = true;
+    snprintf(m500, sizeof(m500), "TWAI not ready (500k bus)");
+  } else if (!heaterFresh(now)) {
+    i500 = true;
+    snprintf(m500, sizeof(m500), "No 500k heater status/heartbeat for 5 s or more");
+  }
+  const bool holdNow = i250 || i500;
+  if (holdNow && !g_liveHold) {
+    // Enter wait: send nothing. Drop queued frames and clear the TWAI driver so
+    // no frame keeps retrying. Both controllers still listen in NORMAL mode.
+    clearTxQueue();
+    g_liveHeatOn = false;
+    g_liveOffSinceMs = now;
+    if (g_fireflyTwaiReady) twaiResetToIdle();
+    Serial.printf("[LIVE] WAIT: TX held. 250k issue=%d (%s) 500k issue=%d (%s)\n",
+                  i250 ? 1 : 0, m250, i500 ? 1 : 0, m500);
+    setActionMsg("LIVE WAITING: bus problem. No frames are sent.");
+  } else if (!holdNow && g_liveHold) {
+    // All buses OK again: resume normal bridge traffic at once.
+    last_heartbeat_ms = now - HEARTBEAT_MS;
+    last_command_ms = now - COMMAND_MS;
+    last_burst_ms = now - STATUS_BURST_MS + 1000;
+    burst_index = 0;
+    tx_failures = 0;
+    Serial.println("[LIVE] Buses OK. Bridge TX resumes.");
+    setActionMsg("LIVE active. Both buses OK, bridging resumed.");
+  } else if (holdNow && (i250 != g_issue250 || i500 != g_issue500)) {
+    Serial.printf("[LIVE] Issues changed. 250k issue=%d (%s) 500k issue=%d (%s)\n",
+                  i250 ? 1 : 0, m250, i500 ? 1 : 0, m500);
+  }
+  g_liveHold = holdNow;
+  g_issue250 = i250;
+  g_issue500 = i500;
+  snprintf(g_issue250Msg, sizeof(g_issue250Msg), "%s", m250);
+  snprintf(g_issue500Msg, sizeof(g_issue500Msg), "%s", m500);
+}
+
 const char* mcpErrorName(MCP2515::ERROR e) {
   switch (e) {
     case MCP2515::ERROR_OK: return "ERROR_OK";
@@ -1512,6 +1624,12 @@ void updateFireflyRoomRaw(uint16_t rvcRaw, uint32_t now) {
 
 void processThermostatFrame(uint32_t dgn, uint8_t dlc, const uint8_t* data, uint32_t now) {
   if (dlc < 5) return;
+  if (dgn == DGN_THERMOSTAT_COMMAND_1) {
+    // Panel command has data[1]=0xFF, not a status layout. Do not take mode,
+    // setpoint or cooling zone state from it. Mark the time for diagnostics only.
+    g_lastCommand1RxMs = now;
+    return;
+  }
   // Real capture DGN 0x1FFE2 THERMOSTAT_STATUS_1:
   //   data[0] = 0x81/0x91 (older layout: instance 0)
   //   data[1] & 0x0F = opMode (0 OFF, 1 COOL, 2 HEAT, ...)
@@ -1527,13 +1645,6 @@ void processThermostatFrame(uint32_t dgn, uint8_t dlc, const uint8_t* data, uint
       g_zoneCoolingActive[inst] = coolingNow;
       Serial.printf("[FIREFLY] Zone %u cooling -> %s\n", inst, coolingNow ? "ON" : "OFF");
     }
-  }
-
-  if (dgn == DGN_THERMOSTAT_COMMAND_1) {
-    // Panel command has data[1]=0xFF, not a status layout. Do not take mode
-    // or setpoint from it. Mark the time for diagnostics only.
-    g_lastCommand1RxMs = now;
-    return;
   }
 
   // DGN 0x1FFE2 THERMOSTAT_STATUS_1
@@ -1868,22 +1979,23 @@ void processBridgeCmd(const char* cmd, const char* source) {
       if (mcpInitAny(true)) {
         Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
       } else {
+        // Do not abort GO LIVE. The 250k issue is shown on the Bridge page and
+        // init is retried every 5 s while LIVE waits.
         mcpResetToIdle();
-        Serial.println("MCP2515 init failed on GO LIVE.");
-        setActionMsg("GO LIVE failed: MCP2515 init failed.");
-        serialPrint("[GO LIVE] Failed: MCP2515 init failed.");
-        serialPrint("[SERIAL] ok=0");
-        return;
+        Serial.println("MCP2515 init failed on GO LIVE; LIVE will wait and retry.");
       }
       twaiResetToIdle();
     }
-    // GO LIVE clears any test or blocking state first.
+    // GO LIVE disables all tests and clears any test or blocking state.
     g_simCoolingTest = false;
     g_mcpTestActive = false;
     g_mcpListening = false;
     g_mcpFiltered = false;
+    g_heatTestRunning = false;
+    g_heatSetpointRaw = 0;
     if (phase == Phase::Monitor || phase == Phase::Hello) {
       startLiveRun(false);
+      setActionMsg("GO LIVE active. Bridge page open; tests are disabled.");
     } else {
       g_liveMode = true;
       g_phase = BridgePhase::LIVE;
@@ -1892,20 +2004,33 @@ void processBridgeCmd(const char* cmd, const char* source) {
       g_liveHeatOn = false;
       g_liveOffSinceMs = millis();
       saveLiveState(true);
-      setActionMsg("GO LIVE active — continuous bridge TX enabled on 500k heater bus.");
+      setActionMsg("GO LIVE active. Bridge page open; tests are disabled.");
     }
     serialPrint("[SERIAL] ok=1");
     return;
   }
 
   if (cmdWord == "pause" || cmdWord == "stop") {
+    const bool wasLive = g_liveMode && !g_heatTestRunning;
     g_liveMode = false;
+    g_liveHold = false;
+    g_issue250 = false;
+    g_issue500 = false;
+    g_issue250Msg[0] = '\0';
+    g_issue500Msg[0] = '\0';
     g_phase = BridgePhase::PASSIVE_LISTEN;
     g_mcpListening = false;
     g_mcpFiltered = false;
     mcpResetToIdle();
     if (phase == Phase::Running) {
-      beginStopping("operator request");
+      if (wasLive && !heaterFresh(now)) {
+        // LIVE wait state (no heater to tell OFF): stop at once and send nothing.
+        clearTxQueue();
+        phase = Phase::Monitor;
+        twaiResetToIdle();
+      } else {
+        beginStopping("operator request");
+      }
     } else if (phase == Phase::Hello) {
       clearTxQueue();
       phase = Phase::Monitor;
@@ -2105,7 +2230,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[SERIAL] ok=0");
       return;
     }
-    if (heater_state != 0x03 || heater_fault != 0 || (heater_substate & 0x08)) {
+    if (heater_state != 0x03 || heater_fault != 0 || heater_substate != 0) {
       serialPrintf("[TEST HEAT] Blocked: heater not plain IDLE (state=0x%02X sub=0x%02X fault=0x%02X).",
                    heater_state, heater_substate, heater_fault);
       serialPrint("[SERIAL] ok=0");
@@ -2526,7 +2651,8 @@ void handleStatus() {
            "\"corePhase\":\"%s\","
            "\"hasHeaterStatus\":\"%s\",\"ageHeaterStatusMs\":%ld,\"ageHeaterAliveMs\":%ld,\"age500RxMs\":%ld,\"age500TxMs\":%ld,"
            "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
-           "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s,\"noAckSeq\":%lu}",
+           "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s,\"noAckSeq\":%lu,"
+           "\"liveWait\":\"%s\",\"issue250\":\"%s\",\"issue250Msg\":\"%s\",\"issue500\":\"%s\",\"issue500Msg\":\"%s\"}",
            static_cast<unsigned>(g_phase), phaseText(g_phase),
            g_bussesConfirmed ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount),
@@ -2563,7 +2689,10 @@ void handleStatus() {
            heater_state, heater_fault,
            static_cast<unsigned long>(g_500kLastId),
            framesJson, txFramesJson, rxFramesJson,
-           static_cast<unsigned long>(g_noAckSeq));
+           static_cast<unsigned long>(g_noAckSeq),
+           g_liveHold ? "true" : "false",
+           g_issue250 ? "true" : "false", g_issue250Msg,
+           g_issue500 ? "true" : "false", g_issue500Msg);
 
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -2699,6 +2828,7 @@ async function act(cmd){
   const j = await postCmd(cmd);
   showCmdResult('cmdResult', j);
   btn.disabled = false;
+  if (cmd === 'golive' && j.ok) { location.href = '/bridge'; return; }
   refresh();
 }
 async function refresh(){
@@ -2859,6 +2989,24 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
   <pre id="txFrames">No frames sent yet...</pre>
 </div>
 
+<div class="card" id="issueCard" style="display:none;border-color:#f87171">
+  <h2 style="color:#fecaca">Bridge Issues</h2>
+  <div id="issueList"></div>
+  <p>No frames are sent while a bus has a problem. The bridge stays LIVE and checks again. Bridging resumes by itself when the problem clears. Press STOP LIVE BRIDGE to end LIVE.</p>
+</div>
+
+<div id="issueModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:50;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
+    <h2 style="color:#fecaca;margin-top:0">Bus problem - bridge is waiting</h2>
+    <div id="issueModalList"></div>
+    <p>No frames are sent while a bus has a problem. Stay LIVE and wait for it to clear, or stop live now.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn-sec" onclick="dismissIssue()">Keep waiting</button>
+      <button class="btn-red" onclick="act('pause')">STOP LIVE</button>
+    </div>
+  </div>
+</div>
+
 <div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
 
 <script>
@@ -2879,6 +3027,13 @@ function showCmdResult(id, j){
   d.className = 'result ' + (j.ok ? 'ok' : 'bad');
   d.textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
 }
+let issueDismissedSig = '';
+let lastIssueSig = '';
+function dismissIssue(){
+  issueDismissedSig = lastIssueSig;
+  const m = document.getElementById('issueModal');
+  if(m) m.style.display = 'none';
+}
 async function act(cmd){
   document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
   const d = document.getElementById('cmdResult');
@@ -2897,9 +3052,28 @@ async function refresh(){
     const s = await r.json();
     const p = s.phase;
     const isLive = (p === 6);
+    const issues = [];
+    if (s.issue250 === 'true') issues.push('250k Firefly bus: ' + (s.issue250Msg || 'problem'));
+    if (s.issue500 === 'true') issues.push('500k Heater bus: ' + (s.issue500Msg || 'problem'));
+    const issueCard = el('issueCard');
+    if (issueCard) {
+      issueCard.style.display = issues.length ? 'block' : 'none';
+      el('issueList').innerHTML = issues.map(function(x){ return '<div class="result bad" style="margin-top:6px">' + x + '</div>'; }).join('');
+    }
+    const issueSig = issues.join('|');
+    lastIssueSig = issueSig;
+    if (issues.length) {
+      if (issueSig !== issueDismissedSig) {
+        el('issueModalList').innerHTML = issues.map(function(x){ return '<div class="result bad" style="margin-top:6px">' + x + '</div>'; }).join('');
+        el('issueModal').style.display = 'flex';
+      }
+    } else {
+      issueDismissedSig = '';
+      el('issueModal').style.display = 'none';
+    }
 
-    el('phaseBadge').textContent = isLive ? 'LIVE BRIDGE' : ('TEST STEP ' + p);
-    el('phaseBadge').className = 'badge ' + (isLive ? 'live' : 'warn');
+    el('phaseBadge').textContent = isLive ? (issues.length ? 'LIVE - WAITING' : 'LIVE BRIDGE') : ('TEST STEP ' + p);
+    el('phaseBadge').className = 'badge ' + (isLive ? (issues.length ? 'warn' : 'live') : 'warn');
 
     el('txBadge').textContent = s.liveMode === 'true' ? 'LIVE BRIDGE' : 'IDLE';
     el('txBadge').className = 'badge ' + (s.liveMode === 'true' ? 'live' : 'bad');
@@ -2925,7 +3099,7 @@ async function refresh(){
 
     const hasHeaterStatus = (s.hasHeaterStatus === 'true');
     el('hPhase').textContent = s.phaseName || ('Phase ' + s.phase);
-    el('hPhase').className = 'badge ' + (s.phase === 6 ? 'live' : (s.phase === 0 ? 'ok' : 'warn'));
+    el('hPhase').className = 'badge ' + (s.phase === 6 ? (issues.length ? 'warn' : 'live') : (s.phase === 0 ? 'ok' : 'warn'));
     el('hMcp').textContent = s.corePhase || '-';
     el('hMcp').className = 'badge ' + (s.corePhase === 'RUNNING' ? 'ok' : 'warn');
     el('hState').textContent = hasHeaterStatus ? ('0x' + s.stateHex) : 'no status frame yet';
@@ -3157,6 +3331,7 @@ async function act(cmd){
   try {
     const j = await postCmd(cmd);
     showCmdResult('cmdResult250k', j);
+    if(cmd === 'golive' && j.ok){ location.href = '/bridge'; return; }
   } finally {
     document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
     refresh();
@@ -3466,6 +3641,7 @@ async function act(cmd){
   try {
     const j = await postCmd(cmd);
     showCmdResult('cmdResult500k', j);
+    if(cmd === 'golive' && j.ok){ location.href = '/bridge'; return; }
   } finally {
     document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
     refresh();
@@ -4014,6 +4190,7 @@ void loop() {
   // Only read MCP2515 error flags when the chip is actually in use. Otherwise
   // an uninitialized chip can return 0xFF and add false error counts.
   if (g_liveMode || g_mcpListening || g_mcpTestActive) checkErrorFlags(now);
+  serviceLiveIssues(now);
   serviceSafety(now);
   servicePeriodic(now);
   pumpTx(now);

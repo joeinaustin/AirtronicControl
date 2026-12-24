@@ -57,21 +57,28 @@ Collected from the earlier project notes on 2026-12-24, for joint review against
 | 6 OFF before new setpoint | 12 s local dwell then HEAT; no check that OFF went out | Partial |
 | 7 Cooling override | `isCoolingActive()`: sim, zones 0..2 fresh 30 s, external 15 s | Matches in code; decode unchecked |
 | 8 Rate limit | `canMakeControlChange()` 15 s / 2 per 60 s, only for HEAT ON | Matches |
-| 9 Staleness failsafe | Old code stops and sends OFF; pending edit holds TX and waits | Decision needed |
-| 10 Heater start sequence | No repeated wake burst; HEAT after dwell without plain-IDLE or fault check | Gap 2 |
-| 11 90 s HEAT confirm | Manual HEAT tests only, not LIVE (documented as intended) | Gap 4 |
-| 12 Stopping done check | Checks state `0x03` and substate bit `0x08` clear; no fault check | Gap 5 |
+| 9 Staleness failsafe | Room/thermostat stale → OFF. Heater or 250k lost in LIVE → hold TX and wait (rule 18 overrides the old try-OFF rule) | Matches rules |
+| 10 Heater start sequence | One init burst on GO LIVE. No repeated wake burst while 500k has an issue (rule 18: send nothing). HEAT after 12 s dwell; fault/0x0B stops. OEM captures also show HEAT sent during cooldown | Confirmed, no conflict |
+| 11 90 s HEAT confirm | Manual HEAT tests only. Not LIVE: the heater cycles off at setpoint, so a LIVE timeout would false-stop | Confirmed |
+| 12 Stopping done check | Plain IDLE: state `0x03`, substate `0x00`, fault `0x00`. Timeout message now says 420 s (7 min) | Fixed |
 | 13 Fault handling | Same, LIVE and tests | Matches |
 | 14 Manual tests | Same | Matches |
 | 15 TX rule | Same | Matches |
 | 16 ACK rule | Same | Matches |
 | 17 Controller reset | `mcpResetToIdle()` / `twaiResetToIdle()` at all test and stop ends | Builds; not yet flashed/tested |
-| 18 LIVE wait | Written in working tree (not compiled or committed yet) | Pending |
+| 18 LIVE wait | GO LIVE disables tests, opens `/bridge`, shows issues and a popup, holds TX while either bus has an issue, resumes by itself, stays LIVE until STOP LIVE. 5 s grace for first 250k frames after GO LIVE | Builds; not flashed/tested |
 
-## Open gaps to review together
+## Decisions from the 2026-12-24 audit
 
-1. **LIVE wait vs try OFF.** The old core sends OFF when heater comms is lost. The user's new answer says: wait, send nothing, show the issue. Pending edit does that for both buses. Confirm this replaces the old "try OFF" rule.
-2. **Heater wake on GO LIVE.** The old core repeats the 18-frame wake burst every 150 ms until `0x625` is seen (30 s timeout). Buffy sends the burst once. If the heater is asleep, GO LIVE may not wake it.
-3. **HEAT start check.** The old core waits for plain IDLE (`0x03`, substate 0, fault 0), fresh room and OFF gap before HEAT. Buffy starts HEAT after the 12 s dwell without that check.
-4. **90 s HEAT confirm.** The old core stops if the heater does not report `0x09` within 90 s. Buffy skips this in LIVE.
-5. **OFF gap and stop check.** Buffy does not confirm the OFF frame went out before the 12 s dwell. Its IDLE check ignores fault. The timeout message says "120 s" but `OFF_WAIT_MAX_MS` is 420 s (7 min).
+1. **LIVE wait vs try OFF.** Rule 18 (user answer) replaces the old core rule "try OFF on loss". In LIVE, a missing 250k or 500k bus holds TX, sends nothing and keeps checking. A heater that is present and reports a fault (0x0B or fault byte) still stops and sends OFF.
+2. **Heater wake on GO LIVE.** Rule 18 says send nothing while the 500k bus has an issue. So there is no repeated wake burst in LIVE. GO LIVE sends the 18-frame init burst once, only when both buses are healthy. If the heater is asleep, the 500k issue popup tells the user.
+3. **HEAT start check.** OEM captures show HEAT sent during cooldown (`03 08`) after the OFF gap. Code keeps the 12 s dwell, then HEAT. Fault or state 0x0B stops. Live waits for both buses fresh and Firefly settle/room freshness first.
+4. **90 s HEAT confirm.** Stays manual-HEAT only. In LIVE the heater turns off by itself at setpoint while the Firefly thermostat still says HEAT; a 90 s LIVE confirm timeout would false-stop.
+5. **OFF gap.** No ACK check in LIVE. The OFF group is re-sent every 200 ms for the whole 12 s dwell, so OFF precedes HEAT by at least 12 s (rule needs 7 s). No conflict.
+6. **Fixes made in this audit:**
+   - `1FEF9` (THERMOSTAT_COMMAND_1) no longer changes cooling zone state. Before, its `data[1]=0xFF` could clear a zone cooling flag.
+   - Stopping end check is now plain IDLE: state `0x03`, substate `0x00`, fault `0x00`.
+   - Stop timeout text now says 420 s (7 min), matching `OFF_WAIT_MAX_MS`.
+   - `HEAT` and `test_heat` require plain IDLE: state `0x03`, substate `0x00`, fault `0x00`.
+   - 5 s grace for the first 250k frames after GO LIVE / boot restore, so LIVE does not flag a 250k issue before the first frames arrive.
+7. **Still to verify on hardware (after user approves flashing):** live decode of 1FFE2/1FF9C, cooling zones, live follow timing, ACK-present case, wait-state popup and resume, 420 s stop timeout.
