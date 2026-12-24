@@ -1087,14 +1087,20 @@ void serviceLiveTx(uint32_t nowArg) {
     g_initGroupActive = false;
     g_wakeBurstActive = false;
     g_liveSchedInit = true;
-    // OEM wake burst: when the 500k bus was quiet for 2 s and no fresh heater
-    // status is heard, send 0x60D flat out for 87 ms before normal traffic.
+  }
+  // OEM wake burst: whenever LIVE starts to send on a quiet 500k bus (GO LIVE,
+  // wake from idle sleep, or after a bus hold clears), with no fresh heater
+  // status in 2 s, send 0x60D flat out for 87 ms before normal traffic.
+  // The heater knows nothing about the 250k side; it only sees the 500k bus.
+  if (!g_wakeBurstActive) {
     const uint32_t startMs = millis();
     const bool busQuiet = (g_500kBusLastMs == 0) ||
                           ((startMs - g_500kBusLastMs) >= BUS_QUIET_MS);
-    if (busQuiet && !heaterStatusHeard(startMs, BUS_QUIET_MS)) {
+    const bool burstRecent = (g_wakeBurstStartMs != 0) &&
+                             ((startMs - g_wakeBurstStartMs) < BUS_QUIET_MS);
+    if (busQuiet && !burstRecent && !heaterStatusHeard(startMs, BUS_QUIET_MS)) {
       g_wakeBurstActive = true;
-      g_wakeBurstEndUs = nowUs + LIVE_WAKE_BURST_US;
+      g_wakeBurstEndUs = micros() + LIVE_WAKE_BURST_US;
       g_wakeBurstSent = 0;
       g_wakeBurstStartMs = startMs;
       Serial.println("[LIVE] Quiet bus: start 87 ms 0x60D wake burst like OEM.");

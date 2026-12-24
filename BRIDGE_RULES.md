@@ -113,9 +113,11 @@ means no heat.
   LIVE), like the OEM. Frames inside a group are about 0.85 ms apart. It
   is NOT sent on wake attempts. (Applied 2026-12-24 from round 1.)
 - Wake burst after a quiet bus (applied 2026-12-24 from round 1): when the
-  bridge starts to send in LIVE (GO LIVE or wake from idle sleep) and no
-  500k frame was seen or sent for 2 s, and no fresh 0x2C4 in the last 2 s,
-  it sends 0x60D flat out for 87 ms (OEM: 327 frames in 86.5 to 86.9 ms).
+  bridge starts to send in LIVE (GO LIVE, wake from idle sleep, or after a
+  bus hold clears) and no 500k frame was seen or sent for 2 s, and no fresh
+  0x2C4 in the last 2 s, it sends 0x60D flat out for 87 ms (OEM: 327 frames
+  in 86.5 to 86.9 ms). The heater never sees the 250k side; it only sees
+  what the bridge does on the 500k bus.
   It is time based, not frame count based. The code feeds frames as the TWAI
   TX queue frees, does not block the main loop, and drops un-ACKed frames
   when 87 ms is over. Right after the burst: OFF group and first 0x65 burst

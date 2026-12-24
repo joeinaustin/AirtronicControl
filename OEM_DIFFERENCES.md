@@ -407,7 +407,9 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
 - **Applied 2026-12-24 (user approved):** wake burst by time, 87 ms
   (`LIVE_WAKE_BURST_US`), 0x60D flat out, sent only when the 500k bus was
   quiet for 2 s (`BUS_QUIET_MS`, no RX or TX) and no fresh 0x2C4 in 2 s.
-  Trigger: GO LIVE or wake from idle sleep. Frames are fed non-blocking to
+  Trigger: any moment LIVE starts to send on a quiet 500k bus (GO LIVE,
+  wake from idle sleep, or after a 250k bus hold clears), with a 2 s
+  anti-repeat guard. Frames are fed non-blocking to
   the small TWAI queue each loop pass (no long block of web/250k work), and
   any un-ACKed frame is dropped at 87 ms with `twai_clear_transmit_queue()`.
   Frame count is logged (`[LIVE] Wake burst done: N frames in M ms`) for
