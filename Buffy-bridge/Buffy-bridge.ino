@@ -3106,11 +3106,11 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
   <button id="stopAllBtn500k" class="btn-warn" onclick="act('stop_all')">Stop all (no TX)</button>
-  <button id="sendOffBtn500k" class="btn-pri" onclick="act('send_off')">Send OFF command (500k TWAI)</button>
   <div style="display:flex;gap:8px;align-items:center">
     <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
   </div>
+  <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
   <button class="btn-sec" onclick="act('wake500')">Send 500k Wake Probe (init burst, TX)</button>
   <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k, TX)</button>
   </div>
@@ -3179,7 +3179,7 @@ async function refresh(){
     const resDiv = el('testResult500k');
     if(s.lastTestMs > 0){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Wake probe','temp-only-bridge':'Temp-only bridge','send_off':'Send OFF'};
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Wake probe','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
       resDiv.textContent = nm + (ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.');
