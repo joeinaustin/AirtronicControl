@@ -97,6 +97,11 @@ constexpr uint32_t THERMOSTAT_STALE_MS = 30000UL;
 constexpr uint32_t CMD_STATUS_SUPPRESS_MS = 500UL;
 
 constexpr uint32_t SETPOINT_SETTLE_MS = 30000UL;
+constexpr uint32_t OFF_SETTLE_MS = 15000UL;      // Firefly OFF settle before OFF
+constexpr uint16_t OEM_MIN_SETPOINT_F = 57;      // EasyStart Pro air heat range
+constexpr uint16_t OEM_MAX_SETPOINT_F = 97;
+constexpr uint16_t MIN_HEATER_SETPOINT_RAW = 140; // 14.0 C, heater setpoint minimum
+constexpr uint16_t MAX_HEATER_SETPOINT_RAW = 360; // 36.0 C, heater setpoint maximum
 constexpr uint32_t EXTERNAL_COOLING_HOLD_MS = 15000UL;
 constexpr uint32_t MIN_OFF_DWELL_MS = 12000UL;
 constexpr uint32_t MIN_CONTROL_INTERVAL_MS = 15000UL;
@@ -212,6 +217,15 @@ uint8_t g_fireflyDesiredMode = RVC_MODE_OFF;
 uint16_t g_fireflySetpointF = 70;
 bool g_hasFireflySetpoint = false;
 uint32_t g_setpointLastChangedMs = 0;
+static uint16_t g_fireflyRequestedSetpointF = 0; // raw Firefly value before range clamp
+static bool g_fireflyRequestedSetpointValid = false;
+static uint16_t g_activeSetpointF = 0;   // setpoint applied to LIVE HEAT frames
+static uint16_t g_pendingSetpointF = 0;  // new Firefly setpoint in 30 s hold
+static bool g_setpointHoldActive = false;
+static uint32_t g_setpointHoldStartMs = 0;
+static bool g_offHoldActive = false;     // Firefly OFF in 15 s settle
+static uint32_t g_offHoldStartMs = 0;
+static uint8_t g_holdPrevMode = 0xFF;
 uint16_t g_heatSetpointRaw = 0;   // setpoint raw for test_heat heat commands
 uint16_t g_heatSetpointF = 70;    // setpoint F used for test_heat (not the Firefly value)
 bool g_heatTestRunning = false;   // true while test_heat is actively running
@@ -454,7 +468,12 @@ uint16_t fahrenheitToHeaterRaw(uint16_t tempF) {
 uint16_t fahrenheitToHeaterSetpointRaw(uint16_t tempF) {
   // OEM captures match ceiling to the next 0.1 C (65 F -> 184, 70 F -> 212).
   const int32_t setpoint_c10 = (static_cast<int32_t>(tempF) - 32) * 50;
-  return static_cast<uint16_t>((setpoint_c10 + 8) / 9);
+  int32_t raw = (setpoint_c10 + 8) / 9;
+  // EasyStart Pro air heat range is 14.0-36.0 C (57-97 F). Never send a value
+  // outside the heater range; use the nearest limit instead.
+  if (raw < MIN_HEATER_SETPOINT_RAW) raw = MIN_HEATER_SETPOINT_RAW;
+  if (raw > MAX_HEATER_SETPOINT_RAW) raw = MAX_HEATER_SETPOINT_RAW;
+  return static_cast<uint16_t>(raw);
 }
 
 uint16_t celsiusToClampedFahrenheit(float tempC) {
@@ -556,6 +575,126 @@ void loadLiveState() {
     g_phase = BridgePhase::LIVE;
     Serial.println("[NVS] Restored LIVE bridge state.");
   }
+}
+
+// ============================================================================
+// Persistent error log (NVS "elog", 100 entries, rate limited)
+// ============================================================================
+enum ErrorLogId : uint16_t {
+  ERR_SETPOINT_RANGE = 1,
+  ERR_HEATER_FAULT = 2,
+  ERR_250K_LOST = 3,
+  ERR_500K_ISSUE = 4,
+  ERR_OTHER = 5,
+};
+constexpr size_t ERR_LOG_MAX = 100;
+constexpr size_t ERR_DETAIL_MAX = 24;
+constexpr uint16_t ERR_LOG_MAGIC = 0xE109;
+constexpr uint32_t ERR_RATE_LIMIT_MS = 60000UL; // same id updates at most once per minute
+struct ErrorLogEntry {
+  uint16_t id;
+  uint16_t count;
+  uint16_t boot;
+  uint16_t spare;
+  uint32_t firstUpS;
+  uint32_t lastUpS;
+  char detail[ERR_DETAIL_MAX];
+};
+struct ErrorLogBlob {
+  uint16_t magic;
+  uint16_t boot;
+  uint16_t count;
+  uint16_t spare;
+  ErrorLogEntry entries[ERR_LOG_MAX];
+};
+static ErrorLogEntry g_errLog[ERR_LOG_MAX];
+static ErrorLogBlob g_errBlob;
+static size_t g_errLogCount = 0;
+static uint16_t g_errBoot = 0;
+static uint32_t g_errLastCallMs[16] = {0};
+static Preferences g_errPrefs;
+
+const char* errorLogName(uint16_t id) {
+  switch (id) {
+    case ERR_SETPOINT_RANGE: return "Setpoint out of range";
+    case ERR_HEATER_FAULT:   return "Heater fault";
+    case ERR_250K_LOST:      return "250k Firefly loss/hold";
+    case ERR_500K_ISSUE:     return "500k bus issue";
+    case ERR_OTHER:          return "Other error";
+  }
+  return "Unknown";
+}
+
+void errorLogSave() {
+  if (!g_errPrefs.begin("elog", false)) return;
+  g_errBlob.magic = ERR_LOG_MAGIC;
+  g_errBlob.boot = g_errBoot;
+  g_errBlob.count = static_cast<uint16_t>(g_errLogCount);
+  g_errBlob.spare = 0;
+  memcpy(g_errBlob.entries, g_errLog, sizeof(g_errLog));
+  g_errPrefs.putBytes("log", &g_errBlob, sizeof(g_errBlob));
+  g_errPrefs.end();
+}
+
+void errorLogLoad() {
+  g_errLogCount = 0;
+  if (!g_errPrefs.begin("elog", false)) return;
+  if (g_errPrefs.getBytesLength("log") == sizeof(g_errBlob)) {
+    g_errPrefs.getBytes("log", &g_errBlob, sizeof(g_errBlob));
+    if (g_errBlob.magic == ERR_LOG_MAGIC && g_errBlob.count <= ERR_LOG_MAX) {
+      memcpy(g_errLog, g_errBlob.entries, sizeof(g_errLog));
+      g_errLogCount = g_errBlob.count;
+      g_errBoot = g_errBlob.boot;
+    }
+  }
+  g_errPrefs.end();
+}
+
+void errorLogBegin() {
+  errorLogLoad();
+  g_errBoot = (g_errBoot < 0xFFFF) ? static_cast<uint16_t>(g_errBoot + 1) : 1;
+  errorLogSave();
+  Serial.printf("[ERRLOG] Ready: %u entries, boot %u\n",
+                static_cast<unsigned>(g_errLogCount), static_cast<unsigned>(g_errBoot));
+}
+
+// Same error id within 60 s is ignored (rate limit). A later repeat bumps the
+// count and last timestamp on the same entry instead of adding a new one.
+bool logError(uint16_t id, const char* detail) {
+  const uint32_t nowMs = millis();
+  if (id < 16 && g_errLastCallMs[id] != 0 &&
+      (nowMs - g_errLastCallMs[id]) < ERR_RATE_LIMIT_MS) return false;
+  if (id < 16) g_errLastCallMs[id] = nowMs;
+  const uint32_t nowS = nowMs / 1000UL + 1; // 1-based uptime seconds
+  ErrorLogEntry* found = nullptr;
+  for (size_t i = g_errLogCount; i > 0; --i) {
+    if (g_errLog[i - 1].id == id) { found = &g_errLog[i - 1]; break; }
+  }
+  if (found != nullptr) {
+    if (found->count < 0xFFFF) found->count++;
+    found->boot = g_errBoot;
+    found->lastUpS = nowS;
+    snprintf(found->detail, ERR_DETAIL_MAX, "%s", detail != nullptr ? detail : "");
+  } else {
+    if (g_errLogCount >= ERR_LOG_MAX) {
+      memmove(&g_errLog[0], &g_errLog[1], sizeof(ErrorLogEntry) * (ERR_LOG_MAX - 1));
+      g_errLogCount = ERR_LOG_MAX - 1;
+    }
+    ErrorLogEntry& e = g_errLog[g_errLogCount++];
+    memset(&e, 0, sizeof(e));
+    e.id = id;
+    e.count = 1;
+    e.boot = g_errBoot;
+    e.firstUpS = nowS;
+    e.lastUpS = nowS;
+    snprintf(e.detail, ERR_DETAIL_MAX, "%s", detail != nullptr ? detail : "");
+  }
+  errorLogSave();
+  const uint16_t cnt = (found != nullptr) ? found->count : 1;
+  Serial.printf("[ERRLOG] %s x%u (boot %u +%lus): %s\n", errorLogName(id),
+                static_cast<unsigned>(cnt), static_cast<unsigned>(g_errBoot),
+                static_cast<unsigned long>(nowS - 1), detail != nullptr ? detail : "");
+  return true;
 }
 
 void applyApSettings() {
@@ -873,6 +1012,9 @@ void checkErrorFlags(uint32_t now) {
 void beginStopping(const char* reason) {
   if (phase != Phase::Running) return;
   Serial.printf("Stopping: %s. Sending OFF until heater reports IDLE.\n", reason);
+  if (reason != nullptr && strstr(reason, "fault") != nullptr) {
+    logError(ERR_HEATER_FAULT, reason);
+  }
   g_liveMode = false;
   g_phase = BridgePhase::PASSIVE_LISTEN;
   g_heatTestRunning = false;
@@ -890,20 +1032,100 @@ void beginStopping(const char* reason) {
   phase = Phase::Stopping;
 }
 
+// Firefly command settle. Keep the current heater traffic while the Firefly
+// value is still changing, then apply the steady value.
+//  - Setpoint change while LIVE + Firefly HEAT: keep the old setpoint for
+//    30 s. If heating, keep sending HEAT with the old setpoint. If not heating
+//    yet, keep sending OFF. On steady 30 s, adopt the new setpoint; if HEAT
+//    was on, turn it off first and use the normal OFF gap before new HEAT.
+//  - Firefly OFF after HEAT: keep sending as before for 15 s. If Firefly goes
+//    back to HEAT inside 15 s, nothing changes. On steady 15 s, accept OFF.
+//  - Setpoint changes while Firefly is OFF / cooling / not LIVE are
+//    stats-only: they never start a 30 s timer.
+void serviceFireflyHolds(uint32_t now) {
+  const bool thermostatFresh = g_thermostatValid &&
+                               (now - g_lastThermostatRxMs) <= THERMOSTAT_STALE_MS;
+  const bool liveRun = g_liveMode && phase == Phase::Running && !g_heatTestRunning;
+  if (!liveRun || !thermostatFresh) {
+    g_offHoldActive = false;
+    g_setpointHoldActive = false;
+    g_holdPrevMode = g_fireflyDesiredMode;
+    g_activeSetpointF = g_fireflySetpointF;
+    g_pendingSetpointF = g_fireflySetpointF;
+    return;
+  }
+  const uint8_t mode = g_fireflyDesiredMode;
+  if (mode != g_holdPrevMode) {
+    if (g_holdPrevMode == RVC_MODE_HEAT && mode == RVC_MODE_OFF) {
+      g_offHoldActive = true;
+      g_offHoldStartMs = now;
+      Serial.println("[LIVE] Firefly OFF: 15 s settle, keeping old frames.");
+    } else if (mode != RVC_MODE_OFF) {
+      g_offHoldActive = false; // back to HEAT, or cooling takes over at once
+    }
+    g_holdPrevMode = mode;
+  }
+  if (g_offHoldActive && (now - g_offHoldStartMs) >= OFF_SETTLE_MS) {
+    g_offHoldActive = false;
+    Serial.println("[LIVE] Firefly OFF settled: OFF accepted.");
+  }
+  if (g_offHoldActive) {
+    // Keep the old heat request; ignore setpoint changes until OFF is settled.
+    return;
+  }
+  if (mode != RVC_MODE_HEAT) {
+    g_setpointHoldActive = false;
+    g_pendingSetpointF = g_fireflySetpointF;
+    g_activeSetpointF = g_fireflySetpointF;
+    return;
+  }
+  // Firefly is in HEAT. Track setpoint changes with a 30 s steady timer.
+  if (g_activeSetpointF == 0) {
+    g_activeSetpointF = g_fireflySetpointF;
+    g_pendingSetpointF = g_fireflySetpointF;
+    g_setpointHoldActive = false;
+    return;
+  }
+  if (g_fireflySetpointF != g_pendingSetpointF) {
+    g_pendingSetpointF = g_fireflySetpointF;
+    g_setpointHoldStartMs = now;
+    g_setpointHoldActive = true;
+    Serial.printf("[LIVE] Setpoint change to %u F: 30 s hold, sending %u F for now.\n",
+                  g_pendingSetpointF, g_activeSetpointF);
+  }
+  if (g_setpointHoldActive && (now - g_setpointHoldStartMs) >= SETPOINT_SETTLE_MS) {
+    g_activeSetpointF = g_pendingSetpointF;
+    g_setpointHoldActive = false;
+    if (g_liveHeatOn) {
+      // New value must start with OFF, then the normal OFF gap and rate limit.
+      g_liveHeatOn = false;
+      g_liveOffSinceMs = now;
+      Serial.printf("[LIVE] Setpoint settled at %u F: HEAT off, OFF gap then HEAT.\n",
+                    g_activeSetpointF);
+    } else {
+      Serial.printf("[LIVE] Setpoint settled at %u F.\n", g_activeSetpointF);
+    }
+  }
+}
+
 // Automatic bridge decision for LIVE mode. HEAT only when the Firefly
-// thermostat asks for HEAT, ambient is fresh, cooling is off, and any
-// setpoint change has settled (OFF is sent during the settle time).
+// thermostat asks for HEAT, ambient is fresh, and cooling is off. Setpoint
+// holds are handled in serviceFireflyHolds().
 bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut) {
   const bool thermostatFresh = g_thermostatValid &&
                                (now - g_lastThermostatRxMs) <= THERMOSTAT_STALE_MS;
   if (!thermostatFresh) return false;
-  if (g_fireflyDesiredMode != RVC_MODE_HEAT) return false;
+  const uint8_t effMode = g_offHoldActive ? RVC_MODE_HEAT : g_fireflyDesiredMode;
+  if (effMode != RVC_MODE_HEAT) return false;
   if (isCoolingActive(now)) return false;
   if (!controlRoomFresh(now)) return false;
   if (!g_hasFireflySetpoint) return false;
   if (g_heatBlockUntilMs != 0 && static_cast<int32_t>(now - g_heatBlockUntilMs) < 0) return false;
-  if (g_setpointLastChangedMs != 0 && (now - g_setpointLastChangedMs) < SETPOINT_SETTLE_MS) return false;
-  *spRawOut = fahrenheitToHeaterSetpointRaw(g_fireflySetpointF);
+  // Setpoint is in 30 s hold and HEAT is not running: stay OFF, do not start
+  // heating with the old value.
+  if (g_setpointHoldActive && !g_liveHeatOn) return false;
+  const uint16_t spF = g_activeSetpointF != 0 ? g_activeSetpointF : g_fireflySetpointF;
+  *spRawOut = fahrenheitToHeaterSetpointRaw(spF);
   *roomRawOut = g_fireflyRoomRaw;
   return true;
 }
@@ -1009,7 +1231,8 @@ void sendLiveCommandGroup() {
   static const uint8_t cfg_c[8] = {0x00, 0x00, 0xFE, 0xFF, 0xFE, 0xFF, 0, 0};
   const uint32_t nowMs = millis();
   const bool heat = g_liveHeatOn && !g_forceOffActive && !g_wakeActive;
-  const uint16_t spRaw = heat ? fahrenheitToHeaterSetpointRaw(g_fireflySetpointF) : 0xFFFF;
+  const uint16_t spF = g_activeSetpointF != 0 ? g_activeSetpointF : g_fireflySetpointF;
+  const uint16_t spRaw = heat ? fahrenheitToHeaterSetpointRaw(spF) : 0xFFFF;
   const uint16_t room = liveRoomWord(nowMs);
   const uint8_t roomLo = static_cast<uint8_t>(room & 0xFF);
   const uint8_t roomHi = static_cast<uint8_t>(room >> 8);
@@ -1204,13 +1427,13 @@ void servicePeriodic(uint32_t now) {
           g_liveHeatOn = true;
           recordControlChange(now);
           Serial.printf("[BRIDGE] HEAT ON setpoint=%u F spRaw=%u roomRaw=%u\n",
-                        g_fireflySetpointF, spRaw, roomRaw);
+                        g_activeSetpointF != 0 ? g_activeSetpointF : g_fireflySetpointF, spRaw, roomRaw);
         }
       }
     } else if (g_liveHeatOn) {
       g_liveHeatOn = false;
       g_liveOffSinceMs = now;
-      Serial.println("[BRIDGE] HEAT OFF (Firefly OFF / cooling / stale / settle)");
+      Serial.println("[BRIDGE] HEAT OFF (Firefly OFF / cooling / stale / setpoint hold)");
     }
     return;
   }
@@ -1233,13 +1456,13 @@ void servicePeriodic(uint32_t now) {
             g_liveHeatOn = true;
             recordControlChange(now);
             Serial.printf("[BRIDGE] HEAT ON setpoint=%u F spRaw=%u roomRaw=%u\n",
-                          g_fireflySetpointF, spRaw, roomRaw);
+                          g_activeSetpointF != 0 ? g_activeSetpointF : g_fireflySetpointF, spRaw, roomRaw);
           }
         }
       } else if (g_liveHeatOn) {
         g_liveHeatOn = false;
         g_liveOffSinceMs = now;
-        Serial.println("[BRIDGE] HEAT OFF (Firefly OFF / cooling / stale / settle)");
+        Serial.println("[BRIDGE] HEAT OFF (Firefly OFF / cooling / stale / setpoint hold)");
       }
       heat = g_liveHeatOn;
     } else {
@@ -1418,6 +1641,11 @@ void startLiveRun(bool restored) {
   g_liveIdleSinceMs = now;
   g_liveColdStart = !heaterStatusHeard(now, HEATER_STALE_MS);
   g_cmdRunLatch = false;
+  g_activeSetpointF = g_fireflySetpointF;
+  g_pendingSetpointF = g_fireflySetpointF;
+  g_setpointHoldActive = false;
+  g_offHoldActive = false;
+  g_holdPrevMode = g_fireflyDesiredMode;
   g_lastMcpRetryMs = now;
   g_lastTwaiRetryMs = now;
   last_heartbeat_ms = now - HEARTBEAT_MS;
@@ -1868,6 +2096,8 @@ void serviceLiveIssues(uint32_t now) {
     Serial.printf("[LIVE] Issues changed. 250k issue=%d (%s) 500k issue=%d (%s)\n",
                   i250 ? 1 : 0, m250, i500 ? 1 : 0, m500);
   }
+  if (i250 && !g_issue250) logError(ERR_250K_LOST, m250);
+  if (i500 && !g_issue500) logError(ERR_500K_ISSUE, m500);
   g_liveHold = holdNow;
   g_issue250 = i250;
   g_issue500 = i500;
@@ -2206,8 +2436,18 @@ void printData(const uint8_t* data, uint8_t dlc) {
 
 void updateFireflySetpoint(uint16_t newTempF, uint32_t now) {
   g_setpointRxMs = now;
-  if (!g_hasFireflySetpoint || newTempF != g_fireflySetpointF) {
-    g_fireflySetpointF = newTempF;
+  if (!g_fireflyRequestedSetpointValid || newTempF != g_fireflyRequestedSetpointF) {
+    g_fireflyRequestedSetpointValid = true;
+    g_fireflyRequestedSetpointF = newTempF;
+    uint16_t usedF = newTempF;
+    if (newTempF < OEM_MIN_SETPOINT_F || newTempF > OEM_MAX_SETPOINT_F) {
+      usedF = (newTempF < OEM_MIN_SETPOINT_F) ? OEM_MIN_SETPOINT_F : OEM_MAX_SETPOINT_F;
+      char detail[ERR_DETAIL_MAX];
+      snprintf(detail, sizeof(detail), "Firefly %uF, using %uF", newTempF, usedF);
+      logError(ERR_SETPOINT_RANGE, detail);
+      Serial.printf("[FIREFLY] %s\n", detail);
+    }
+    g_fireflySetpointF = usedF;
     g_hasFireflySetpoint = true;
     g_setpointLastChangedMs = now;
     Serial.printf("[FIREFLY] Setpoint -> %u F\n", g_fireflySetpointF);
@@ -2325,6 +2565,7 @@ bool isBufferError(const char* message) {
 
 void addError(const char* message) {
   g_totalErrorCount++;
+  logError(ERR_OTHER, message);
   if (strcmp(message, g_lastErrText) == 0) {
     g_lastErrRepeatCount++;
     snprintf(g_lastActionMsg, sizeof(g_lastActionMsg),
@@ -2529,6 +2770,35 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
+  if (cmdWord == "errlog") {
+    serialPrintf("[ERRLOG] %u entries, boot %u:",
+                 static_cast<unsigned>(g_errLogCount), static_cast<unsigned>(g_errBoot));
+    for (size_t i = 0; i < g_errLogCount; ++i) {
+      const ErrorLogEntry& e = g_errLog[i];
+      char line[160];
+      snprintf(line, sizeof(line),
+               "[ERRLOG] #%u %s x%u | boot %u | first +%lus | last +%lus | %s",
+               static_cast<unsigned>(i + 1), errorLogName(e.id),
+               static_cast<unsigned>(e.count), static_cast<unsigned>(e.boot),
+               static_cast<unsigned long>(e.firstUpS > 0 ? e.firstUpS - 1 : 0),
+               static_cast<unsigned long>(e.lastUpS > 0 ? e.lastUpS - 1 : 0), e.detail);
+      serialPrint(line);
+    }
+    if (g_errLogCount == 0) serialPrint("[ERRLOG] Log is empty.");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "errclear") {
+    g_errLogCount = 0;
+    memset(g_errLog, 0, sizeof(g_errLog));
+    memset(g_errLastCallMs, 0, sizeof(g_errLastCallMs));
+    errorLogSave();
+    serialPrint("[ERRLOG] Cleared.");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
   if (cmdWord == "frames") {
     const char* target = cmdArgs.c_str();
     if (strcmp(target, "250k") == 0 || strcmp(target, "250K") == 0 ||
@@ -2639,6 +2909,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
       g_liveHeatOn = false;
       g_liveSleeping = false;
       g_liveSchedInit = false;
+      g_activeSetpointF = g_fireflySetpointF;
+      g_pendingSetpointF = g_fireflySetpointF;
+      g_setpointHoldActive = false;
+      g_offHoldActive = false;
+      g_holdPrevMode = g_fireflyDesiredMode;
       g_liveIdleSinceMs = millis();
       g_liveOffSinceMs = millis();
       saveLiveState(true);
@@ -2782,7 +3057,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "stop_all" || cmdWord == "stop_all_and_off") {
     if (g_liveMode) { serialPrint("[STOP ALL] Blocked: bridge is LIVE. Use STOP LIVE first."); serialPrint("[SERIAL] ok=0"); return; }
     const bool sendOff = (cmdWord == "stop_all_and_off");
-    const bool heatRunning = (phase == Phase::Running);
+    // A test that turned on heat must stop like an OEM shutdown: keep sending
+    // OFF + heartbeat until the heater reports plain IDLE (7 min limit).
+    // Tests that did not turn on heat send no stop frame.
+    const bool heatRunning = (phase == Phase::Running && g_heatTestRunning);
     const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || heatRunning || (phase == Phase::Hello);
     g_simCoolingTest = false;
     if (g_mcpTestActive) {
@@ -2793,6 +3071,16 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_mcpListening = false;
     g_mcpFiltered = false;
     mcpResetToIdle();
+    if (heatRunning) {
+      beginStopping("operator stop all");
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "%s", sendOff ? "stop_all_and_off" : "stop_all");
+      g_lastTestOk = true;
+      g_lastTestMs = millis();
+      setActionMsg("Heat test stopped. Sending OFF until the heater reports IDLE.");
+      serialPrint("[STOP ALL] OK: heat test stopped. Sending OFF until heater reports IDLE (normal shutdown).");
+      serialPrint("[SERIAL] ok=1");
+      return;
+    }
     twaiResetToIdle();
     if (phase == Phase::Running || phase == Phase::Hello) {
       clearTxQueue();
@@ -2800,8 +3088,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_heatTestRunning = false;
     g_heatSetpointRaw = 0;
-    // stop_all never transmits. stop_all_and_off also queues the 500k OFF group
-    // (the user answers Yes to "send a stop frame?" in the UI prompt).
+    // No-heat tests stopped: no frame. (stop_all_and_off keeps its old one-shot
+    // OFF probe for direct API use.)
     if (sendOff) queueCommandGroup(false, 0, 0);
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "%s", sendOff ? "stop_all_and_off" : "stop_all");
     g_lastTestOk = true;
@@ -2809,12 +3097,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
     if (sendOff) {
       setActionMsg("Stopped all tests and sent the 500k stop (OFF) frame.");
       serialPrint("[STOP ALL] OK: stopped all tests and queued the 500k stop (OFF) frame.");
-    } else if (heatRunning) {
-      setActionMsg("Stopped all tests. No frame was sent; the heater state was not changed.");
-      serialPrint("[STOP ALL] OK: stopped all tests. No frame sent. The heater may still be in its last state.");
     } else {
-      setActionMsg(any ? "Stopped all tests and listening." : "Nothing was running. All tests are stopped.");
-      serialPrint(any ? "[STOP ALL] OK: stopped all tests and listening." : "[STOP ALL] OK: nothing was running. All tests are stopped.");
+      setActionMsg(any ? "Stopped all tests and listening. No frame was sent." : "Nothing was running. All tests are stopped.");
+      serialPrint(any ? "[STOP ALL] OK: stopped all tests and listening. No frame sent." : "[STOP ALL] OK: nothing was running. All tests are stopped.");
     }
     serialPrint("[SERIAL] ok=1");
     return;
@@ -2889,9 +3174,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_heatSetpointF = g_fireflySetpointF;
     if (cmdArgs.length() > 0) {
       int spF = cmdArgs.toInt();
-      if (spF >= 45 && spF <= 99) {
-        g_heatSetpointF = static_cast<uint16_t>(spF);
+      if (spF < (int)OEM_MIN_SETPOINT_F || spF > (int)OEM_MAX_SETPOINT_F) {
+        const int clampedF = spF < (int)OEM_MIN_SETPOINT_F ? (int)OEM_MIN_SETPOINT_F : (int)OEM_MAX_SETPOINT_F;
+        char detail[ERR_DETAIL_MAX];
+        snprintf(detail, sizeof(detail), "Test %dF, using %dF", spF, clampedF);
+        logError(ERR_SETPOINT_RANGE, detail);
+        spF = clampedF;
       }
+      g_heatSetpointF = static_cast<uint16_t>(spF);
     }
     setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
     g_heatSetpointRaw = setpointRaw;
@@ -3050,6 +3340,40 @@ void handleRoot() {
   server.send_P(200, "text/html; charset=utf-8", HOME_HTML);
 }
 
+void handleErrLog() {
+  String json;
+  json.reserve(512 + g_errLogCount * 130);
+  json += "{\"boot\":";
+  json += g_errBoot;
+  json += ",\"count\":";
+  json += static_cast<unsigned>(g_errLogCount);
+  json += ",\"entries\":[";
+  for (size_t i = 0; i < g_errLogCount; ++i) {
+    const ErrorLogEntry& e = g_errLog[i];
+    if (i > 0) json += ",";
+    json += "{\"name\":\"";
+    json += errorLogName(e.id);
+    json += "\",\"count\":";
+    json += static_cast<unsigned>(e.count);
+    json += ",\"boot\":";
+    json += static_cast<unsigned>(e.boot);
+    json += ",\"firstUpS\":";
+    json += static_cast<unsigned long>(e.firstUpS > 0 ? e.firstUpS - 1 : 0);
+    json += ",\"lastUpS\":";
+    json += static_cast<unsigned long>(e.lastUpS > 0 ? e.lastUpS - 1 : 0);
+    json += ",\"detail\":\"";
+    for (const char* p = e.detail; *p != '\0'; ++p) {
+      const char c = *p;
+      if (c == '"' || c == '\\') json += '\\';
+      json += c;
+    }
+    json += "\"}";
+  }
+  json += "]}";
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
 void handleDebug() {
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "text/html; charset=utf-8", DEBUG_HTML);
@@ -3184,8 +3508,10 @@ void handleStatus() {
   }
 
   uint32_t settleRemS = 0;
-  if (g_hasFireflySetpoint && (now - g_setpointLastChangedMs) < SETPOINT_SETTLE_MS) {
-    settleRemS = (SETPOINT_SETTLE_MS - (now - g_setpointLastChangedMs) + 999UL) / 1000UL;
+  if (g_offHoldActive) {
+    settleRemS = (OFF_SETTLE_MS - (now - g_offHoldStartMs) + 999UL) / 1000UL;
+  } else if (g_setpointHoldActive) {
+    settleRemS = (SETPOINT_SETTLE_MS - (now - g_setpointHoldStartMs) + 999UL) / 1000UL;
   }
 
   char framesJson[700];
@@ -3960,16 +4286,6 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <button id="liveBtn250k" class="btn-live" onclick="act('golive')">GO LIVE</button>
 </div>
 
-<div id="stopModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:50;align-items:center;justify-content:center">
-  <div style="background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;max-width:360px">
-    <p style="color:#f3f4f6;font-size:14px">The last test was Test Live HEAT. Do you want to send a stop (OFF) frame to the heater too?</p>
-    <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn-live" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px" onclick="stopAllAnswer(true)">Yes — send stop frame</button>
-      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="stopAllAnswer(false)">No — no frame</button>
-    </div>
-  </div>
-</div>
-
 <div class="card">
   <h3>MCP2515 (250k) Self-Test</h3>
   <p id="mcpTestDesc">Runs init attempts for 15s. After 10 consecutive failures it tries reset, CS toggle, flag clear, and 100k/500k/1M/10M SPI recovery.</p>
@@ -4043,19 +4359,7 @@ async function act(cmd){
 function el(id){return document.getElementById(id);}
 let lastStatus = null;
 function stopAll(){
-  if(lastStatus && lastStatus.heatTestRunning === 'true'){
-    const m = document.getElementById('stopModal'); if(m) m.style.display = 'flex';
-    return;
-  }
   act('stop_all');
-}
-async function stopAllAnswer(sendFrame){
-  const m = document.getElementById('stopModal'); if(m) m.style.display = 'none';
-  const d = document.getElementById('cmdResult250k');
-  if(d){ d.className='result none'; d.textContent='Stopping all...'; }
-  const j = await postCmd(sendFrame ? 'stop_all_and_off' : 'stop_all');
-  showCmdResult('cmdResult250k', j);
-  refresh();
 }
 function fmtAge(ms){
   const n = Number(ms);
@@ -4258,16 +4562,6 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <button id="liveBtn500k" class="btn-live" onclick="act('golive')">GO LIVE</button>
 </div>
 
-<div id="stopModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:50;align-items:center;justify-content:center">
-  <div style="background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;max-width:360px">
-    <p style="color:#f3f4f6;font-size:14px">The last test was Test Live HEAT. Do you want to send a stop (OFF) frame to the heater too?</p>
-    <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="stopAllAnswer(true)">Yes — send stop frame</button>
-      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="stopAllAnswer(false)">No — no frame</button>
-    </div>
-  </div>
-</div>
-
 <div id="noAckModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:60;align-items:center;justify-content:center">
   <div style="background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;max-width:380px">
     <h3 style="color:#fecaca;margin-top:0">No frame ACK</h3>
@@ -4306,7 +4600,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
   <button id="stopAllBtn500k" class="btn-warn" onclick="stopAll()">Stop all (no TX)</button>
   <div style="display:flex;gap:8px;align-items:center">
-    <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
+    <input type="number" id="heatSetpointF" min="57" max="97" value="80" style="width:70px" title="Heater range 57-97 F">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
   </div>
   <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
@@ -4367,19 +4661,7 @@ function hasAge(ms){
 let lastStatus = null;
 let lastNoAckSeq = null;
 function stopAll(){
-  if(lastStatus && lastStatus.heatTestRunning === 'true'){
-    const m = document.getElementById('stopModal'); if(m) m.style.display = 'flex';
-    return;
-  }
   act('stop_all');
-}
-async function stopAllAnswer(sendFrame){
-  const m = document.getElementById('stopModal'); if(m) m.style.display = 'none';
-  const d = document.getElementById('cmdResult500k');
-  if(d){ d.className='result none'; d.textContent='Stopping all...'; }
-  const j = await postCmd(sendFrame ? 'stop_all_and_off' : 'stop_all');
-  showCmdResult('cmdResult500k', j);
-  refresh();
 }
 el('heatSetpointF').addEventListener('input', function(){
   el('heatSpVal').textContent = this.value;
@@ -4430,7 +4712,7 @@ async function refresh(){
       const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       let suffix;
-      if(s.lastTestCmd === 'stop_all') suffix = ' — PASS: all tests stopped. No frame was sent.';
+      if(s.lastTestCmd === 'stop_all') suffix = ' — PASS: all tests stopped (heat tests send OFF until idle).';
       else if(s.lastTestCmd === 'stop_all_and_off') suffix = ' — PASS: all tests stopped and the 500k OFF stop frame was queued.';
       else suffix = ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.';
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
@@ -4818,6 +5100,7 @@ void setup() {
 
   loadApSettings();
   loadLiveState();
+  errorLogBegin();
 
   // Bring the AP up before CAN initialization so it is available during
   // lengthy MCP2515/TWAI startup diagnostics and recovery attempts.
@@ -4863,6 +5146,7 @@ void setup() {
   server.on("/test-500k", HTTP_GET, handleTest500k);
   server.on("/mcp-safety", HTTP_GET, handleMcpSafety);
   server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/errlog", HTTP_GET, handleErrLog);
   server.on("/api/settings", HTTP_GET, handleSettings);
   server.on("/settings", HTTP_GET, handleSettingsPage);
   server.on("/settings/save", HTTP_POST, handleSettingsSave);
@@ -4893,6 +5177,7 @@ void loop() {
   // Only read MCP2515 error flags when the chip is actually in use. Otherwise
   // an uninitialized chip can return 0xFF and add false error counts.
   if (g_liveMode || g_mcpListening || g_mcpTestActive) checkErrorFlags(now);
+  serviceFireflyHolds(now);
   serviceLiveIssues(now);
   serviceLiveSleep(now);
   serviceSafety(now);

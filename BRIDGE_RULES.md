@@ -59,7 +59,12 @@ The Firefly sends many messages. The bridge uses three of them.
 - **Thermostat mode and setpoint** (message `1FFE2`).
   The mode is a small number: 0 = OFF, 1 = COOL, 2 = HEAT. Other values
   (AUTO, FAN ONLY, AUX HEAT) are treated as "not heater heat". The heat
-  setpoint is in whole degrees Fahrenheit and is kept between 45 and 99 °F.
+  setpoint is in whole degrees Fahrenheit. The heater range is 57 to 97 °F
+  (14 to 36 °C, the EasyStart Pro air heat range). A Firefly value outside
+  that range is clamped to 57 or 97 °F. The clamped value is used as a valid
+  setpoint, and a warning goes to the error log (Rule 20). This keeps the
+  heater inside its allowed range. TODO later: tell the Firefly that its
+  setpoint was not accepted. (Rule review 2026-12-24.)
 - **Room temperature** (message `1FF9C`).
   The room temperature is converted to the scale the heater uses.
   A message that says "sensor not fitted" is ignored.
@@ -126,12 +131,36 @@ means no heat.
 - The heater answers with a status message (`0x2C4`) and a heartbeat
   (`0x625`). The status says the heater state, a sub-state, and a fault code.
 
-## Rule 5 — Wait 30 seconds after a setpoint change
+## Rule 5 — Setpoint and OFF settle
 
-When the user changes the setpoint on the Firefly, the bridge waits until the
-new setpoint has been steady for 30 seconds. During that time it does not
-start heat. It sends OFF instead. This lets the user finish pressing buttons
-before the heater acts.
+Setpoint change, while LIVE and the Firefly says HEAT:
+
+- Keep sending the same frames as before for 30 seconds. Do not send OFF
+  during those 30 seconds.
+- If heating is on, keep sending HEAT with the old setpoint for 30 seconds.
+- If heat is not on yet (12 second OFF gap or rate limit), keep sending OFF.
+  Do not start heat with the old setpoint.
+- If the Firefly setpoint changes again inside 30 seconds, the 30 second timer
+  restarts. The old setpoint stays in use.
+- After 30 seconds with no change, use the new setpoint. If HEAT was on, turn
+  HEAT off first. Send OFF for the normal 12 second OFF gap, then send HEAT
+  with the new setpoint (Rule 6).
+- Setpoint changes while the Firefly is OFF, cooling, or not LIVE do not
+  start any timer. They are only recorded. When the Firefly later says HEAT,
+  the latest setpoint is used at once (subject to the OFF gap, rate limit, and
+  Rule 9). This matches the OEM, which needs a manual OFF before a new
+  setpoint and run time.
+
+Firefly OFF, while LIVE and heat was requested:
+
+- Firefly OFF is different from a setpoint change, but it also settles.
+  Keep sending the same frames as before for 15 seconds.
+- If the Firefly returns to HEAT inside 15 seconds, nothing changes.
+- After 15 seconds of steady OFF, accept OFF: stop HEAT and send OFF.
+- A Firefly OFF is rate limited by this 15 second settle, so fast accidental
+  presses do not make a burst of conflicting commands.
+- Cooling and stale data are not delayed by this 15 second settle. They turn
+  heat off at once (Rules 7 and 9).
 
 ## Rule 6 — Always turn the heater off before a new setpoint
 
@@ -139,7 +168,8 @@ The heater must first get an OFF command before it gets a new HEAT command
 with a different setpoint. The old controller waited at least 7 seconds after
 the OFF message went out. The bridge notes use a 12 second wait. The bridge
 sends OFF again and again during the whole wait, so OFF always comes at least
-12 seconds before HEAT.
+12 seconds before HEAT. The OEM needs a manual OFF before a new setpoint and
+run time; the bridge's 30 second setpoint hold and OFF gap keep that shape.
 
 ## Rule 7 — Cooling turns the heater off
 
@@ -248,11 +278,15 @@ quiet and resets the CAN hardware.
 - **Listen 250k Filtered / Listen 250k**: listen-only on the Firefly bus. No
   sending.
 
-## Rule 15 — Stop and cancel never send a message
+## Rule 15 — Stopping tests
 
-Pressing Stop, Cancel or Stop All never sends a CAN message. Only buttons
-labelled as sending may send. One exception: while live heat is running, Stop
-All asks "send a stop frame too?" If the user says yes, the OFF group is sent.
+- Tests that do not turn on heat: Stop, Cancel, Stop All and Test OFF cancel
+the test and send no frame. Only buttons labelled as sending may send.
+- Exception: any test that turns on heat (`Test Live HEAT`, serial `HEAT`).
+  STOP and STOP ALL must send OFF like a normal OEM shutdown: stop HEAT,
+  keep sending OFF and heartbeat until the heater reports plain IDLE, or
+  7 minutes pass. No Yes/No popup is shown; the OFF shutdown always runs.
+  (User decision 2026-12-24.)
 
 ## Rule 16 — A missing heater reply is shown, not hidden
 
@@ -323,6 +357,23 @@ When the user presses GO LIVE:
   0), or 7 minutes pass. Then it stops sending.
 - After Force OFF finishes, new HEAT commands are delayed 30 seconds.
 
+## Rule 20 — Error log
+
+- The bridge keeps a persistent error log in NVS (namespace `elog`). It
+  survives reboot, flash and power loss.
+- It keeps up to 100 entries. When full, the oldest entry is dropped.
+- Each entry has: error name, detail text, count, boot number, first seen
+  time, and last seen time. Times are seconds since boot plus the boot
+  number (the board has no clock).
+- The same error does not add a new entry. After a rate limit of 60 seconds,
+  a repeat adds 1 to the count and updates the last seen time and boot.
+  Repeats inside 60 seconds are ignored (rate limit).
+- Hooks: setpoint out of range (with Firefly value and used value), heater
+  fault stop, 250k Firefly loss/hold, 500k bus issue, and other `addError`
+  messages.
+- Read it with serial `errlog`, `GET /api/errlog`, or clear it with serial
+  `errclear`. The log prints `[ERRLOG] ...` lines on serial when it changes.
+
 ---
 
 ## What the code does now
@@ -333,7 +384,7 @@ and compiling, not by running it on a real Firefly and heater.
 
 **Matches the rules:**
 
-- Rules 1 to 19 are in the code (Rule 19 is the new Force OFF button).
+- Rules 1 to 20 are in the code (Rule 19 is the Force OFF button, Rule 20 is the error log).
 - Rule 4: LIVE now uses a microsecond transmit scheduler. Heartbeat every
   100 ms; command group every 200 ms about 10 ms later; group frames 0.5 ms
   apart; burst frames 0.85 ms apart; status burst 4 identical frames 150 ms
@@ -373,6 +424,20 @@ and compiling, not by running it on a real Firefly and heater.
 - Stop timeout is 420 seconds (7 minutes).
 - `HEAT` and `test_heat` require plain idle (sub-state `0x00`).
 - LIVE gives the Firefly bus 5 seconds after GO LIVE for its first frames.
+
+**Round 2 rule review (2026-12-24, applied in code, not flashed):**
+
+- Rule 3: setpoint clamped to 57 to 97 °F / raw 140 to 360. Out-of-range
+  Firefly values are logged and the clamped value is used as valid. Test
+  window min/max is now 57/97 °F.
+- Rule 5: 30 second setpoint hold keeps the old frames. Firefly OFF has a
+  15 second settle. Setpoint changes while not LIVE + HEAT do not start a
+  timer.
+- Rule 15: a heat test stopped by STOP or STOP ALL sends OFF until plain
+  IDLE (OEM shutdown). Tests that never turned on heat send no stop frame.
+  The old Stop All Yes/No popup is removed.
+- Rule 20: persistent error log (100 entries, NVS, `errlog` / `errclear`,
+  `/api/errlog`).
 
 **Decisions made on 2026-12-24 (from the rule review):**
 
