@@ -112,6 +112,15 @@ means no heat.
   groups, 150 ms apart, starting about 2 s after GO LIVE (or restored
   LIVE), like the OEM. Frames inside a group are about 0.85 ms apart. It
   is NOT sent on wake attempts. (Applied 2026-12-24 from round 1.)
+- Wake burst after a quiet bus (applied 2026-12-24 from round 1): when the
+  bridge starts to send in LIVE (GO LIVE or wake from idle sleep) and no
+  500k frame was seen or sent for 2 s, and no fresh 0x2C4 in the last 2 s,
+  it sends 0x60D flat out for 87 ms (OEM: 327 frames in 86.5 to 86.9 ms).
+  It is time based, not frame count based. The code feeds frames as the TWAI
+  TX queue frees, does not block the main loop, and drops un-ACKed frames
+  when 87 ms is over. Right after the burst: OFF group and first 0x65 burst
+  at once, heartbeat 10 ms later, next group about 120 ms later. No burst
+  when the heater is already awake (1324).
 - The heater answers with a status message (`0x2C4`) and a heartbeat
   (`0x625`). The status says the heater state, a sub-state, and a fault code.
 

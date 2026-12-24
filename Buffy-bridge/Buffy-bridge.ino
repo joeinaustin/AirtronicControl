@@ -145,6 +145,8 @@ constexpr uint32_t COMMAND_MS = 200;
 constexpr uint32_t STATUS_BURST_MS = 38500;   // OEM round 1: 38.1 to 38.9 s between bursts
 constexpr uint32_t STATUS_FRAME_GAP_MS = 150;
 constexpr uint32_t STATUS_FIRST_BURST_US = 100000; // OEM: first 065 burst about 0.1 s after start/wake
+constexpr uint32_t LIVE_WAKE_BURST_US = 87000;  // OEM: 327 x 0x60D in 86.5 to 86.9 ms
+constexpr uint32_t BUS_QUIET_MS = 2000;         // OEM burst only after a quiet bus
 // OEM timing from the round 1 captures (2026-12-24).
 constexpr uint32_t LIVE_INIT_DELAY_MS = 2000;   // config set starts about 1.95 s after first frame
 constexpr uint32_t LIVE_IDLE_SLEEP_MS = 10000;  // stop all 500k TX when idle like the OEM
@@ -312,6 +314,11 @@ static uint32_t g_otherCtrlLastMs = 0;    // controller frames heard from anothe
 static uint32_t g_heatBlockUntilMs = 0;   // hold HEAT after 250k return / Force OFF
 static bool g_wakeActive = false;
 static uint32_t g_wakeStartMs = 0;
+static bool g_wakeBurstActive = false;   // OEM quiet-bus 0x60D wake burst
+static uint32_t g_wakeBurstEndUs = 0;
+static uint32_t g_wakeBurstSent = 0;
+static uint32_t g_wakeBurstStartMs = 0;
+static uint32_t g_500kBusLastMs = 0;     // last frame seen or sent on the 500k bus
 static bool g_forceOffActive = false;
 static uint32_t g_forceOffStartMs = 0;
 static uint8_t g_bootBurstLeft = 0;      // GO LIVE init: 4 groups, 150 ms apart
@@ -651,6 +658,7 @@ void receiveFireflyFrames() {
     uint32_t id = rxMsg.identifier;
     uint32_t now = millis();
     if ((rxMsg.flags & TWAI_MSG_FLAG_RTR) != 0) continue; // skip remote frames just in case
+    g_500kBusLastMs = now;                           // any 500k frame = bus not quiet
     if (id == 0x625) last_alive_ms = now;            // heater alive
     if (id == 0x2C4) decodeFireflyFrame(rxMsg);       // heater status
     if (id == 0x625 || id == 0x2C4) g_lastHeaterFrameMs = now;
@@ -929,6 +937,7 @@ bool sendLiveFrame(uint32_t id, const uint8_t* d, uint8_t dlc, const char* label
     tx_failures = 0;
     g_500kTxCount++;
     g_500kLastTxMs = nowMs;
+    g_500kBusLastMs = nowMs;
     recordRecentTx(id, dlc, m.data, nowMs);
     return true;
   }
@@ -945,8 +954,9 @@ bool sendLiveFrame(uint32_t id, const uint8_t* d, uint8_t dlc, const char* label
 // OEM heartbeat payload. Steady: 0D 10 79 AC 0A 20 70 00. Cold start after
 // GO LIVE into a silent heater: 10 78 for 4.0 s, 11 78 for 6.1 s, 11 79 for
 // 1.8 s, then steady 10 79.
-void sendLiveHeartbeat() {
-  uint8_t hb[8] = {0x0D, 0x10, 0x79, 0xAC, 0x0A, 0x20, 0x70, 0x00};
+void fillLiveHeartbeat(uint8_t hb[8]) {
+  static const uint8_t base[8] = {0x0D, 0x10, 0x79, 0xAC, 0x0A, 0x20, 0x70, 0x00};
+  memcpy(hb, base, 8);
   if (g_liveColdStart) {
     const uint32_t elapsed = millis() - g_liveStartMs;
     if (elapsed < HB_COLD_A_MS) {
@@ -957,7 +967,32 @@ void sendLiveHeartbeat() {
       hb[1] = 0x11; hb[2] = 0x79;
     }
   }
+}
+
+void sendLiveHeartbeat() {
+  uint8_t hb[8];
+  fillLiveHeartbeat(hb);
   sendLiveFrame(0x60D, hb, 8, "0x60D");
+}
+
+// One 0x60D frame for the wake burst. Non-blocking: returns false when the
+// TWAI TX queue is full or the driver is not ready. No failure count/reset.
+bool sendLiveWakeBurstFrame() {
+  if (!g_fireflyTwaiReady) return false;
+  uint8_t hb[8];
+  fillLiveHeartbeat(hb);
+  twai_message_t m{};
+  m.identifier = 0x60D;
+  m.data_length_code = 8;
+  m.flags = 0;
+  memcpy(m.data, hb, 8);
+  if (twai_transmit(&m, 0) != ESP_OK) return false;
+  const uint32_t nowMs = millis();
+  g_500kTxCount++;
+  g_500kLastTxMs = nowMs;
+  g_500kBusLastMs = nowMs;
+  recordRecentTx(0x60D, 8, m.data, nowMs);
+  return true;
 }
 
 // OEM: the room word in 054 and 065 stays fixed between 065 bursts and
@@ -1050,7 +1085,54 @@ void serviceLiveTx(uint32_t nowArg) {
     g_latchedRoomRaw = controlRoomFresh(millis()) ? g_fireflyRoomRaw : 0xFFFE;
     g_statusLeft = 0;
     g_initGroupActive = false;
+    g_wakeBurstActive = false;
     g_liveSchedInit = true;
+    // OEM wake burst: when the 500k bus was quiet for 2 s and no fresh heater
+    // status is heard, send 0x60D flat out for 87 ms before normal traffic.
+    const uint32_t startMs = millis();
+    const bool busQuiet = (g_500kBusLastMs == 0) ||
+                          ((startMs - g_500kBusLastMs) >= BUS_QUIET_MS);
+    if (busQuiet && !heaterStatusHeard(startMs, BUS_QUIET_MS)) {
+      g_wakeBurstActive = true;
+      g_wakeBurstEndUs = nowUs + LIVE_WAKE_BURST_US;
+      g_wakeBurstSent = 0;
+      g_wakeBurstStartMs = startMs;
+      Serial.println("[LIVE] Quiet bus: start 87 ms 0x60D wake burst like OEM.");
+      return;
+    }
+  }
+  if (g_wakeBurstActive) {
+    nowUs = micros();
+    if (static_cast<int32_t>(nowUs - g_wakeBurstEndUs) < 0) {
+      for (uint8_t guard = 0; guard < 16; guard++) {
+        if (static_cast<int32_t>(micros() - g_wakeBurstEndUs) >= 0) break;
+        if (!sendLiveWakeBurstFrame()) break;   // queue full: next loop
+        g_wakeBurstSent++;
+      }
+      return;
+    }
+    // Burst time is over. Drop any frame that got no ACK so the driver does
+    // not keep retrying it into the normal traffic.
+    g_wakeBurstActive = false;
+    if (g_fireflyTwaiReady) {
+      twai_status_info_t st{};
+      if (twai_get_status_info(&st) == ESP_OK && st.msgs_to_tx > 0) {
+        twai_clear_transmit_queue();
+      }
+    }
+    Serial.printf("[LIVE] Wake burst done: %lu frames in %lu ms.\n",
+                  static_cast<unsigned long>(g_wakeBurstSent),
+                  static_cast<unsigned long>(millis() - g_wakeBurstStartMs));
+    // OEM: right after the burst send the OFF group and first 0x65 burst,
+    // then heartbeat 10 ms later and normal rhythm (next group ~120 ms later).
+    nowUs = micros();
+    sendLiveCommandGroup();
+    g_liveHbNextUs = nowUs + 10000;
+    g_liveCmdNextUs = nowUs + 120000;
+    g_statusBurstNextUs = nowUs;   // fire the 065 burst at once
+    g_statusLeft = 0;
+    g_latchedRoomRaw = controlRoomFresh(millis()) ? g_fireflyRoomRaw : 0xFFFE;
+    g_initGroupActive = false;
   }
   // If we fell far behind (pause, reset), resync instead of flooding.
   if (static_cast<int32_t>(nowUs - g_liveHbNextUs) > 300000) g_liveHbNextUs = nowUs;

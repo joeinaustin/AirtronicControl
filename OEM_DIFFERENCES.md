@@ -404,13 +404,16 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   heater ACKs these frames even when it is off/asleep. Old captures show
   198 to 330 frames: the old adapter drops frames at about 3750 frames/s;
   01 (327) and 09 (330) match the new count.
-- **Action (open):** do not copy until the user says yes. If copied, send
-  327 copies of 0x60D flat-out (about 87 ms, then the normal group and
-  100 ms heartbeat), only when the bus was quiet before (no 500k frames in
-  the last 2 s), not when the heater is already awake (1324). The ESP32
-  TWAI queue is small, so the code must feed frames as slots free and stop
-  after the count/time even if no ACK arrives. Do not copy the 065 flood;
-  it looks like a one-off controller glitch.
+- **Applied 2026-12-24 (user approved):** wake burst by time, 87 ms
+  (`LIVE_WAKE_BURST_US`), 0x60D flat out, sent only when the 500k bus was
+  quiet for 2 s (`BUS_QUIET_MS`, no RX or TX) and no fresh 0x2C4 in 2 s.
+  Trigger: GO LIVE or wake from idle sleep. Frames are fed non-blocking to
+  the small TWAI queue each loop pass (no long block of web/250k work), and
+  any un-ACKed frame is dropped at 87 ms with `twai_clear_transmit_queue()`.
+  Frame count is logged (`[LIVE] Wake burst done: N frames in M ms`) for
+  the live test. After the burst: OFF group + first 0x65 at once, heartbeat
+  10 ms later, next group +120 ms. Not flashed, not tested on hardware.
+  Still not copied: the 065 flood; it looks like a one-off controller glitch.
 
 ### F4. Heater acts on 054, not on heartbeat alone
 
@@ -471,8 +474,11 @@ Applied in code (not flashed, not tested on the real bus):
 
 Left out on purpose: fan-only `09 02`.
 
-Still open: OEM 328-frame 60D burst / one 313-frame 065 flood (F3).
-Do not guess: decide after a live bridge wake test.
+8. Quiet-bus wake burst: 0x60D flat out for 87 ms when the 500k bus was
+   quiet 2 s and no fresh 0x2C4 in 2 s (GO LIVE or wake from sleep).
+   Frame count is not fixed; duration matches the OEM. (Applied, not flashed.)
+
+Not copied: the one 313-frame 065 flood (looks like a controller glitch).
 
 Related open work: TODO 1 (cold power-up test, fault value 4) and TODO 2
 (config set 0x62, heartbeat bytes at start, command flag bit) in
