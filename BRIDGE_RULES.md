@@ -307,8 +307,15 @@ When the user presses GO LIVE:
 
 - The Bridge page always shows **FORCE HEATER OFF**, whether LIVE is on or
   not. Use it when the heater was left running and you do not know why.
-- It always asks with a warning popup. The user must press **Yes - FORCE OFF**
-  to confirm.
+- When the bridge is LIVE, the button opens a popup with three choices:
+  1. **Stop LIVE and then send OFF**: LIVE ends (saved off, passive listen),
+     then the Force OFF sequence runs.
+  2. **Continue LIVE - send OFF**: LIVE stays on. Force OFF runs; after the
+     heater is idle, normal LIVE bridging continues. New HEAT is delayed
+     30 seconds.
+  3. **Cancel**: nothing is sent.
+- When the bridge is not LIVE, the warning popup is unchanged:
+  **Cancel** / **Yes - FORCE OFF**.
 - It works even while TX is held by a bus problem. It cancels tests and listen
   mode when not LIVE.
 - After confirm, the bridge sends heartbeat and the OFF command group every
@@ -352,8 +359,10 @@ and compiling, not by running it on a real Firefly and heater.
 - Rule 18: 250k loss holds TX and shows the error. 250k return delays HEAT
   30 s. Quiet heater while off gives no popup. Another controller on the
   500k bus is detected and holds TX with an issue.
-- Rule 19: FORCE HEATER OFF button on the Bridge page, always shown, warning
-  popup with confirm, works during a hold, sends OFF until plain idle or
+- Rule 19: FORCE HEATER OFF button on the Bridge page, always shown. In
+  LIVE it offers Stop LIVE and then send OFF / Continue LIVE - send OFF /
+  Cancel (`force_off_stop` / `force_off`). Not LIVE: warning popup with
+  Yes - FORCE OFF. Works during a hold, sends OFF until plain idle or
   7 minutes, then delays HEAT 30 s.
 
 **Earlier fixes kept:**

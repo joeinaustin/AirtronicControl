@@ -65,7 +65,7 @@
 
 ### Compile and bench results (local PC)
 
-Latest builds (2026-12-24, after round 1 OEM changes 1 to 8): S3 PASS 1041599 bytes (79%), RAM 53476 (16%); C3 PASS 1141435 bytes (87%), RAM 44808 (13%). NOT flashed. Old sizes from earlier commits are kept below.
+Latest builds (2026-12-24, after round 1 OEM changes 1 to 8 and LIVE Force OFF popup): S3 PASS 1043695 bytes (79%), RAM 53476 (16%); C3 PASS 1143587 bytes (87%), RAM 44808 (13%). NOT flashed. Old sizes from earlier commits are kept below.
 
 **Round 1 OEM changes in `Buffy-bridge.ino` (2026-12-24, user approved 1 to 5; not flashed):**
 - Heartbeat: LIVE + queued heartbeat now `0D 10 79 AC 0A 20 70 00`. After GO LIVE into a silent heater, LIVE sends the cold-start handshake `10 78` 4.0 s -> `11 78` 6.1 s -> `11 79` 1.8 s -> `10 79` (if heater heard in last 5 s, starts `10 79`).
@@ -101,6 +101,8 @@ Older bench history (C3, no CAN traffic):
 - Browser pass over all pages from the user's phone/PC while connected to the bridge AP: button gating during MCP test, Stop all popup Yes/No while live heat runs, stopped-sequence blocking, Heat OFF during live heat, Settings Debug toggle colors, `/mcp-safety` rendering.
 - **Safety stop path:** the 90 s no-HEATING stop and the "stop sequence in progress" guard need a real heater/status feed (untested).
 - S3-specific: USB CDC serial port behavior, PSRAM setting, AP start, pin mapping on the actual S3 board.
+
+**LIVE Force OFF popup (2026-12-24, not flashed):** On the Bridge page, FORCE HEATER OFF while LIVE opens `forceOffLiveModal` with three choices: **Stop LIVE and then send OFF** (new command `force_off_stop`: clears LIVE state, saves live off, resets 250k to passive, then `startForceOff()`), **Continue LIVE - send OFF** (`force_off`: keeps LIVE; normal bridging resumes after idle, HEAT delayed 30 s), **Cancel** (no frame). Not LIVE keeps the old warning popup (`forceOffModal`, Cancel / Yes - FORCE OFF). `openForceOffConfirm()` reads `/api/status` to pick the popup. UI not viewed in a browser yet.
 
 ## 2. Get this on a new PC / desktop app
 

@@ -2557,8 +2557,38 @@ void processBridgeCmd(const char* cmd, const char* source) {
   }
 
   if (cmdWord == "force_off") {
+    // In LIVE: continues LIVE and resumes normal bridging after idle.
+    // Not LIVE: starts the OFF sequence from passive listen.
     startForceOff();
     serialPrint("[FORCE OFF] OK: started OFF sequence.");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "force_off_stop") {
+    // Option 1 from the LIVE Force OFF popup: stop LIVE first, then send OFF.
+    if (g_liveMode || g_phase == BridgePhase::LIVE) {
+      g_wakeActive = false;
+      g_liveSleeping = false;
+      g_heatBlockUntilMs = 0;
+      g_liveMode = false;
+      g_liveHold = false;
+      g_issue250 = false;
+      g_issue500 = false;
+      g_issue250Msg[0] = '\0';
+      g_issue500Msg[0] = '\0';
+      g_phase = BridgePhase::PASSIVE_LISTEN;
+      g_mcpListening = false;
+      g_mcpFiltered = false;
+      mcpResetToIdle();
+      saveLiveState(false);
+      clearTxQueue();
+      phase = Phase::Monitor;
+      twaiResetToIdle();
+    }
+    startForceOff();
+    setActionMsg("LIVE stopped. Force OFF running: sending OFF until heater reports idle.");
+    serialPrint("[FORCE OFF] OK: LIVE stopped; started OFF sequence.");
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -3635,6 +3665,23 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
   </div>
 </div>
 
+<div id="forceOffLiveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:60;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:560px;width:100%">
+    <h2 style="color:#fecaca;margin-top:0">WARNING: Force heater OFF - bridge is LIVE</h2>
+    <p>The bridge is LIVE and is controlling the heater. Choose what to do. OFF is sent and repeats until the heater reports idle, or 7 minutes pass.</p>
+    <ul style="color:#d1d5db;font-size:13px;margin:6px 0 10px 18px">
+      <li><b>Stop LIVE and then send OFF</b>: end LIVE and go to passive listen. OFF + heartbeat are still sent until the heater is idle.</li>
+      <li><b>Continue LIVE - send OFF</b>: keep LIVE on. After the heater is idle, normal bridging continues. New HEAT is delayed 30 seconds.</li>
+      <li><b>Cancel</b>: do nothing. No frame is sent.</li>
+    </ul>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn-sec" onclick="closeForceOffConfirm()">Cancel</button>
+      <button class="btn-red" onclick="continueLiveForceOff()">Continue LIVE - send OFF</button>
+      <button class="btn-red" onclick="stopLiveForceOff()">Stop LIVE and then send OFF</button>
+    </div>
+  </div>
+</div>
+
 <div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
 
 <script>
@@ -3662,17 +3709,33 @@ function dismissIssue(){
   const m = document.getElementById('issueModal');
   if(m) m.style.display = 'none';
 }
-function openForceOffConfirm(){
-  const m = document.getElementById('forceOffModal');
+async function openForceOffConfirm(){
+  let live = false;
+  try{
+    const r = await fetch('/api/status', {cache:'no-store'});
+    const s = await r.json();
+    live = (s.liveMode === 'true') || (s.phase === 6);
+  }catch(e){}
+  const m = document.getElementById(live ? 'forceOffLiveModal' : 'forceOffModal');
   if(m) m.style.display = 'flex';
 }
 function closeForceOffConfirm(){
-  const m = document.getElementById('forceOffModal');
-  if(m) m.style.display = 'none';
+  const a = document.getElementById('forceOffModal');
+  const b = document.getElementById('forceOffLiveModal');
+  if(a) a.style.display = 'none';
+  if(b) b.style.display = 'none';
 }
 async function confirmForceOff(){
   closeForceOffConfirm();
   await act('force_off');
+}
+async function continueLiveForceOff(){
+  closeForceOffConfirm();
+  await act('force_off');
+}
+async function stopLiveForceOff(){
+  closeForceOffConfirm();
+  await act('force_off_stop');
 }
 async function act(cmd){
   document.querySelectorAll('button:not([onclick*="test_off"])').forEach(b=>{b.classList.add('sent');b.disabled=true});
