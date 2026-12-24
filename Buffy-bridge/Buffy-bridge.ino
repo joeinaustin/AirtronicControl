@@ -523,6 +523,23 @@ bool initFireflyTwai() {
   return twai_start() == ESP_OK;
 }
 
+// 500k TWAI: stop, uninstall and install again -> known idle state:
+// NORMAL mode, 500k, accept-all, empty TX/RX queues, zero error counters,
+// out of bus-off. Aborts any frame still retrying after a no-ACK test.
+bool twaiResetToIdle() {
+  twai_stop();
+  twai_driver_uninstall();
+  g_fireflyTwaiReady = false;
+  g_fireflyTwaiReady = initFireflyTwai();
+  if (g_fireflyTwaiReady) {
+    Serial.println("[TWAI] Reset to idle (500k normal, queues clear).");
+  } else {
+    Serial.println("[TWAI] Reset to idle FAILED.");
+    addError("TWAI reset failed");
+  }
+  return g_fireflyTwaiReady;
+}
+
 void recordRecent250(uint32_t canId, uint8_t dlc, const uint8_t* data, uint32_t now) {
   for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) {
     if (g_recent250[i].id == canId) {
@@ -711,6 +728,11 @@ void pumpTx(uint32_t now) {
         }
       }
     }
+    // One-shot test finished sending its frames while idle: reset the TWAI so
+    // no un-ACKed frame keeps retrying in the driver for the next command.
+    if (tx_count == 0 && !g_liveMode && phase == Phase::Monitor) {
+      twaiResetToIdle();
+    }
     return;
   }
   Serial.printf("TX %s id=0x%03lX failed: %d\n", q.label,
@@ -720,6 +742,7 @@ void pumpTx(uint32_t now) {
     clearTxQueue();
     phase = Phase::Monitor;
     g_txFailedCount++;
+    twaiResetToIdle();
   }
 }
 
@@ -848,6 +871,7 @@ void serviceSafety(uint32_t now) {
     Serial.println("HELLO finished; monitoring only.");
     clearTxQueue();
     phase = Phase::Monitor;
+    twaiResetToIdle();
   } else if (phase == Phase::Running) {
     const char* reason = nullptr;
     if (!heaterFresh(now)) {
@@ -865,10 +889,12 @@ void serviceSafety(uint32_t now) {
                     static_cast<unsigned long>(now - stop_started_ms));
       clearTxQueue();
       phase = Phase::Monitor;
+      twaiResetToIdle();
     } else if (now - stop_started_ms >= OFF_WAIT_MAX_MS) {
       Serial.println("WARN: heater did not return to IDLE in 120 s; monitoring only.");
       clearTxQueue();
       phase = Phase::Monitor;
+      twaiResetToIdle();
     }
   }
 }
@@ -1226,26 +1252,24 @@ bool initFireflyMcp2515() {
   return mcpInitOn(*can, true);
 }
 
-// Stop the MCP2515 from receiving and ACKing when no listen/test needs it.
-// Configuration mode: the chip ignores the bus, sends no ACK and no error frames.
-void mcpStopReceiving() {
-  if (!g_mcpConfigured || !can) return;
-  can->setConfigMode();
-  can->clearRXnOVRFlags();
+// 250k MCP2515: hardware reset to a known idle state: Configuration mode,
+// filters/masks cleared, TX/RX buffers and flags cleared. The chip does not
+// receive, ACK or transmit until a test re-initializes it.
+void mcpResetToIdle() {
+  if (!can) return;
+  can->reset();
   g_mcpConfigured = false;
-  Serial.println("[MCP] Receiving stopped (Configuration mode).");
+  Serial.println("[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).");
 }
 
 // Restore NORMAL mode only if something needs the chip to receive (LIVE, listen or
-// MCP test). Otherwise leave it in Configuration mode so it stays quiet.
+// MCP test). Otherwise reset it to the idle state.
 void mcpRestoreIdleMode() {
   if (!can) return;
   if (g_liveMode || g_mcpListening || g_mcpTestActive) {
     can->setNormalMode();
   } else {
-    can->setConfigMode();
-    can->clearRXnOVRFlags();
-    g_mcpConfigured = false;
+    mcpResetToIdle();
   }
 }
 
@@ -1407,7 +1431,7 @@ void serviceMcpTest(uint32_t now) {
                     static_cast<unsigned long>(g_mcpTestAttempts), g_mcpTestRecovery,
                     g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg);
     }
-    if (!g_liveMode && !g_mcpListening) mcpStopReceiving();
+    if (!g_liveMode && !g_mcpListening) mcpResetToIdle();
     return;
   }
   if (now < g_mcpTestNextTryMs) return;
@@ -1848,6 +1872,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
         serialPrint("[SERIAL] ok=0");
         return;
       }
+      twaiResetToIdle();
     }
     // GO LIVE clears any test or blocking state first.
     g_simCoolingTest = false;
@@ -1875,15 +1900,17 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_phase = BridgePhase::PASSIVE_LISTEN;
     g_mcpListening = false;
     g_mcpFiltered = false;
-    mcpStopReceiving();
+    mcpResetToIdle();
     if (phase == Phase::Running) {
       beginStopping("operator request");
     } else if (phase == Phase::Hello) {
       clearTxQueue();
       phase = Phase::Monitor;
+      twaiResetToIdle();
     } else if (phase == Phase::Monitor) {
       clearTxQueue();
       phase = Phase::Monitor;
+      twaiResetToIdle();
     }
     saveLiveState(false);
     setActionMsg("Paused. Returned to passive listen (zero TX on 500k bus).");
@@ -1993,7 +2020,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = false;
     g_mcpFiltered = false;
-    mcpStopReceiving();
+    mcpResetToIdle();
+    twaiResetToIdle();
     if (phase == Phase::Running || phase == Phase::Hello) {
       clearTxQueue();
       phase = Phase::Monitor;
@@ -2050,7 +2078,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = false;
     g_mcpFiltered = false;
-    mcpStopReceiving();
+    mcpResetToIdle();
     if (phase == Phase::Running) {
       beginStopping("operator OFF");
     } else {
@@ -2224,7 +2252,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_mcpTestActive = false;
     g_mcpListening = false;
     g_mcpFiltered = false;
-    mcpStopReceiving();
+    mcpResetToIdle();
+    twaiResetToIdle();
     g_phase = BridgePhase::PASSIVE_LISTEN;
     g_bussesConfirmed = false;
     phase = Phase::Monitor;
