@@ -3,9 +3,9 @@
 **Purpose:** Full handoff for the Buffy-Bridge work. A new chat, another computer, or the desktop app must be able to continue from this file alone, using GitHub.
 
 - Repository: `https://github.com/joeinaustin/AirtronicControl`
-- Working branches: `buffy-v6` and `freebuff/31b9e05d17e70916e3848f19` (same commits, both pushed)
-- Last code commit: `aaa3f6d` (this doc edit is the next commit; check `git log --oneline -1` for the tip)
-- `main` is unchanged. Merge or open a pull request when the user wants it on `main`.
+- Working branches: `main`, `buffy-v6`, and `freebuff/31b9e05d17e70916e3848f19` — all point to the same commits and are pushed.
+- Latest code commit: `aaa3f6d`; the branch tips are this doc commit — check `git log --oneline -1`.
+- `main` now contains the Buffy-Bridge v6 work (fast-forward merge of `buffy-v6`, approved by the user on 2026-12-24).
 - Last updated: 2026-12-24
 - Active sketch: `Buffy-bridge/Buffy-bridge.ino` (copy of `Kilo-bridge-2ndtry/`, which was left untouched)
 - Do not edit `Kilo-bridge-2ndtry/` or `COMPUTER_TRANSFER.md` for Buffy work. Edit only `Buffy-bridge/` and this file.
@@ -188,11 +188,11 @@ Safety reminders on a live bus: keep Stop all / STOP LIVE within reach; never le
 3. 500k ACK-present case and the 90 s no-HEATING safety stop are untested on a real heater.
 4. Test TX RULE / ACK RULE / flash rule stay in force.
 5. Decide on GO LIVE during a running test: it stays enabled and cancels the test. User has not asked to change it.
-6. When done, update this file first, commit, push `buffy-v6` and `freebuff/31b9e05d17e70916e3848f19`, and offer a PR to `main` if the user wants it merged.
+6. When done, update this file first, commit, push `main`, and keep `buffy-v6` and `freebuff/31b9e05d17e70916e3848f19` in step with `main` (or push them if they are the working branches).
 
 ## 8. Quick checklist on a new PC / desktop app
 
-1. `git fetch` and switch to `buffy-v6` (or `freebuff/31b9e05d17e70916e3848f19`); confirm `git log --oneline -1` shows the tip from this file.
+1. `git fetch` and switch to `main` (or `buffy-v6` / `freebuff/31b9e05d17e70916e3848f19`; all three are the same); confirm `git log --oneline -1` shows the tip from this file.
 2. Read this file, then `Buffy-bridge/README.md`.
 3. Install/open Arduino IDE with `esp32:esp32` core and `autowp/autowp-mcp2515@1.3.1`; open `Buffy-bridge/Buffy-bridge.ino`.
 4. Select ESP32S3 Dev Module (USB CDC On Boot: Enabled, Hardware CDC and JTAG, Flash 4MB, PSRAM QSPI PSRAM, 115200). Compile; fix errors if any.

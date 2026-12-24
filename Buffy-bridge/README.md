@@ -191,7 +191,8 @@ see the last raw EFLG byte. RX overflows are counted separately.
 ## Git
 
 Repository: `https://github.com/joeinaustin/AirtronicControl`. Buffy-Bridge
-v6 is committed on branch `buffy-v6` (merged to `main` later if the user wants).
+v6 is on `main` (merged from `buffy-v6` on 2026-12-24); branches `buffy-v6`
+and `freebuff/31b9e05d17e70916e3848f19` point to the same commits.
 The build notes in `BUILD_ESP32S3.md` name the S3; the sketch also builds and
 runs on ESP32-C3. Transfer between computers with Git only; see
 `COMPUTER_TRANSFER_BUFFY.md`.
