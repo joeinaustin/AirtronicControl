@@ -272,6 +272,14 @@ quiet and resets the CAN hardware.
   ambient rate), the test stops, turns heat off with the normal OFF-until-idle
   shutdown, and shows a warning popup (also on `/test-500k`) that explains
   why. (Rule review point 5, 2026-12-24.)
+- **GO LIVE during a heat test:** the web UI shows a popup with two choices:
+  Cancel (stay in the test, no change) or Stop heat test, then LIVE pending.
+  The second choice stops the heat test with the normal OFF-until-idle
+  shutdown, then starts LIVE by itself when the stop finishes. While the
+  stop runs, the Bridge page shows `LIVE PENDING - TEST STOP` and a
+  `LIVE PENDING` badge, and the GO LIVE button is disabled. `/api/status` has
+  `livePending`. STOP LIVE, STOP ALL, Test OFF or Force OFF cancels the
+  pending LIVE. (Rule review point 7, 2026-12-24.)
 - **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
 - **Heat OFF** / `send_off`: sends the OFF command group.
 - **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
@@ -446,6 +454,10 @@ and compiling, not by running it on a real Firefly and heater.
 - Point 5: heat test ignores Firefly mode and setpoint. Missing room ambient
   frames (3 in a row / 15 s) stop the test with OFF-until-idle and a warning
   popup on `/test-500k` (`testWarnSeq` / `testWarn` in `/api/status`).
+- Point 7: GO LIVE during a heat test shows a popup (Cancel / Stop heat test,
+  then LIVE pending). Pending LIVE stops the test with OFF-until-idle, then
+  starts LIVE automatically at idle (or at the 7 min stop limit). Bridge page
+  shows `LIVE PENDING - TEST STOP`; `livePending` is in `/api/status`.
 
 **Decisions made on 2026-12-24 (from the rule review):**
 

@@ -232,6 +232,7 @@ static uint8_t g_holdPrevMode = 0xFF;
 uint16_t g_heatSetpointRaw = 0;   // setpoint raw for test_heat heat commands
 uint16_t g_heatSetpointF = 70;    // setpoint F used for test_heat (not the Firefly value)
 bool g_heatTestRunning = false;   // true while test_heat is actively running
+bool g_pendingLiveAfterTestStop = false; // GO LIVE during heat test: wait for OFF stop, then LIVE
 bool g_zoneCoolingActive[FIREFLY_COOLING_INSTANCES] = {false, false, false};
 uint32_t g_zoneCoolingRxMs[FIREFLY_COOLING_INSTANCES] = {0, 0, 0};
 bool g_externalCoolingActive = false;
@@ -1504,6 +1505,8 @@ void servicePeriodic(uint32_t now) {
   }
 }
 
+void startPendingLive();
+
 void serviceSafety(uint32_t now) {
   if (phase == Phase::Hello && now - run_started_ms >= 20000) {
     Serial.println("HELLO finished; monitoring only.");
@@ -1542,11 +1545,13 @@ void serviceSafety(uint32_t now) {
       clearTxQueue();
       phase = Phase::Monitor;
       twaiResetToIdle();
+      if (g_pendingLiveAfterTestStop) startPendingLive();
     } else if (now - stop_started_ms >= OFF_WAIT_MAX_MS) {
       Serial.println("WARN: heater did not return to IDLE in 420 s (7 min); monitoring only.");
       clearTxQueue();
       phase = Phase::Monitor;
       twaiResetToIdle();
+      if (g_pendingLiveAfterTestStop) startPendingLive();
     }
   }
 }
@@ -1673,10 +1678,39 @@ void startLiveRun(bool restored) {
   phase = Phase::Running;
   g_liveMode = true;
   g_phase = BridgePhase::LIVE;
+  g_pendingLiveAfterTestStop = false;
   g_bussesConfirmed = (g_250kRxCount > 0);
   if (!restored) saveLiveState(true);
   Serial.printf("GO LIVE active — continuous bridge TX enabled on 500k heater bus.%s\n",
                 restored ? " (restored from NVS)" : "");
+}
+
+// Pending LIVE after a heat test stop: the stop sequence ended (heater idle
+// or 7 min limit), so bring LIVE up like a normal GO LIVE.
+void startPendingLive() {
+  g_pendingLiveAfterTestStop = false;
+  uint32_t now = millis();
+  pinMode(CAN_CS_PIN, OUTPUT);
+  digitalWrite(CAN_CS_PIN, HIGH);
+  pinMode(CAN_INT_PIN, INPUT_PULLUP);
+  SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+  if (mcpInitAny(true)) {
+    Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
+  } else {
+    mcpResetToIdle();
+    Serial.println("MCP2515 init failed on pending GO LIVE; LIVE will wait and retry.");
+  }
+  twaiResetToIdle();
+  g_simCoolingTest = false;
+  g_mcpTestActive = false;
+  g_mcpListening = false;
+  g_mcpFiltered = false;
+  g_heatTestRunning = false;
+  g_heatSetpointRaw = 0;
+  phase = Phase::Monitor;
+  startLiveRun(false);
+  Serial.println("[LIVE] Pending LIVE started after heat test stop.");
+  setActionMsg("LIVE active after test stop. Bridge page open; tests are disabled.");
 }
 
 void mcpStop() {
@@ -2199,6 +2233,7 @@ void serviceForceOff(uint32_t now) {
 
 void startForceOff() {
   const uint32_t now = millis();
+  g_pendingLiveAfterTestStop = false;
   if (!g_liveMode) {
     // Not LIVE: cancel tests and listen-only work; keep TWAI ready for OFF.
     g_heatTestRunning = false;
@@ -2888,6 +2923,17 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[SERIAL] ok=1");
       return;
     }
+    // GO LIVE during a heat test: stop the test with the normal OFF-until-idle
+    // shutdown first, then start LIVE automatically (pending LIVE).
+    if (!g_liveMode && phase == Phase::Running && g_heatTestRunning) {
+      g_pendingLiveAfterTestStop = true;
+      beginStopping("GO LIVE request: stop heat test first");
+      setActionMsg("LIVE pending: stopping heat test with OFF until idle, then LIVE starts.");
+      Serial.println("[LIVE] Pending LIVE: heat test stopping with OFF until idle.");
+      serialPrint("[LIVE] Pending LIVE: heat test stopping with OFF until idle, then LIVE starts.");
+      serialPrint("[SERIAL] ok=1");
+      return;
+    }
     // Initialize MCP2515 + acceptance filter on the transition to LIVE so the
     // bridge stays silent at boot until the operator explicitly goes live.
     if (!g_liveMode) {
@@ -2939,6 +2985,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "pause" || cmdWord == "stop") {
     const bool wasLive = g_liveMode && !g_heatTestRunning;
+    g_pendingLiveAfterTestStop = false;
     g_forceOffActive = false;
     g_wakeActive = false;
     g_liveSleeping = false;
@@ -3076,6 +3123,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // Tests that did not turn on heat send no stop frame.
     const bool heatRunning = (phase == Phase::Running && g_heatTestRunning);
     const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || heatRunning || (phase == Phase::Hello);
+    g_pendingLiveAfterTestStop = false;
     g_simCoolingTest = false;
     if (g_mcpTestActive) {
       g_mcpTestActive = false;
@@ -3141,6 +3189,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "test_off") {
     if (g_liveMode) { serialPrint("[TEST OFF] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
     // Cancels all tests: simulated cooling, any running MCP test, and listen mode.
+    g_pendingLiveAfterTestStop = false;
     g_simCoolingTest = false;
     if (g_mcpTestActive) {
       g_mcpTestActive = false;
@@ -3634,7 +3683,7 @@ void handleStatus() {
            "\"hasHeaterStatus\":\"%s\",\"ageHeaterStatusMs\":%ld,\"ageHeaterAliveMs\":%ld,\"age500RxMs\":%ld,\"age500TxMs\":%ld,"
            "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
            "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s,\"noAckSeq\":%lu,"
-           "\"liveWait\":\"%s\",\"issue250\":\"%s\",\"issue250Msg\":\"%s\",\"issue500\":\"%s\",\"issue500Msg\":\"%s\",\"forceOff\":\"%s\",\"liveSleep\":\"%s\"}",
+           "\"liveWait\":\"%s\",\"issue250\":\"%s\",\"issue250Msg\":\"%s\",\"issue500\":\"%s\",\"issue500Msg\":\"%s\",\"forceOff\":\"%s\",\"livePending\":\"%s\",\"liveSleep\":\"%s\"}",
            static_cast<unsigned>(g_phase), phaseText(g_phase),
            g_bussesConfirmed ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount),
@@ -3677,6 +3726,7 @@ void handleStatus() {
            g_issue250 ? "true" : "false", g_issue250Msg,
            g_issue500 ? "true" : "false", g_issue500Msg,
            g_forceOffActive ? "true" : "false",
+           g_pendingLiveAfterTestStop ? "true" : "false",
            g_liveSleeping ? "true" : "false");
 
   server.sendHeader("Cache-Control", "no-store");
@@ -3737,6 +3787,16 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
     <button id="homeLiveBtn" class="btn-live">GO LIVE</button>
   </div>
   <div id="cmdResult" class="result">No command sent yet.</div>
+</div>
+<div id="goLiveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:80;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f59e0b;border-radius:12px;padding:16px;max-width:460px">
+    <h3 style="color:#fde68a;margin-top:0">GO LIVE during heat test</h3>
+    <p style="color:#f3f4f6;font-size:14px">A heat test is running. To start LIVE, the bridge must stop the heat test first. It sends OFF until the heater is idle, then starts LIVE as pending.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="document.getElementById('goLiveModal').style.display='none'">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="goLiveTestStop()">Stop heat test, then LIVE pending</button>
+    </div>
+  </div>
 </div>
 <div class="card">
   <h2 style="margin-top:0">Firefly &rarr; Espar Bridge</h2>
@@ -3805,6 +3865,17 @@ function showCmdResult(id, j){
   d.className = 'result ' + (j.ok ? 'ok' : 'bad');
   d.textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
 }
+let homeStatus = null;
+function requestGoLive(){
+  if(homeStatus && homeStatus.heatTestRunning === 'true' && homeStatus.livePending !== 'true'){
+    const m = document.getElementById('goLiveModal'); if(m){ m.style.display = 'flex'; return; }
+  }
+  act('golive');
+}
+async function goLiveTestStop(){
+  const m = document.getElementById('goLiveModal'); if(m) m.style.display = 'none';
+  await act('golive');
+}
 async function act(cmd){
   const btn = document.getElementById('homeLiveBtn');
   btn.disabled = true;
@@ -3820,6 +3891,7 @@ async function refresh(){
   try{
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
+    homeStatus = s;
     const p = s.phase;
     document.getElementById('homePhase').textContent = s.phaseName || ('Phase ' + p);
     document.getElementById('homePhase').className = 'badge ' + (p === 6 ? 'live' : (p === 0 ? 'ok' : 'warn'));
@@ -3838,7 +3910,7 @@ async function refresh(){
       liveLabel.className = 'badge bad';
       liveBtn.textContent = 'GO LIVE';
       liveBtn.className = 'btn-live';
-      liveBtn.onclick = function(){ act('golive'); };
+      liveBtn.onclick = function(){ requestGoLive(); };
     }
     document.getElementById('home250').textContent = s.rx250 + ' frames, last frame ' + fmtAge(s.age250Ms) + ', overflows ' + s.rxOverflows;
     document.getElementById('home250').className = 'badge ' + ageClass(s.age250Ms, 5000);
@@ -3981,6 +4053,17 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
   <p>The bridge holds normal bridging while a bus has a problem. It stays LIVE and keeps checking. Bridging resumes by itself when the problem clears. Press STOP LIVE BRIDGE to end LIVE. The FORCE HEATER OFF button always works.</p>
 </div>
 
+<div id="goLiveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:80;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f59e0b;border-radius:12px;padding:16px;max-width:460px">
+    <h3 style="color:#fde68a;margin-top:0">GO LIVE during heat test</h3>
+    <p style="color:#f3f4f6;font-size:14px">A heat test is running. To start LIVE, the bridge must stop the heat test first. It sends OFF until the heater is idle, then starts LIVE as pending.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="document.getElementById('goLiveModal').style.display='none'">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="goLiveTestStop()">Stop heat test, then LIVE pending</button>
+    </div>
+  </div>
+</div>
+
 <div id="issueModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:50;align-items:center;justify-content:center;padding:12px">
   <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
     <h2 style="color:#fecaca;margin-top:0">Bus problem - bridge needs attention</h2>
@@ -4045,6 +4128,17 @@ function showCmdResult(id, j){
 }
 let issueDismissedSig = '';
 let lastIssueSig = '';
+let lastBridgeStatus = null;
+function requestGoLive(){
+  if(lastBridgeStatus && lastBridgeStatus.heatTestRunning === 'true' && lastBridgeStatus.livePending !== 'true'){
+    const m = document.getElementById('goLiveModal'); if(m){ m.style.display = 'flex'; return; }
+  }
+  act('golive');
+}
+async function goLiveTestStop(){
+  const m = document.getElementById('goLiveModal'); if(m) m.style.display = 'none';
+  await act('golive');
+}
 function dismissIssue(){
   issueDismissedSig = lastIssueSig;
   const m = document.getElementById('issueModal');
@@ -4094,6 +4188,7 @@ async function refresh(){
   try{
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
+    lastBridgeStatus = s;
     const p = s.phase;
     const isLive = (p === 6);
     const issues = [];
@@ -4116,11 +4211,12 @@ async function refresh(){
       el('issueModal').style.display = 'none';
     }
 
-    el('phaseBadge').textContent = isLive ? (issues.length ? 'LIVE - WAITING' : 'LIVE BRIDGE') : ('TEST STEP ' + p);
-    el('phaseBadge').className = 'badge ' + (isLive ? (issues.length ? 'warn' : 'live') : 'warn');
+    const livePending = (s.livePending === 'true') && !isLive;
+    el('phaseBadge').textContent = livePending ? 'LIVE PENDING - TEST STOP' : (isLive ? (issues.length ? 'LIVE - WAITING' : 'LIVE BRIDGE') : ('TEST STEP ' + p));
+    el('phaseBadge').className = 'badge ' + (livePending ? 'warn' : (isLive ? (issues.length ? 'warn' : 'live') : 'warn'));
 
-    el('txBadge').textContent = s.liveMode === 'true' ? 'LIVE BRIDGE' : 'IDLE';
-    el('txBadge').className = 'badge ' + (s.liveMode === 'true' ? 'live' : 'bad');
+    el('txBadge').textContent = livePending ? 'LIVE PENDING' : (s.liveMode === 'true' ? 'LIVE BRIDGE' : 'IDLE');
+    el('txBadge').className = 'badge ' + (livePending ? 'warn' : (s.liveMode === 'true' ? 'live' : 'bad'));
 
     el('b250Badge').textContent = '250k RX: ' + s.rx250 + ' (last ' + fmtAge(s.age250Ms) + ')';
     el('b250Badge').className = 'badge ' + ageClass(s.age250Ms, 5000);
@@ -4130,14 +4226,21 @@ async function refresh(){
 
     const topBtn = el('btnGoLiveTop');
     topBtn.style.display = 'inline-block';
-    if(isLive){
+    if(livePending){
+      topBtn.textContent = 'LIVE PENDING - STOPPING TEST';
+      topBtn.className = 'btn-sec';
+      topBtn.disabled = true;
+      topBtn.onclick = null;
+    } else if(isLive){
+      topBtn.disabled = false;
       topBtn.textContent = 'STOP LIVE BRIDGE';
       topBtn.className = 'btn-red';
       topBtn.onclick = function(){ act('pause'); };
     } else {
+      topBtn.disabled = false;
       topBtn.textContent = 'GO LIVE (Skip Tests)';
       topBtn.className = 'btn-live';
-      topBtn.onclick = function(){ act('golive'); };
+      topBtn.onclick = function(){ requestGoLive(); };
     }
     el('msgLine').textContent = s.msg;
 
@@ -4296,9 +4399,20 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <button class="btn-sec" onclick="history.back()">Back</button>
 </div>
 
+<div id="goLiveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:80;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f59e0b;border-radius:12px;padding:16px;max-width:460px">
+    <h3 style="color:#fde68a;margin-top:0">GO LIVE during heat test</h3>
+    <p style="color:#f3f4f6;font-size:14px">A heat test is running. To start LIVE, the bridge must stop the heat test first. It sends OFF until the heater is idle, then starts LIVE as pending.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="document.getElementById('goLiveModal').style.display='none'">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="goLiveTestStop()">Stop heat test, then LIVE pending</button>
+    </div>
+  </div>
+</div>
+
 <div class="live-toggle" id="liveToggle250k">
   <span><strong id="liveLabel250k">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn250k" class="btn-live" onclick="act('golive')">GO LIVE</button>
+  <button id="liveBtn250k" class="btn-live" onclick="requestGoLive()">GO LIVE</button>
 </div>
 
 <div class="card">
@@ -4375,6 +4489,16 @@ function el(id){return document.getElementById(id);}
 let lastStatus = null;
 function stopAll(){
   act('stop_all');
+}
+function requestGoLive(){
+  if(lastStatus && lastStatus.heatTestRunning === 'true' && lastStatus.livePending !== 'true'){
+    const m = document.getElementById('goLiveModal'); if(m){ m.style.display = 'flex'; return; }
+  }
+  act('golive');
+}
+async function goLiveTestStop(){
+  const m = document.getElementById('goLiveModal'); if(m) m.style.display = 'none';
+  await act('golive');
 }
 function fmtAge(ms){
   const n = Number(ms);
@@ -4490,7 +4614,7 @@ async function runMcpTest(){
       liveLabel.className = 'badge bad';
       liveBtn.textContent = 'GO LIVE';
       liveBtn.className = 'btn-live';
-      liveBtn.onclick = function(){ act('golive'); };
+      liveBtn.onclick = function(){ requestGoLive(); };
     }
 
     const hasMode = (s.hasThermostat === 'true');
@@ -4572,9 +4696,20 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <button class="btn-sec" onclick="history.back()">Back</button>
 </div>
 
+<div id="goLiveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:80;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f59e0b;border-radius:12px;padding:16px;max-width:460px">
+    <h3 style="color:#fde68a;margin-top:0">GO LIVE during heat test</h3>
+    <p style="color:#f3f4f6;font-size:14px">A heat test is running. To start LIVE, the bridge must stop the heat test first. It sends OFF until the heater is idle, then starts LIVE as pending.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="document.getElementById('goLiveModal').style.display='none'">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="goLiveTestStop()">Stop heat test, then LIVE pending</button>
+    </div>
+  </div>
+</div>
+
 <div class="live-toggle" id="liveToggle500k">
   <span><strong id="liveLabel500k">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn500k" class="btn-live" onclick="act('golive')">GO LIVE</button>
+  <button id="liveBtn500k" class="btn-live" onclick="requestGoLive()">GO LIVE</button>
 </div>
 
 <div id="testWarnModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:70;align-items:center;justify-content:center;padding:12px">
@@ -4686,6 +4821,16 @@ let lastTestWarnSeq = null;
 function stopAll(){
   act('stop_all');
 }
+function requestGoLive(){
+  if(lastStatus && lastStatus.heatTestRunning === 'true' && lastStatus.livePending !== 'true'){
+    const m = document.getElementById('goLiveModal'); if(m){ m.style.display = 'flex'; return; }
+  }
+  act('golive');
+}
+async function goLiveTestStop(){
+  const m = document.getElementById('goLiveModal'); if(m) m.style.display = 'none';
+  await act('golive');
+}
 el('heatSetpointF').addEventListener('input', function(){
   el('heatSpVal').textContent = this.value;
 });
@@ -4722,7 +4867,7 @@ async function refresh(){
       liveLabel.className = 'badge bad';
       liveBtn.textContent = 'GO LIVE';
       liveBtn.className = 'btn-live';
-      liveBtn.onclick = function(){ act('golive'); };
+      liveBtn.onclick = function(){ requestGoLive(); };
     }
 
     const hasStat = (s.hasHeaterStatus === 'true');
