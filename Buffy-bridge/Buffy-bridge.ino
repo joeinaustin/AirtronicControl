@@ -3086,8 +3086,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
-  <button id="stopAllBtn500k" class="btn-warn" onclick="act('stop_all')">Stop all</button>
-  <button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>
+  <button id="stopAllBtn500k" class="btn-warn" onclick="act('test_off')">Stop all — Cancels Tests + Sends 500k OFF</button>
   <div style="display:flex;gap:8px;align-items:center">
     <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
