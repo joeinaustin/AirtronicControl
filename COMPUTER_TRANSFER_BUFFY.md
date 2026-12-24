@@ -123,6 +123,21 @@ Before pushing from a PC: commit and push, and **update this file first**. Use *
 - `BRIDGE_RULES.md` — compiled bridge rules and operating notes from the earlier projects, with the Buffy v6 status table and open gaps (see section 5b, added 2026-12-24).
 - `OEM_DIFFERENCES.md` — every known difference between the OEM captures and the bridge now, grouped as possible problems (frame contents, timing, intentional rules, test modes, bridge internals). Created 2026-12-24.
 - `CAPTURE_PLAN.md` — clean 500k capture plan for the DSD SH-C30G adapter with diCAN as the main path (wiring, termination, listen-only, capture list for bridge/OEM/TODO 2, checks, and USB timing limits). Plain text copy: `CAPTURE_PLAN.txt`. Last updated 2026-12-24 (diCAN settings: New session, 500000, Listen only if offered, Stream with empty filter, Record, Stop, Export CSV/TRC; one 10 s test capture first).
+- `CAPTURE_ANALYSIS_ROUND1.md` — file-by-file analysis of the 5 OEM-only captures in `EsparWebController/captures/shc30g/` (2026-12-24, SH-C30G + diCAN). No code changed yet.
+- `CAPTURE_PLAN_ROUND2.md` / `CAPTURE_PLAN_ROUND2.txt` — round 2 OEM capture plan from the open questions (startup 0x62/0x63 repeatability, idle sleep/tap wake, heat/fan OFF, setpoint change, heater power-up + plug-in).
+
+### Round 1 OEM captures: proposed code changes (NOT applied yet, waiting for user decision)
+
+1. Heartbeat identity `0D 10 79 AC 0A 20 70 00` (steady OEM) instead of `...82 B6 09...`; optional cold-start `10 78` 4 s, `11 78` 6.1 s, `11 79` 1.8 s, `10 79`.
+2. HEAT flags `09 05`; OFF flags `08 00` after first HEAT, else `00 00`.
+3. Config set: 0x62 `12 00 00 00 00 00 01 F1`, 0x63 `32 01 01 ...`, 01 order (`062,063,066,06D,10A,05C...`), sent 4 groups 150 ms apart about 2 s after GO LIVE.
+4. Do not send config set on wake attempts; normal 60D + 054 OFF wakes the heater in 0.1-0.2 s.
+5. OEM controller sleeps when idle (stops all 500k TX); bridge LIVE never sleeps. Decision needed: keep always-on or add idle sleep.
+6. Small fix: do not let the heater 625-only cold-boot flood clear wake state (require fresh 0x2C4).
+7. Optional: first 0x65 burst 0.1 s after GO LIVE, period 38.5 s, latch room word at burst.
+8. Do not copy OEM 328-frame 60D wake burst or 313-frame 065 flood unless live test shows a need.
+
+Captures are committed under `EsparWebController/captures/shc30g/`. Only doc changes; no build needed; board still not flashed.
 - Reference only (do not edit for Buffy): `Kilo-bridge-2ndtry/`, `COMPUTER_TRANSFER.md`, `EsparWebController/captures/firefly250kheat70heat75offheat.asc`, `fireflybridge_twai_web/heater_control_core.h`, `fireflybridge/capturesandanalysis/Claudeheatframesummary.txt`.
 - `serial_capture.ps1`, `check_marker.ps1` (repo root, this PC) — PowerShell serial helpers at COM3 115200. `serial_capture.ps1 -Port COM3 -WaitMs <ms> -Commands "cmd1`ncmd2"`; `check_marker.ps1` resets the board via DTR.
 

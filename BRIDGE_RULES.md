@@ -88,10 +88,13 @@ means no heat.
 - HEAT uses the control bytes `01 05`; OFF uses `00 00`. The OEM sometimes
   sets one extra flag bit (`09 05` and `08 00`). We do not know what it means,
   so the bridge keeps `01 05` / `00 00` for now (see TODO 2).
+  (Round 1, 2026-12-24: all 5 new OEM captures use `09 05` for HEAT and
+  `08 00` for OFF after a run. Proposed change, not applied yet.)
 - A short "I am here" heartbeat (`0x60D`) goes out every 100 ms. The bridge
   keeps the identity from the other project (`0D 10 82 B6 09 20 70 00`) for
   now. If the heater does not respond correctly on the real test, change it
   to the OEM value (`0D 10 79 AC 0A 20 70 00`).
+  (Round 1: steady OEM value is `10 79 AC 0A`; proposed change, not applied.)
 - The command group repeats every 200 ms. It starts about 10 ms after the
   100 ms heartbeat. Frames inside the group are about 0.5 ms apart. The
   heartbeat and command group keep this rhythm during wake attempts too.
@@ -406,9 +409,19 @@ The full 18-message config set is not identical in every OEM event:
 - 10: no full set. Only 0x62: 3 copies of `12 00 00 00 04 00 00 F0`, then
   4 copies of `12 00 00 00 08 00 00 F1`.
 - 0x63 is the same in 01 and 09: `32 00 01 ...`. The bridge now sends that.
-- The bridge uses the 09 full set for now (4 groups at GO LIVE and wake).
+- **Round 1 update (2026-12-24, SH-C30G captures):** at cold start/hot-plug
+  the OEM uses 4 groups 150 ms apart, order starts `062,063,066,06D,10A,
+  05C...`; 0x62 = `12 00 00 00 00 00 01 F1`; 0x63 = `32 01 01 ...`.
+  Start is about 1.95 s after the first controller frame. No full set on
+  screen wake, on later resume, or on an already-initialised hot-plug.
+  Heartbeat steady bytes = `10 79 AC 0A`; `10/11` and `78/79` only change
+  during cold-start handshake. Flags: HEAT `09 05`, FAN `09 02`, OFF after
+  a run `08 00`, idle OFF before any run `00 00`.
+  Bridge changes are proposed but NOT applied yet; see
+  `OEM_DIFFERENCES.md` section F and `CAPTURE_ANALYSIS_ROUND1.md`.
 
-Test and capture plan to get a better answer:
+Test and capture plan to get a better answer (round 2 plan:
+`CAPTURE_PLAN_ROUND2.md` / `CAPTURE_PLAN_ROUND2.txt`):
 
 1. Make a clean passive 500k capture tool that cannot stall. Example: a small
    ESP32 TWAI listen-only sketch writing timestamped frames to serial, or a

@@ -10,6 +10,8 @@ check these items first.
 Sources:
 
 - `EsparWebController/captures/oem/*.csv` (11 OEM captures).
+- `EsparWebController/captures/shc30g/*.csv` (5 new OEM-only captures,
+  2026-12-24, SH-C30G with diCAN). See `CAPTURE_ANALYSIS_ROUND1.md`.
 - `Buffy-bridge/Buffy-bridge.ino` at commit `78c41ab`.
 - `BRIDGE_RULES.md` (Rules 1 to 19 and TODO 1 / TODO 2).
 
@@ -20,28 +22,33 @@ Sources:
 
 ## A. Frame contents that still differ from the OEM
 
-### A1. Heartbeat identity
+### A1. Heartbeat identity (confirmed by round 1 captures)
 
-- **OEM:** `0D 10 79 AC 0A 20 70 00` in steady state. Two bytes move at
-  controller start and during a wake event: byte 1 goes `10`/`11`, byte 2
-  goes `78`/`79` (seen in 01 and 09).
+- **OEM:** steady value is `0D 10 79 AC 0A 20 70 00`.
+  - At controller cold start only: `10 78` for about 4.0 s, `11 78` for
+    about 6.1 s, `11 79` for about 1.8 s, then `10 79` on the next wake.
+  - Screen tap wake after sleep: stays `10 79`. No `11` bytes.
+  - Bytes after `AC 0A` are always `20 70 00`.
 - **Bridge:** fixed `0D 10 82 B6 09 20 70 00`, copied from the other project.
 - **Risk:** the heater may check the identity in some state, or may use the
-  changing bytes. The other project found a heater accepts made-up IDs. Our
-  earlier heat test with this bridge value worked.
-- **If a problem appears:** change the bridge to the OEM steady value and
-  record the changing bytes at start/wake. See TODO 2.
+  changing bytes. Our earlier heat test with the bridge value worked.
+- **Proposed change (for discussion):** use `0D 10 79 AC 0A 20 70 00` in
+  LIVE. Optional: copy the cold-start sequence after GO LIVE
+  (`10 78` 4 s -> `11 78` 6.1 s -> `11 79` 1.8 s -> `10 79`).
 
-### A2. Extra command flag bit (0x08)
+### A2. Command flag bytes (answered by round 1 captures)
 
-- **OEM:** HEAT command starts `09 05` in several captures (03 to 08 and
-  early 09) and `01 05` in 10 and late 09. OFF command starts `08 00` in
-  several captures and `00 00` in 01, 02 and 10.
+- **OEM round 1 (all 5 files):**
+  - HEAT: `09 05` (never `01 05`).
+  - FAN ONLY: `09 02`.
+  - OFF after a heat or fan run (cooldown and later idle): `08 00`.
+  - OFF at cold start before any run: `00 00`.
+  - `08 00` stays after the heater returns to plain idle; it clears only
+    at controller power-up.
 - **Bridge:** always `01 05` for HEAT and `00 00` for OFF.
-- **Risk:** unknown meaning. If the bit selects a heat level, mode or
-  priority, the heater may act differently from the OEM in some situation.
-- **If a problem appears:** try the other form and log which OEM setting
-  turns the bit on. See TODO 2.
+- **Proposed change (for discussion):** HEAT flags `09 05`; OFF flags
+  `08 00` after the first HEAT in the run, else `00 00`. Optional fan
+  mode (`09 02`) is not in the bridge rules; leave out unless asked.
 
 ### A3. No fan mode
 
@@ -60,20 +67,27 @@ Sources:
     ends `... 00 00 F0`.
   - 10: no full set. Only 0x62: 3 copies of `... 04 00 00 F0`, then 4 copies
     of `... 08 00 00 F1`.
-- **Bridge:** sends the 09 full set, fixed, as 4 groups 150 ms apart at GO
-  LIVE and at each wake attempt.
-- **Risk:** 0x62 clearly changes with something on the controller. The bridge
-  sends one snapshot. If the heater expects another 0x62 value, or a partial
-  update, it may ignore a setting, wake slowly, or behave differently from the
-  OEM.
-- **If a problem appears:** capture what changed on the EasyStart Pro before
-  the wake; use the TODO 2 plan.
+- **Round 1 (1305 hot-plug and 1324 cold power-up):** full set starts about
+  1.95 s after the first controller frame, 4 groups 150 ms apart, order
+  starts `062,063,066,06D,10A,05C...`; 0x62 = `12 00 00 00 00 00 01 F1`,
+  0x63 = `32 01 01 ...`. No full set on an already-initialised hot-plug
+  (1310, 1327), on screen wake after sleep, or on the 1324 resume.
+- **Bridge:** sends the 09 full set (0x62 `...00 F0`, 0x63 `32 00 01`,
+  09 order), fixed, immediately at GO LIVE and at each wake attempt.
+- **Proposed change (for discussion):** use 0x62 `...01 F1`, 0x63 `32 01 01`,
+  01 order; send the 4 groups starting about 2 s after GO LIVE; do not send
+  a full set on wake attempts.
+- **Risk:** 0x62 and 0x63 still vary between captures. Round 2 tests what
+  setting drives them.
 
 ### A5. 0x63 message, second byte
 
-- **OEM:** `32 00 01 ...` in both full-set captures.
-- **Bridge:** now matches `32 00 01 ...` (sensor selection stays `01`).
-- No known difference now.
+- **OEM old captures:** `32 00 01 ...`.
+- **OEM round 1 (both full sets, 1305 and 1324):** `32 01 01 ...`.
+- **Bridge:** sends `32 00 01 ...`.
+- **Proposed change (for discussion):** send `32 01 01 00 00 00 00 00`
+  for the cold-start full set. The byte may follow a controller setting;
+  see round 2 test 1.
 
 ### A6. 0x62 / 0x6D / clock values fixed
 
@@ -100,13 +114,16 @@ Sources:
 
 ### A8. Status burst sequence and first burst timing
 
-- **OEM:** sequence number 1 to 3, constant in a burst, next number next
-  burst. Burst about every 39 s. Captures start mid-run; the first burst time
-  after controller start is not known.
-- **Bridge:** same format and interval. First burst about 1 s after GO LIVE.
-  Sequence keeps running across runs; it is not reset.
-- **Risk:** low. Only timing of the very first burst and sequence phase may
-  differ from the OEM at controller boot.
+- **OEM round 1:** first burst about 0.08 to 0.10 s after the first
+  controller frame. Bursts are 4 frames 150 ms apart, about every 38.1 to
+  38.9 s while awake. Sequence 01, 02, 03 rolls per burst. Bursts pause
+  during controller sleep. Room word in 0x65 equals the 054 room word.
+  One early burst appeared 10 s after the first in 1305.
+- **Bridge:** same format. First burst 1 s after GO LIVE; period 39 s;
+  room value is live Firefly ambient, not latched per burst.
+- **Proposed change (for discussion):** first burst at about 0.1 s after
+  GO LIVE; period about 38.5 s; optionally latch the room word at each
+  burst (OEM updates room in 054 only at burst time).
 
 ### A9. Off command room value uses Firefly value
 
@@ -306,6 +323,77 @@ sequences than with the EasyStart Pro. Keep them in mind when diagnosing.
   timing.
 
 ---
+
+## F. Round 1 capture findings (2026-12-24)
+
+Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
+
+### F1. OEM controller sleeps when idle; bridge never sleeps
+
+- **OEM:** with heater off and no screen touch, the controller stops all
+  500k TX after about 9 to 12 s awake. Heater stops 0x625/0x2C4 about
+  0.2 s later. On screen tap, controller resumes 60D + 054 OFF + 065
+  within 0.2 s; heater answers in about 0.1 to 0.2 s.
+- **Bridge LIVE:** sends 60D 10/s + 054 OFF 5/s + 065 bursts forever.
+  The heater answers 0x625/0x2C4 forever, so it never sleeps like OEM.
+- **Risk:** different heater power/wake state, different "heater silent"
+  behavior, more bus activity. Unknown if the heater cares.
+- **Decision needed:** (a) keep bridge always-on, or (b) add an idle
+  sleep after about 10 s with no HEAT request and heater plain idle:
+  stop 500k TX, keep 250k listening, resume TX when Firefly asks HEAT.
+  If (b), the "heater lost" rule must not fire during bridge sleep.
+
+### F2. Heater cold power-up with no controller
+
+- **OEM/heater:** power-up with no controller sends 0x625 only,
+  back-to-back, 21,727 frames in 5.65 s (`25 00 CE BA...`), then silent.
+  No 0x2C4 status; fault byte unknown from this test.
+- **Bridge:** current wake logic treats any 0x625 as "heater answered".
+  A 625-only flood would clear `g_wakeActive` while `heaterFresh()` is
+  still false. After the flood ends, wake restarts.
+- **Proposed small change (for discussion):** count a wake answer only
+  when 0x2C4 status is fresh, or ignore the 625-only boot flood for wake.
+- **TODO 1:** still needs the 20 A heater fuse test for fault value 4.
+
+### F3. OEM fast 60D burst and 065 flood at wake
+
+- At the start of each 60D TX window (plug, cold start, tap wake, resume
+  after gap) the OEM sends 328 copies of 0x60D in about 96 ms, then
+  normal 100 ms heartbeat. One wake in 1327 sent 313 copies of 0x65 in
+  0.09 s.
+- **Bridge:** sends none of these bursts.
+- **Proposed action:** do not copy yet. Test bridge wake with normal
+  10 Hz heartbeat + 054 OFF. If the heater answers in about 0.2 s, the
+  burst is not needed.
+
+### F4. Heater acts on 054, not on heartbeat alone
+
+- In 1310 the 60D heartbeat stops during idle awake windows while 054
+  continues; the heater keeps sending 0x625/0x2C4. When 054 stops, the
+  heater stops. A silent heater wakes about 0.1 to 0.2 s after 054.
+- **Proposed change (for discussion):** remove the 4 init groups from
+  wake attempts; keep heartbeat + 054 OFF running; keep the 60 s wake
+  issue timer. Waking needs no config set.
+
+### F5. Room word is held between status bursts
+
+- OEM 054 room word changes only at 065 burst time (about every 38 s);
+  between bursts it stays fixed. Bridge sends the live Firefly room value
+  every 200 ms.
+- **Risk:** low (fresher data). Optional change: latch room word at each
+  065 burst and use it for 054 and 065 until the next burst. Keep the
+  "FE FF when Firefly room is stale" safety rule.
+
+### F6. Other timing checked in round 1
+
+- 60D->first 054 offset about 9.5 ms (bridge 10 ms: OK).
+- 054 group start-to-start 200.0 ms (bridge 200 ms: OK).
+- 054 frames 0.2 to 0.9 ms apart (bridge 0.55 ms: OK, rough host time).
+- 625 alive 100 ms; 2C4 status 220 ms (heater side; bridge does not TX).
+- Init groups 150 ms apart, 18 frames each (bridge matches count and gap).
+- 0x2C4 states seen: 02 wake, 03 idle, 08 heat start, 09 heating (byte1
+  20 = burner on), 01 stop, 03 08 cooling, 21 00 fan only.
+- No fault codes in round 1 captures; area 2C4 fault byte stayed 0x00.
 
 ## How to use this list
 
