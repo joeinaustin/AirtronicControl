@@ -11,6 +11,8 @@
 - Do not edit `Kilo-bridge-2ndtry/` or `COMPUTER_TRANSFER.md` for Buffy work. Edit only `Buffy-bridge/` and this file.
 - Board: ESP32-S3 SuperMini, USB CDC on boot, 115200 baud. Arduino IDE + `autowp/autowp-mcp2515@1.3.1`.
 
+> **FLASH RULE — always ask the user before flashing any board.** Only compile and push until the user says to flash.
+
 > **HANDOFF RULE — always update this file before any push or update.** The user requires this on every push or update. Write the current branch, the last commit, what is done, what is not verified, and exact next steps. Then commit and push `Buffy-bridge/` and this file.
 
 > **GitHub-only transfer.** Transfer all project files with `git push` / `git pull`. Do not copy via USB, email, or chat. If it is not on GitHub, treat it as nonexistent.
@@ -57,6 +59,7 @@
 12. **UI button feedback (new, 2026-12-23):**
     - `/api/action` now returns JSON `{"ok":true|false,"msg":"..."}` for every command (including `kilover`, `mcp_loopback`, and `processBridgeCmd` commands). `processBridgeCmd` records the result of each command for web replies (`g_webReplyOk`, `g_webReplyMsg`), and on a failure the message is copied into `g_lastActionMsg` so the status message shows the reason.
     - Every page has a result box that shows `PASS: ...` (green) or `FAIL: ...` (red) after a button press, with the technical detail kept after a plain result: Home and Bridge (`cmdResult`), 250k test (`cmdResult250k`), 500k test (`cmdResult500k`), Settings (`msg`, Debug state line, reset message), Debug page (`dbgOut`, and Send now posts the command to `/api/action`).
+    - 250k test page: test buttons (`mcpTestBtn`, `mcpLoopbackBtn`, `listen250kfBtn`, `listen250kBtn`) and the new `Stop all` button (`stopAllBtn`, top of the stack) are disabled and greyed (`button:disabled` opacity + grayscale) while `liveMode`, `mcpTestActive`, or `mcpListening` is true. Status JSON now has `mcpListening` and `mcpFiltered`. A status line (`testButtonsDesc250k`) says why they are disabled. New command `stop_all` cancels the MCP test (sets `g_mcpTestMsg` to "Stopped by user."), stops listening, clears simulated cooling, and stops a running manual test; it is blocked while LIVE. The MCP test poll shows `STOPPED — Stopped by user.` in that case.
     - Settings page: the two Debug buttons are now one button (`#dbgToggle`). It reads `Turn debug off` and is yellow when debug is ON, and reads `Turn debug on` and is green when debug is OFF. State comes from `/api/status` (`debugMode`).
     - `runMcpTest()` shows FAIL right away if the server refuses to start the test. `runMcpLoopback()` shows `LOOPBACK PASS — ...` or `LOOPBACK FAIL — ...`.
     - `mcpRunLoopback()` is shared by serial and web. It refuses while the MCP test is running, and runs `mcpInitAny(true)` first if the sketch has not configured the chip yet (`g_mcpConfigured`).
@@ -76,6 +79,7 @@
   - `mcp_test` (15 s init/recovery test) → `[MCP DIAG] comms=rw@100000`, then `[MCP TEST] OK` on repeated attempts (14+ seen), each with `[MCP FILTER] DGNS ... PASS` and NORMAL mode at 100000 Hz SPI
   - After the UI feedback change (recompiled for C3 and S3, flashed to C3 COM3): `listen250kf` → `[LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=0)`; `mcp_loopback` → `[MCP LOOPBACK] PASS: frame sent and received back (id=0x99FFE098 data=DEADBEEF)`. C3 size 1109515 bytes (84%) flash, 40408 bytes (12%) RAM; S3 size 1011731 bytes (77%) flash, 49076 bytes (14%) RAM.
   - Web buttons were not clicked in a browser from this PC (it is not connected to the bridge AP). Check the `/`, `/bridge`, `/test-250k`, `/test-500k`, `/settings`, `/debug` result boxes after a button press.
+  - 250k page Stop all / greyed buttons change: compiled for C3 (1112323 bytes, 84%). **Not flashed yet** (the user now requires asking before any flash). The C3 on COM3 still runs the build before this change (`stop_all` replies Unknown command).
 - **Not tested on the bench:** live CAN traffic (filter blocking of foreign IDs on a real bus, real DGN decode, LIVE follow behavior). Next: flash and test on the ESP32-S3 on a live CAN bus.
 
 ### NOT verified yet

@@ -1866,6 +1866,26 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
+  if (cmdWord == "stop_all") {
+    if (g_liveMode) { serialPrint("[STOP ALL] Blocked: bridge is LIVE. Use STOP LIVE first."); serialPrint("[SERIAL] ok=0"); return; }
+    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || (phase == Phase::Running);
+    g_simCoolingTest = false;
+    if (g_mcpTestActive) {
+      g_mcpTestActive = false;
+      g_mcpTestOk = false;
+      snprintf(g_mcpTestMsg, sizeof(g_mcpTestMsg), "Stopped by user.");
+    }
+    g_mcpListening = false;
+    g_mcpFiltered = false;
+    if (phase == Phase::Running) {
+      beginStopping("operator Stop All");
+    }
+    setActionMsg(any ? "Stopped all tests and listening." : "Nothing was running. All tests are stopped.");
+    serialPrint(any ? "[STOP ALL] OK: stopped all tests and listening." : "[STOP ALL] OK: nothing was running. All tests are stopped.");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
   if (cmdWord == "test_off") {
     if (g_liveMode) { serialPrint("[TEST OFF] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
     // Cancels all tests: simulated cooling and any running MCP test.
@@ -2269,12 +2289,13 @@ void handleStatus() {
   }
   snprintf(rxFramesJson + pos, sizeof(rxFramesJson) - pos, "]");
 
-  char json[2700];
+  char json[2900];
   snprintf(json, sizeof(json),
            "{\"phase\":%u,\"bussesOk\":%s,\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
            "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":%s,\"roomF\":%.1f,"
            "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,\"debugMode\":%s,"
+           "\"mcpListening\":%s,\"mcpFiltered\":%s,"
            "\"mcpTestActive\":%s,\"mcpTestOk\":%s,\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
            "\"mcpTestCanStat\":%u,\"mcpTestEflg\":%u,"
@@ -2299,6 +2320,7 @@ void handleStatus() {
            static_cast<unsigned long>(g_totalErrorCount),
            static_cast<unsigned long>(g_lastErrRepeatCount),
 g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
+            g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
             g_mcpTestActive ? "true" : "false", g_mcpTestOk ? "true" : "false",
             g_mcpTestMsg,
             static_cast<unsigned long>(g_mcpTestAttempts),
@@ -2761,7 +2783,8 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
   button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px;display:block;width:100%;margin:10px 0}
   button:active{transform:scale(0.97)}
-  .btn-sec{background:#4f46e5;color:#fff}.btn-live{background:#16a34a;color:#fff}
+  .btn-sec{background:#4f46e5;color:#fff}.btn-live{background:#16a34a;color:#fff}.btn-warn{background:#d97706;color:#fff}
+  button:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(1)}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
   .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
   .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
@@ -2800,10 +2823,12 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 <div class="card">
   <h3>MCP2515 (250k) Self-Test</h3>
   <p id="mcpTestDesc">Runs init attempts for 15s. After 10 consecutive failures it tries reset, CS toggle, flag clear, and 100k/500k/1M/10M SPI recovery.</p>
+  <p id="testButtonsDesc250k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
+  <button id="stopAllBtn" class="btn-warn" onclick="act('stop_all')">Stop all</button>
   <button id="mcpTestBtn" class="btn-sec" onclick="runMcpTest()">Run MCP Test (15s)</button>
   <button id="mcpLoopbackBtn" class="btn-sec" onclick="runMcpLoopback()">Run MCP Loopback</button>
-  <button class="btn-sec" onclick="act('listen250kf')">Listen 250k Filtered (Firefly IDs Only)</button>
-  <button class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
+  <button id="listen250kfBtn" class="btn-sec" onclick="act('listen250kf')">Listen 250k Filtered (Firefly IDs Only)</button>
+  <button id="listen250kBtn" class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
   <div id="cmdResult250k" class="result none">No command sent yet.</div>
   <div id="mcpTestResult" class="result none">No test run yet.</div>
   <div id="mcpTestLog" style="margin-top:8px;font-size:12px;opacity:.8"></div>
@@ -2885,6 +2910,7 @@ async function runMcpTest(){
     btn.disabled = false;
     return;
   }
+  refresh();
   const poll = setInterval(async () => {
     try{
       const r = await fetch('/api/status', {cache:'no-store'});
@@ -2892,6 +2918,7 @@ async function runMcpTest(){
       const c = document.getElementById('mcpTestComms'); if(c) c.textContent = s.mcpTestComms || '-';
       const cs = document.getElementById('mcpTestCanStat'); if(cs) cs.textContent = '0x' + (s.mcpTestCanStat||0).toString(16).toUpperCase().padStart(2,'0');
       const ef = document.getElementById('mcpTestEflg'); if(ef) ef.textContent = '0x' + (s.mcpTestEflg||0).toString(16).toUpperCase().padStart(2,'0');
+      updateTestButtons(s);
       if(s.mcpTestActive === true || s.mcpTestActive === 'true'){
         res.className = 'result warn';
         res.textContent = 'Testing... attempt ' + s.mcpTestAttempts + ', fail streak ' + s.mcpTestFailStreak + ', recovery ' + s.mcpTestRecovery;
@@ -2899,10 +2926,12 @@ async function runMcpTest(){
       } else {
         clearInterval(poll);
         btn.disabled = false;
+        const stopped = (s.mcpTestMsg || '').indexOf('Stopped') === 0;
         const ok = (s.mcpTestOk === true || s.mcpTestOk === 'true');
-        res.className = 'result ' + (ok ? 'ok' : 'bad');
-        res.textContent = (ok ? 'PASS' : 'FAIL') + ' — ' + (s.mcpTestMsg || '');
+        res.className = 'result ' + (stopped ? 'warn' : (ok ? 'ok' : 'bad'));
+        res.textContent = (stopped ? 'STOPPED' : (ok ? 'PASS' : 'FAIL')) + ' — ' + (s.mcpTestMsg || '');
         const log = document.getElementById('mcpTestLog'); if(log) log.textContent = s.mcpTestMsg || '';
+        refresh();
       }
     } catch(e){}
   }, 500);
@@ -2920,11 +2949,30 @@ async function runMcpTest(){
     refresh();
     btn.disabled = false;
   }
+  function updateTestButtons(s){
+    const live = (s.liveMode === 'true');
+    const testActive = (s.mcpTestActive === 'true');
+    const listening = (s.mcpListening === 'true');
+    const busy = live || testActive || listening;
+    ['stopAllBtn','mcpTestBtn','mcpLoopbackBtn','listen250kfBtn','listen250kBtn'].forEach(function(id){
+      const b = el(id);
+      if(!b) return;
+      if(b.classList.contains('sent')) return;
+      b.disabled = busy;
+      if(id === 'stopAllBtn') b.title = live ? 'Stop LIVE first' : ((testActive || listening) ? 'Stop the running test or listening' : 'No test is running');
+      else if(live) b.title = 'Bridge is LIVE. Press STOP LIVE first.';
+      else if(testActive || listening) b.title = 'A test is in progress. Press Stop all first.';
+      else b.title = '';
+    });
+    const desc = el('testButtonsDesc250k');
+    if(desc) desc.textContent = live ? 'Bridge is LIVE. Test buttons are disabled until STOP LIVE.' : ((testActive || listening) ? 'A test is in progress. Test buttons are disabled. Press Stop all to stop it.' : 'Bridge is IDLE. Test buttons are enabled.');
+  }
   async function refresh(){
   try{
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
     const liveMode = s.liveMode === 'true';
+    updateTestButtons(s);
 
     const liveBtn = el('liveBtn250k');
     const liveLabel = el('liveLabel250k');
