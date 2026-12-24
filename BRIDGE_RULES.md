@@ -6,7 +6,9 @@ heater and Firefly use. They are kept so the rules can be checked against the
 code.
 
 See `OEM_DIFFERENCES.md` for every known remaining difference from the OEM
-captures, kept as a possible-problem list for fault finding.
+captures, kept as a possible-problem list for fault finding. See
+`CAPTURE_PLAN.md` for how to record clean captures with the DSD SH-C30G and
+diCAN (capture list, wiring, checks, and limits).
 
 Last updated: 2026-12-24.
 

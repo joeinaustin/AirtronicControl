@@ -122,6 +122,7 @@ Before pushing from a PC: commit and push, and **update this file first**. Use *
 - `COMPUTER_TRANSFER_BUFFY.md` — this handoff file.
 - `BRIDGE_RULES.md` — compiled bridge rules and operating notes from the earlier projects, with the Buffy v6 status table and open gaps (see section 5b, added 2026-12-24).
 - `OEM_DIFFERENCES.md` — every known difference between the OEM captures and the bridge now, grouped as possible problems (frame contents, timing, intentional rules, test modes, bridge internals). Created 2026-12-24.
+- `CAPTURE_PLAN.md` — clean 500k capture plan for the DSD SH-C30G adapter with diCAN (wiring, termination, listen-only, capture list for bridge/OEM/TODO 2, checks, and USB timing limits). Created 2026-12-24.
 - Reference only (do not edit for Buffy): `Kilo-bridge-2ndtry/`, `COMPUTER_TRANSFER.md`, `EsparWebController/captures/firefly250kheat70heat75offheat.asc`, `fireflybridge_twai_web/heater_control_core.h`, `fireflybridge/capturesandanalysis/Claudeheatframesummary.txt`.
 - `serial_capture.ps1`, `check_marker.ps1` (repo root, this PC) — PowerShell serial helpers at COM3 115200. `serial_capture.ps1 -Port COM3 -WaitMs <ms> -Commands "cmd1`ncmd2"`; `check_marker.ps1` resets the board via DTR.
 
