@@ -983,6 +983,7 @@ void mcpStop() {
   if (phase == Phase::Hello) {
     clearTxQueue();
     phase = Phase::Monitor;
+    twaiResetToIdle();
     Serial.println("HELLO stopped.");
   } else if (phase == Phase::Running) {
     beginStopping("operator request");
@@ -1647,6 +1648,7 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
   }
   if (!g_mcpConfigured) {
     if (!mcpInitAny(true)) {
+      mcpResetToIdle();
       snprintf(detail, detailSize,
                "[MCP LOOPBACK] FAIL: MCP2515 init failed (comms=%s, CANSTAT=0x%02X, EFLG=0x%02X)",
                g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg);
@@ -1866,6 +1868,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       if (mcpInitAny(true)) {
         Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
       } else {
+        mcpResetToIdle();
         Serial.println("MCP2515 init failed on GO LIVE.");
         setActionMsg("GO LIVE failed: MCP2515 init failed.");
         serialPrint("[GO LIVE] Failed: MCP2515 init failed.");
@@ -1958,6 +1961,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
       return;
     }
     g_simCoolingTest = false;
+    g_mcpListening = false;
+    g_mcpFiltered = false;
     mcpProbeComms();
     g_mcpTestActive = true;
     g_mcpTestStartMs = now;
@@ -2181,6 +2186,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
     if (!mcpInitAny(false)) {
       serialPrint("[LISTEN250K] MCP init failed");
+      mcpResetToIdle();
       serialPrint("[SERIAL] ok=0");
       return;
     }
@@ -2204,6 +2210,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
     if (!mcpInitAny(true)) {
       serialPrint("[LISTEN250KF] MCP init/filter failed");
+      mcpResetToIdle();
       serialPrint("[SERIAL] ok=0");
       return;
     }
