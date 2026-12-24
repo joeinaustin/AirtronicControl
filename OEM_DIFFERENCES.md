@@ -29,12 +29,11 @@ Sources:
     about 6.1 s, `11 79` for about 1.8 s, then `10 79` on the next wake.
   - Screen tap wake after sleep: stays `10 79`. No `11` bytes.
   - Bytes after `AC 0A` are always `20 70 00`.
-- **Bridge:** fixed `0D 10 82 B6 09 20 70 00`, copied from the other project.
-- **Risk:** the heater may check the identity in some state, or may use the
-  changing bytes. Our earlier heat test with the bridge value worked.
-- **Proposed change (for discussion):** use `0D 10 79 AC 0A 20 70 00` in
-  LIVE. Optional: copy the cold-start sequence after GO LIVE
-  (`10 78` 4 s -> `11 78` 6.1 s -> `11 79` 1.8 s -> `10 79`).
+- **Bridge (after 2026-12-24 change):** LIVE and queued heartbeat use
+  `0D 10 79 AC 0A 20 70 00`. If GO LIVE starts with a silent heater, LIVE
+  first sends the OEM cold-start handshake: `10 78` 4.0 s -> `11 78` 6.1 s
+  -> `11 79` 1.8 s -> `10 79`. If the heater was heard in the last 5 s,
+  it starts at `10 79`. Not flashed yet. (Applied)
 
 ### A2. Command flag bytes (answered by round 1 captures)
 
@@ -45,10 +44,11 @@ Sources:
   - OFF at cold start before any run: `00 00`.
   - `08 00` stays after the heater returns to plain idle; it clears only
     at controller power-up.
-- **Bridge:** always `01 05` for HEAT and `00 00` for OFF.
-- **Proposed change (for discussion):** HEAT flags `09 05`; OFF flags
-  `08 00` after the first HEAT in the run, else `00 00`. Optional fan
-  mode (`09 02`) is not in the bridge rules; leave out unless asked.
+- **Bridge (after 2026-12-24 change):** HEAT `09 05`; OFF `08 00` after the
+  first HEAT in the controller run, else `00 00`. The flag latch clears at
+  GO LIVE. Same helper is used in LIVE and the queued test path. Not
+  flashed yet. (Applied)
+- **Left out on purpose:** fan-only `09 02` (user decision).
 
 ### A3. No fan mode
 
@@ -72,11 +72,10 @@ Sources:
   starts `062,063,066,06D,10A,05C...`; 0x62 = `12 00 00 00 00 00 01 F1`,
   0x63 = `32 01 01 ...`. No full set on an already-initialised hot-plug
   (1310, 1327), on screen wake after sleep, or on the 1324 resume.
-- **Bridge:** sends the 09 full set (0x62 `...00 F0`, 0x63 `32 00 01`,
-  09 order), fixed, immediately at GO LIVE and at each wake attempt.
-- **Proposed change (for discussion):** use 0x62 `...01 F1`, 0x63 `32 01 01`,
-  01 order; send the 4 groups starting about 2 s after GO LIVE; do not send
-  a full set on wake attempts.
+- **Bridge (after 2026-12-24 change):** sends the round 1 set: 0x62
+  `...01 F1`, 0x63 `32 01 01`, round 1 order (`062,063,066,06D,10A,05C...`),
+  4 groups 150 ms apart, starting about 2 s after GO LIVE (or restored
+  LIVE). No config set on wake attempts. Not flashed yet. (Applied)
 - **Risk:** 0x62 and 0x63 still vary between captures. Round 2 tests what
   setting drives them.
 
@@ -84,10 +83,9 @@ Sources:
 
 - **OEM old captures:** `32 00 01 ...`.
 - **OEM round 1 (both full sets, 1305 and 1324):** `32 01 01 ...`.
-- **Bridge:** sends `32 00 01 ...`.
-- **Proposed change (for discussion):** send `32 01 01 00 00 00 00 00`
-  for the cold-start full set. The byte may follow a controller setting;
-  see round 2 test 1.
+- **Bridge (after 2026-12-24 change):** sends `32 01 01 00 00 00 00 00`
+  for the cold-start full set. (Applied, not flashed.) The byte may follow a
+  controller setting; see round 2 test 1.
 
 ### A6. 0x62 / 0x6D / clock values fixed
 
@@ -119,9 +117,10 @@ Sources:
   38.9 s while awake. Sequence 01, 02, 03 rolls per burst. Bursts pause
   during controller sleep. Room word in 0x65 equals the 054 room word.
   One early burst appeared 10 s after the first in 1305.
-- **Bridge:** same format. First burst 1 s after GO LIVE; period 39 s;
-  room value is live Firefly ambient, not latched per burst.
-- **Proposed change (for discussion):** first burst at about 0.1 s after
+- **Bridge:** same format. First burst 1 s after GO LIVE (and after each
+  wake from idle sleep); period 39 s; room value is live Firefly ambient,
+  not latched per burst.
+- **Open (not applied, for discussion):** first burst at about 0.1 s after
   GO LIVE; period about 38.5 s; optionally latch the room word at each
   burst (OEM updates room in 054 only at burst time).
 
@@ -334,14 +333,16 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   500k TX after about 9 to 12 s awake. Heater stops 0x625/0x2C4 about
   0.2 s later. On screen tap, controller resumes 60D + 054 OFF + 065
   within 0.2 s; heater answers in about 0.1 to 0.2 s.
-- **Bridge LIVE:** sends 60D 10/s + 054 OFF 5/s + 065 bursts forever.
-  The heater answers 0x625/0x2C4 forever, so it never sleeps like OEM.
-- **Risk:** different heater power/wake state, different "heater silent"
-  behavior, more bus activity. Unknown if the heater cares.
-- **Decision needed:** (a) keep bridge always-on, or (b) add an idle
-  sleep after about 10 s with no HEAT request and heater plain idle:
-  stop 500k TX, keep 250k listening, resume TX when Firefly asks HEAT.
-  If (b), the "heater lost" rule must not fire during bridge sleep.
+- **Bridge before:** LIVE sent 60D 10/s + 054 OFF 5/s + 065 bursts
+  forever, so the heater never slept.
+- **Decision (user, 2026-12-24): option (b), stop like OEM.** Bridge now
+  stops all 500k TX after 10 s when Firefly is not asking for HEAT, the
+  config set is done, and the heater is plain idle (or silent/unknown).
+  250k listening stays on. TX resumes at once when Firefly asks HEAT, then
+  the normal wake and OFF gap rules apply. "Heater lost" does not fire
+  while sleeping. Status JSON has `liveSleep`. Not flashed yet. (Applied)
+- **Remaining question:** whether the bridge idle timer should match the
+  OEM's ~9 s screen timeout more closely (round 2 idle-timeout test).
 
 ### F2. Heater cold power-up with no controller
 
@@ -351,8 +352,9 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
 - **Bridge:** current wake logic treats any 0x625 as "heater answered".
   A 625-only flood would clear `g_wakeActive` while `heaterFresh()` is
   still false. After the flood ends, wake restarts.
-- **Proposed small change (for discussion):** count a wake answer only
-  when 0x2C4 status is fresh, or ignore the 625-only boot flood for wake.
+- **Open (not applied, for discussion):** count a wake answer only when
+  0x2C4 status is fresh, or ignore the 625-only boot flood for wake.
+  `heaterHeard()` still counts 0x625 or 0x2C4.
 - **TODO 1:** still needs the 20 A heater fuse test for fault value 4.
 
 ### F3. OEM fast 60D burst and 065 flood at wake
@@ -362,7 +364,7 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   normal 100 ms heartbeat. One wake in 1327 sent 313 copies of 0x65 in
   0.09 s.
 - **Bridge:** sends none of these bursts.
-- **Proposed action:** do not copy yet. Test bridge wake with normal
+- **Action (open):** do not copy yet. Test bridge wake with normal
   10 Hz heartbeat + 054 OFF. If the heater answers in about 0.2 s, the
   burst is not needed.
 
@@ -371,9 +373,9 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
 - In 1310 the 60D heartbeat stops during idle awake windows while 054
   continues; the heater keeps sending 0x625/0x2C4. When 054 stops, the
   heater stops. A silent heater wakes about 0.1 to 0.2 s after 054.
-- **Proposed change (for discussion):** remove the 4 init groups from
-  wake attempts; keep heartbeat + 054 OFF running; keep the 60 s wake
-  issue timer. Waking needs no config set.
+- **Applied 2026-12-24:** the 4 init groups are removed from wake
+  attempts; heartbeat + 054 OFF run; the 60 s wake issue timer is kept.
+  Not flashed yet.
 
 ### F5. Room word is held between status bursts
 
@@ -407,5 +409,26 @@ If the heater behaves differently from the OEM:
 5. Record the result in this file and update `BRIDGE_RULES.md` if the rule
    changes.
 
+## G. Summary of round 1 changes (2026-12-24)
+
+Applied in code (not flashed, not tested on the real bus):
+
+1. Heartbeat identity `0D 10 79 AC 0A 20 70 00`; cold-start handshake after
+   GO LIVE into a silent heater.
+2. HEAT flags `09 05`; OFF flags `08 00` after first HEAT, else `00 00`.
+3. Config set bytes and order from round 1 (`062,063,066,06D,10A,05C...`,
+   062 `...01 F1`, 063 `32 01 01`).
+4. Config set 4 groups 150 ms apart starting about 2 s after GO LIVE only;
+   no config set on wake; 60 s wake issue timer kept.
+5. Idle sleep: stop all 500k TX after 10 s idle; keep 250k listening;
+   resume on HEAT; no heater-lost issue in sleep.
+
+Left out on purpose: fan-only `09 02`.
+
+Still open for discussion: 625-only boot flood as wake answer (F2),
+OEM 328-frame 60D burst / 313-frame 065 flood (F3), status burst first
+burst / period / room latch (A8, F5).
+
 Related open work: TODO 1 (cold power-up test, fault value 4) and TODO 2
-(config set 0x62, heartbeat identity, command flag bit) in `BRIDGE_RULES.md`.
+(config set 0x62, heartbeat bytes at start, command flag bit) in
+`BRIDGE_RULES.md`.

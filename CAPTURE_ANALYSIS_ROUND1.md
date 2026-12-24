@@ -4,7 +4,13 @@ Date: 2026-12-24. Captures: `EsparWebController/captures/shc30g/*.csv`.
 All files are diCAN exports, mode Silent, no filter, host time stamps.
 
 These five captures were made with the heater and the EasyStart Pro only.
-No bridge was connected. The bridge code was not changed for this analysis.
+No bridge was connected.
+
+**Status (2026-12-24, later):** changes 1 to 5 below are applied in code
+(heartbeat identity + cold-start handshake, HEAT/OFF flags, config set
+bytes/order, config set at GO LIVE only, OEM-like idle sleep). No fan-only
+code. Changes 6 to 8 are still open for discussion. Not flashed, not
+tested on the real bus.
 
 ## How to read the results
 
@@ -129,18 +135,22 @@ No bridge was connected. The bridge code was not changed for this analysis.
 See the "Changes from round 1 captures" list in `OEM_DIFFERENCES.md`,
 section A. Main points:
 
-1. Heartbeat identity should be OEM: `0D 10 79 AC 0A 20 70 00`.
-2. HEAT flags should be `09 05`, OFF after a run `08 00`, idle OFF `00 00`.
-3. Config set should use 062 `...01 F1`, 063 `32 01 01`, 01 order.
-4. Config set belongs about 2 s after controller start, not on every wake.
-5. Heater wakes from 054 OFF + heartbeat in about 0.2 s; no config set needed.
-6. OEM controller stops all 500k TX when idle/screen-off; bridge does not.
-   Heater then goes silent. This is a rule decision, not a small fix.
+1. Heartbeat identity is OEM: `0D 10 79 AC 0A 20 70 00`, with the
+   cold-start handshake after GO LIVE into a silent heater. (Applied)
+2. HEAT flags are `09 05`, OFF after a run `08 00`, idle OFF `00 00`.
+   (Applied)
+3. Config set uses 062 `...01 F1`, 063 `32 01 01`, 01 order. (Applied)
+4. Config set is sent about 2 s after GO LIVE, not on wake. (Applied)
+5. Heater wakes from 060D + 054 OFF in about 0.2 s; no config set needed.
+   (Wake path applied; 60 s issue timer kept.)
+6. OEM controller stops all 500k TX when idle/screen-off. (Applied: bridge
+   sleeps after 10 s idle, resumes on HEAT; no heater-lost issue in sleep.)
 7. Heater alone at power-up sends 625-only flood for 5.6 s, then silence.
-8. 0x65 first burst about 0.1 s after start, period about 38.1-38.7 s;
-   room word updates only at those bursts.
+   (Open: bridge still counts 625 as wake answer.)
+8. 0x65 first burst and period / room latch. (Open, for discussion.)
 9. Do not copy the OEM 328-frame 60D burst or 313-frame 065 flood unless
-   a live test shows the heater needs them.
+   a live test shows the heater needs them. (Open, not copied.)
+10. Fan-only (`09 02`) is left out on purpose.
 
 Open points for a round 2 OEM capture plan are in
 `CAPTURE_PLAN_ROUND2.md` / `CAPTURE_PLAN_ROUND2.txt`.

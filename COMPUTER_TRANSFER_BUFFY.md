@@ -65,7 +65,17 @@
 
 ### Compile and bench results (local PC)
 
-Latest builds (2026-12-24, after OEM comparison and timing scheduler): S3 PASS 1040091 bytes (79%), RAM 53460 (16%); C3 PASS 1139579 bytes (86%), RAM 44784 (13%). NOT flashed. Old sizes from earlier commits are kept below.
+Latest builds (2026-12-24, after round 1 OEM changes 1 to 5): S3 PASS 1040751 bytes (79%), RAM 53452 (16%); C3 PASS 1140355 bytes (87%), RAM 44784 (13%). NOT flashed. Old sizes from earlier commits are kept below.
+
+**Round 1 OEM changes in `Buffy-bridge.ino` (2026-12-24, user approved 1 to 5; not flashed):**
+- Heartbeat: LIVE + queued heartbeat now `0D 10 79 AC 0A 20 70 00`. After GO LIVE into a silent heater, LIVE sends the cold-start handshake `10 78` 4.0 s -> `11 78` 6.1 s -> `11 79` 1.8 s -> `10 79` (if heater heard in last 5 s, starts `10 79`).
+- Command flags: shared `heaterFlag0/1()`: HEAT `09 05`; OFF `08 00` after the first HEAT, else `00 00`. Latch `g_cmdRunLatch` clears at GO LIVE. Used by LIVE and queued paths.
+- Config set `kInitBurst`: round 1 order `062,063,066,06D,10A,05C,05D,05E,05F,060,061,064,067..06C`; 0x62 = `12 00 00 00 00 00 01 F1`; 0x63 = `32 01 01 00 00 00 00 00`.
+- Config set timing: 4 groups 150 ms apart starting `LIVE_INIT_DELAY_MS` (2000 ms) after GO LIVE / restored LIVE only. Wake attempts no longer send init groups; wake is normal heartbeat + OFF; 60 s wake issue timer kept. Removed unused wake burst vars/constants (`WAKE_GROUPS`, `WAKE_RETRY_MS`).
+- Idle sleep `serviceLiveSleep()`: in LIVE, when not asking for HEAT and heater is plain idle or silent/unknown, config set done, no hold/wake/force-off, 10 s (`LIVE_IDLE_SLEEP_MS`) -> `g_liveSleeping = true`, `serviceLiveTx()` sends nothing; 250k listening stays on; TX resumes at once when Firefly asks HEAT (scheduler re-inits). Heater-lost does not fire in sleep. Status JSON has `liveSleep`. Serial logs `[LIVE] Idle sleep: ...` / `[LIVE] Idle sleep ended. ...`.
+- NOT applied, for discussion: 6 (625-only boot flood as wake answer), 7 (first 065 burst 0.1 s, period 38.5 s, room latch), 8 (328-frame 60D burst / 313-frame 065 flood). Fan-only `09 02` left out on purpose.
+- Docs updated: `BRIDGE_RULES.md` Rules 4, 10, 18, TODO 2 note; `OEM_DIFFERENCES.md` A1, A2, A4, A5, A8, F1-F5, new section G; `CAPTURE_ANALYSIS_ROUND1.md` status.
+- Still to do: user review of 6-8 and round 2 capture plan; then ask before flashing S3 and run live captures.
 
 Earlier builds (2026-12-24, branch tip code):
 - **ESP32-C3 compile PASSED:** FQBN `esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,UploadSpeed=115200`. Size 1119441 bytes (85% flash), RAM 40416 bytes (12%). Flashed on the C3 bench board (COM3) after user approval at commit `c6199f8`; serial checks passed (`KILOVER`, `listen250kf`, `stop_all`, `mcp_test`, `mcp_loopback`, `wake500` with `[NO ACK]`).
