@@ -1633,6 +1633,18 @@ void processBridgeCmd(const char* cmd, const char* source) {
   String cmdArgs = (sp >= 0) ? cmdStr.substring(sp + 1) : "";
   cmdArgs.trim();
 
+  // While the safe stop (OFF) sequence is in progress, no test or stop command
+  // may start. Wait for the heater to report IDLE.
+  if (phase == Phase::Stopping &&
+      (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" || cmdWord == "listen250k" || cmdWord == "listen250kf" ||
+       cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "send_off" || cmdWord == "test_off" ||
+       cmdWord == "test_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
+       cmdWord == "hello" || cmdWord == "stop_all" || cmdWord == "stop_all_and_off")) {
+    serialPrint("[TEST] Blocked: a stop (OFF) sequence is in progress. Wait for the heater to report IDLE.");
+    serialPrint("[SERIAL] ok=0");
+    return;
+  }
+
   if (serialSource && !g_debugMode && cmdWord != "debug" && cmdWord != "help" && cmdWord != "kilover") {
     serialPrint("[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.");
     return;
@@ -2342,7 +2354,7 @@ void handleStatus() {
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
            "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":%s,\"roomF\":%.1f,"
            "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,\"debugMode\":%s,"
-           "\"mcpListening\":%s,\"mcpFiltered\":%s,\"heatTestRunning\":%s,"
+           "\"mcpListening\":%s,\"mcpFiltered\":%s,\"heatTestRunning\":%s,\"stopping\":%s,"
            "\"mcpTestActive\":%s,\"mcpTestOk\":%s,\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
            "\"mcpTestCanStat\":%u,\"mcpTestEflg\":%u,"
@@ -2368,7 +2380,7 @@ void handleStatus() {
            static_cast<unsigned long>(g_lastErrRepeatCount),
 g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
             g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
-            g_heatTestRunning ? "true" : "false",
+            g_heatTestRunning ? "true" : "false", (phase == Phase::Stopping) ? "true" : "false",
             g_mcpTestActive ? "true" : "false", g_mcpTestOk ? "true" : "false",
             g_mcpTestMsg,
             static_cast<unsigned long>(g_mcpTestAttempts),
@@ -2949,7 +2961,7 @@ async function act(cmd){
 function el(id){return document.getElementById(id);}
 let lastStatus = null;
 function stopAll(){
-  if(lastStatus && lastStatus.lastTestCmd === 'test_heat'){
+  if(lastStatus && lastStatus.heatTestRunning === 'true'){
     const m = document.getElementById('stopModal'); if(m) m.style.display = 'flex';
     return;
   }
@@ -3028,7 +3040,8 @@ async function runMcpTest(){
     const testActive = (s.mcpTestActive === 'true');
     const listening = (s.mcpListening === 'true');
     const heat = (s.heatTestRunning === 'true');
-    const running = testActive || listening || heat;
+    const stopping = (s.stopping === 'true');
+    const running = testActive || listening || heat || stopping;
     ['stopAllBtn','mcpTestBtn','mcpLoopbackBtn','listen250kfBtn','listen250kBtn'].forEach(function(id){
       const b = el(id);
       if(!b) return;
@@ -3220,7 +3233,7 @@ async function act(cmd){
 function el(id){return document.getElementById(id);}
 let lastStatus = null;
 function stopAll(){
-  if(lastStatus && lastStatus.lastTestCmd === 'test_heat'){
+  if(lastStatus && lastStatus.heatTestRunning === 'true'){
     const m = document.getElementById('stopModal'); if(m) m.style.display = 'flex';
     return;
   }
@@ -3265,18 +3278,23 @@ async function refresh(){
       const ok = s.lastTestOk === 'true';
       const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
+      let suffix;
+      if(s.lastTestCmd === 'stop_all') suffix = ' — PASS: all tests stopped. No frame was sent.';
+      else if(s.lastTestCmd === 'stop_all_and_off') suffix = ' — PASS: all tests stopped and the 500k OFF stop frame was queued.';
+      else suffix = ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.';
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
-      resDiv.textContent = nm + (ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.');
+      resDiv.textContent = nm + suffix;
     } else {
       resDiv.className = 'result none';
       resDiv.textContent = 'No test run yet.';
     }
 
     const heatRunning = s.heatTestRunning === 'true';
-    const testRunning = (s.mcpTestActive === 'true') || (s.mcpListening === 'true') || heatRunning;
+    const stopping = s.stopping === 'true';
+    const testRunning = (s.mcpTestActive === 'true') || (s.mcpListening === 'true') || heatRunning || stopping;
     el('testButtonsDesc500k').textContent = liveMode
       ? 'LIVE BRIDGE is active. Test buttons are disabled until STOP LIVE.'
-      : (testRunning ? 'A test is in progress. Only Stop all is available until it completes.' : 'Bridge is IDLE. Test buttons are enabled.');
+      : (stopping ? 'Stop (OFF) sequence in progress. Wait for the heater to report IDLE.' : (testRunning ? (heatRunning ? 'Live HEAT is running. Only Stop all and Heat OFF are available.' : 'A test is in progress. Only Stop all is available until it completes.') : 'Bridge is IDLE. Test buttons are enabled.'));
 
     const btns = document.querySelectorAll('#testControls500k button');
     btns.forEach(b => {
@@ -3286,9 +3304,12 @@ async function refresh(){
       } else if(b.id === 'stopAllBtn500k'){
         b.disabled = false;
         b.title = testRunning ? 'Stop the running test' : 'No test is running';
+      } else if(b.id === 'heatOffBtn500k' && heatRunning){
+        b.disabled = false;
+        b.title = 'Send the 500k OFF stop frame';
       } else {
         b.disabled = testRunning;
-        b.title = testRunning ? 'A test is in progress. Only Stop all is available until it completes.' : '';
+        b.title = testRunning ? 'A test is in progress. Wait until it completes or use Stop all.' : '';
       }
     });
 
