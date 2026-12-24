@@ -1887,6 +1887,25 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
+  if (cmdWord == "send_off") {
+    if (g_liveMode) { serialPrint("[SEND OFF] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
+    // Dedicated OFF command button: this command is designed to transmit the
+    // 500k OFF group (0x54 OFF + 0x55/0x56/0x57 config).
+    if (phase == Phase::Running) {
+      beginStopping("operator OFF command");
+    } else {
+      queueCommandGroup(false, 0, 0);
+    }
+    g_simCoolingTest = false;
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "send_off");
+    g_lastTestOk = true;
+    g_lastTestMs = millis();
+    setActionMsg("Queued 500k OFF command (0x54 OFF + config).");
+    serialPrint("[SEND OFF] OK: queued 0x54 OFF command.");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
   if (cmdWord == "test_off") {
     if (g_liveMode) { serialPrint("[TEST OFF] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
     // Cancels all tests: simulated cooling, any running MCP test, and listen mode.
@@ -3086,13 +3105,14 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
-  <button id="stopAllBtn500k" class="btn-warn" onclick="act('test_off')">Stop all — Cancels Tests + Sends 500k OFF</button>
+  <button id="stopAllBtn500k" class="btn-warn" onclick="act('stop_all')">Stop all (no TX)</button>
+  <button id="sendOffBtn500k" class="btn-pri" onclick="act('send_off')">Send OFF command (500k TWAI)</button>
   <div style="display:flex;gap:8px;align-items:center">
     <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
   </div>
-  <button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe (500k TWAI)</button>
-  <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k)</button>
+  <button class="btn-sec" onclick="act('wake500')">Send 500k Wake Probe (init burst, TX)</button>
+  <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k, TX)</button>
   </div>
 </div>
 
@@ -3159,7 +3179,7 @@ async function refresh(){
     const resDiv = el('testResult500k');
     if(s.lastTestMs > 0){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Safe OFF probe','temp-only-bridge':'Temp-only bridge'};
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Wake probe','temp-only-bridge':'Temp-only bridge','send_off':'Send OFF'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
       resDiv.textContent = nm + (ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.');
