@@ -2350,18 +2350,18 @@ void handleStatus() {
 
   char json[2900];
   snprintf(json, sizeof(json),
-           "{\"phase\":%u,\"bussesOk\":%s,\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
+           "{\"phase\":%u,\"bussesOk\":\"%s\",\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
-           "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":%s,\"roomF\":%.1f,"
-           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,\"debugMode\":%s,"
-           "\"mcpListening\":%s,\"mcpFiltered\":%s,\"heatTestRunning\":%s,\"stopping\":%s,"
-           "\"mcpTestActive\":%s,\"mcpTestOk\":%s,\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
+           "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":\"%s\",\"roomF\":%.1f,"
+           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\","
+           "\"mcpListening\":\"%s\",\"mcpFiltered\":\"%s\",\"heatTestRunning\":\"%s\",\"stopping\":\"%s\","
+           "\"mcpTestActive\":\"%s\",\"mcpTestOk\":\"%s\",\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
            "\"mcpTestCanStat\":%u,\"mcpTestEflg\":%u,"
            "\"mcpErrEvents\":%lu,\"mcpLastEflg\":%u,"
-           "\"lastTestCmd\":\"%s\",\"lastTestOk\":%s,\"lastTestMs\":%lu,"
+           "\"lastTestCmd\":\"%s\",\"lastTestOk\":\"%s\",\"lastTestMs\":%lu,"
            "\"lastModeMs\":%lu,\"lastSetpointMs\":%lu,\"lastRoomMs\":%lu,\"last250RxMs\":%lu,"
-           "\"settleRemS\":%lu,\"cool\":%s,\"coolSim\":%s,\"msg\":\"%s\","
+           "\"settleRemS\":%lu,\"cool\":\"%s\",\"coolSim\":\"%s\",\"msg\":\"%s\","
            "\"corePhase\":\"%s\",\"heaterMode\":\"%s\",\"heaterSpF\":%u,"
            "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
            "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s}",
