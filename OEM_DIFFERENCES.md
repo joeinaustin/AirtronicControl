@@ -378,11 +378,23 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   The 313-frame 065 flood appears only once, in 1327 at 317.594 s (n=313,
   89 ms, `C0 02 02 00...`), right when 60D resumes at 317.569. No other
   capture (old or new) has a 065 run of 20 or more frames.
+- **When does the burst happen (check 2026-12-24):** in all bursts but one,
+  no heater frame (625/2C4/2C5/2C6) appeared in the 2 s before the burst.
+  The exception is 1310 at 20.33 s: the last heater frame was about 1.45 s
+  before. In 1324 the controller and heater were powered together. The
+  controller's first 60D at 77.185 used the cold-start `10 78` with normal
+  100 ms spacing (101, 100, 100 ms) and NO burst. The heater had already
+  sent 625 and 2C4 at 77.159, just before. So the burst appears when the
+  controller starts to send on a quiet bus with a silent heater. It does
+  not appear when the heater is already awake. 1259 (heater alone) cannot
+  show a 60D burst because no controller was powered. It only shows the
+  heater cold-boot 625 flood.
 - **Action (open):** do not copy yet. Test bridge wake with normal
   10 Hz heartbeat + 054 OFF. If the heater answers with 0x2C4 in about
   0.2 s, the burst is not needed. If it does not, copy the 328-frame 60D
-  burst at wake only. The 065 flood looks like a one-off controller glitch;
-  do not copy it.
+  burst only when the heater is silent (no 0x2C4 in the last 5 s), like
+  the OEM cases. Do not send it when the heater is already awake (1324).
+  The 065 flood looks like a one-off controller glitch; do not copy it.
 
 ### F4. Heater acts on 054, not on heartbeat alone
 
