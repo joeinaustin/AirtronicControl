@@ -1869,9 +1869,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "stop_all") {
+  if (cmdWord == "stop_all" || cmdWord == "stop_all_and_off") {
     if (g_liveMode) { serialPrint("[STOP ALL] Blocked: bridge is LIVE. Use STOP LIVE first."); serialPrint("[SERIAL] ok=0"); return; }
-    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || (phase == Phase::Running);
+    const bool sendOff = (cmdWord == "stop_all_and_off");
+    const bool heatRunning = (phase == Phase::Running);
+    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || heatRunning || (phase == Phase::Hello);
     g_simCoolingTest = false;
     if (g_mcpTestActive) {
       g_mcpTestActive = false;
@@ -1880,11 +1882,28 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = false;
     g_mcpFiltered = false;
-    if (phase == Phase::Running) {
-      beginStopping("operator Stop All");
+    if (phase == Phase::Running || phase == Phase::Hello) {
+      clearTxQueue();
+      phase = Phase::Monitor;
     }
-    setActionMsg(any ? "Stopped all tests and listening." : "Nothing was running. All tests are stopped.");
-    serialPrint(any ? "[STOP ALL] OK: stopped all tests and listening." : "[STOP ALL] OK: nothing was running. All tests are stopped.");
+    g_heatTestRunning = false;
+    g_heatSetpointRaw = 0;
+    // stop_all never transmits. stop_all_and_off also queues the 500k OFF group
+    // (the user answers Yes to "send a stop frame?" in the UI prompt).
+    if (sendOff) queueCommandGroup(false, 0, 0);
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "%s", sendOff ? "stop_all_and_off" : "stop_all");
+    g_lastTestOk = true;
+    g_lastTestMs = millis();
+    if (sendOff) {
+      setActionMsg("Stopped all tests and sent the 500k stop (OFF) frame.");
+      serialPrint("[STOP ALL] OK: stopped all tests and queued the 500k stop (OFF) frame.");
+    } else if (heatRunning) {
+      setActionMsg("Stopped all tests. No frame was sent; the heater state was not changed.");
+      serialPrint("[STOP ALL] OK: stopped all tests. No frame sent. The heater may still be in its last state.");
+    } else {
+      setActionMsg(any ? "Stopped all tests and listening." : "Nothing was running. All tests are stopped.");
+      serialPrint(any ? "[STOP ALL] OK: stopped all tests and listening." : "[STOP ALL] OK: nothing was running. All tests are stopped.");
+    }
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -2848,11 +2867,21 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <button id="liveBtn250k" class="btn-live" onclick="act('golive')">GO LIVE</button>
 </div>
 
+<div id="stopModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:50;align-items:center;justify-content:center">
+  <div style="background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;max-width:360px">
+    <p style="color:#f3f4f6;font-size:14px">The last test was Test Live HEAT. Do you want to send a stop (OFF) frame to the heater too?</p>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn-live" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px" onclick="stopAllAnswer(true)">Yes — send stop frame</button>
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="stopAllAnswer(false)">No — no frame</button>
+    </div>
+  </div>
+</div>
+
 <div class="card">
   <h3>MCP2515 (250k) Self-Test</h3>
   <p id="mcpTestDesc">Runs init attempts for 15s. After 10 consecutive failures it tries reset, CS toggle, flag clear, and 100k/500k/1M/10M SPI recovery.</p>
   <p id="testButtonsDesc250k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
-  <button id="stopAllBtn" class="btn-warn" onclick="act('stop_all')">Stop all</button>
+  <button id="stopAllBtn" class="btn-warn" onclick="stopAll()">Stop all</button>
   <button id="mcpTestBtn" class="btn-sec" onclick="runMcpTest()">Run MCP Test (15s)</button>
   <button id="mcpLoopbackBtn" class="btn-sec" onclick="runMcpLoopback()">Run MCP Loopback</button>
   <button id="listen250kfBtn" class="btn-sec" onclick="act('listen250kf')">Listen 250k Filtered (Firefly IDs Only)</button>
@@ -2917,6 +2946,22 @@ async function act(cmd){
   }
 }
 function el(id){return document.getElementById(id);}
+let lastStatus = null;
+function stopAll(){
+  if(lastStatus && lastStatus.lastTestCmd === 'test_heat'){
+    const m = document.getElementById('stopModal'); if(m) m.style.display = 'flex';
+    return;
+  }
+  act('stop_all');
+}
+async function stopAllAnswer(sendFrame){
+  const m = document.getElementById('stopModal'); if(m) m.style.display = 'none';
+  const d = document.getElementById('cmdResult250k');
+  if(d){ d.className='result none'; d.textContent='Stopping all...'; }
+  const j = await postCmd(sendFrame ? 'stop_all_and_off' : 'stop_all');
+  showCmdResult('cmdResult250k', j);
+  refresh();
+}
 function fmtMs(ms){
   if(!ms || ms === 0) return 'never';
   const s = Math.floor((Date.now() - ms) / 1000);
@@ -3000,6 +3045,7 @@ async function runMcpTest(){
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
     const liveMode = s.liveMode === 'true';
+    lastStatus = s;
     updateTestButtons(s);
 
     const liveBtn = el('liveBtn250k');
@@ -3097,6 +3143,16 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <button id="liveBtn500k" class="btn-live" onclick="act('golive')">GO LIVE</button>
 </div>
 
+<div id="stopModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:50;align-items:center;justify-content:center">
+  <div style="background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;max-width:360px">
+    <p style="color:#f3f4f6;font-size:14px">The last test was Test Live HEAT. Do you want to send a stop (OFF) frame to the heater too?</p>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="stopAllAnswer(true)">Yes — send stop frame</button>
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="stopAllAnswer(false)">No — no frame</button>
+    </div>
+  </div>
+</div>
+
 <div class="card">
   <h3>Last Test Result</h3>
   <div id="testResult500k" class="result none">No test run yet.</div>
@@ -3107,7 +3163,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
-  <button id="stopAllBtn500k" class="btn-warn" onclick="act('stop_all')">Stop all (no TX)</button>
+  <button id="stopAllBtn500k" class="btn-warn" onclick="stopAll()">Stop all (no TX)</button>
   <div style="display:flex;gap:8px;align-items:center">
     <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
@@ -3153,6 +3209,22 @@ async function act(cmd){
   }
 }
 function el(id){return document.getElementById(id);}
+let lastStatus = null;
+function stopAll(){
+  if(lastStatus && lastStatus.lastTestCmd === 'test_heat'){
+    const m = document.getElementById('stopModal'); if(m) m.style.display = 'flex';
+    return;
+  }
+  act('stop_all');
+}
+async function stopAllAnswer(sendFrame){
+  const m = document.getElementById('stopModal'); if(m) m.style.display = 'none';
+  const d = document.getElementById('cmdResult500k');
+  if(d){ d.className='result none'; d.textContent='Stopping all...'; }
+  const j = await postCmd(sendFrame ? 'stop_all_and_off' : 'stop_all');
+  showCmdResult('cmdResult500k', j);
+  refresh();
+}
 el('heatSetpointF').addEventListener('input', function(){
   el('heatSpVal').textContent = this.value;
 });
@@ -3161,6 +3233,7 @@ async function refresh(){
     const r = await fetch('/api/status', {cache:'no-store'});
     const s = await r.json();
     const liveMode = s.liveMode === 'true';
+    lastStatus = s;
 
     const liveBtn = el('liveBtn500k');
     const liveLabel = el('liveLabel500k');
@@ -3181,7 +3254,7 @@ async function refresh(){
     const resDiv = el('testResult500k');
     if(s.lastTestMs > 0){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF'};
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
       resDiv.textContent = nm + (ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.');
