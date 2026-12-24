@@ -93,6 +93,9 @@ constexpr uint8_t FIREFLY_COOLING_INSTANCES = 3;
 static constexpr bool BRIDGE_FIREFLY_FAN_TO_HEATER_FAN = false;
 
 constexpr uint32_t ROOM_STALE_MS = 20000UL;
+// Firefly ambient status arrives about every 5 s. Missing about 3 in a row
+// (15 s) during a heat test stops the test with a warning popup.
+constexpr uint32_t TEST_HEAT_ROOM_LOST_MS = 15000UL;
 constexpr uint32_t THERMOSTAT_STALE_MS = 30000UL;
 constexpr uint32_t CMD_STATUS_SUPPRESS_MS = 500UL;
 
@@ -249,6 +252,8 @@ uint32_t g_totalErrorCount = 0;
 
 // Last test result
 char g_lastTestCmd[32] = "";
+char g_testWarnMsg[160] = "";
+uint32_t g_testWarnSeq = 0;
 bool g_lastTestOk = false;
 uint32_t g_lastTestMs = 0;
 
@@ -586,6 +591,7 @@ enum ErrorLogId : uint16_t {
   ERR_250K_LOST = 3,
   ERR_500K_ISSUE = 4,
   ERR_OTHER = 5,
+  ERR_TEST_ROOM_LOST = 6,
 };
 constexpr size_t ERR_LOG_MAX = 100;
 constexpr size_t ERR_DETAIL_MAX = 24;
@@ -621,6 +627,7 @@ const char* errorLogName(uint16_t id) {
     case ERR_250K_LOST:      return "250k Firefly loss/hold";
     case ERR_500K_ISSUE:     return "500k bus issue";
     case ERR_OTHER:          return "Other error";
+    case ERR_TEST_ROOM_LOST: return "Test room ambient lost";
   }
   return "Unknown";
 }
@@ -1515,6 +1522,13 @@ void serviceSafety(uint32_t now) {
       reason = "heater status/heartbeat lost";
     } else if (isHeaterFaultNow()) {
       reason = "heater reported a fault";
+    } else if (g_heatTestRunning &&
+               (!g_fireflyRoomValid || (now - g_fireflyRoomRxMs) >= TEST_HEAT_ROOM_LOST_MS)) {
+      reason = "Firefly room ambient missing (about 3 frames in a row)";
+      snprintf(g_testWarnMsg, sizeof(g_testWarnMsg),
+               "Test HEAT stopped: Firefly room ambient frames are missing (about 3 in a row, 15 s). The bridge sent OFF until the heater is idle.");
+      g_testWarnSeq++;
+      logError(ERR_TEST_ROOM_LOST, "Test heat: room ambient lost");
     } else if (!fan_confirmed && now - run_started_ms >= 90000) {
       reason = "heater did not report HEATING within 90 s";
     }
@@ -3602,7 +3616,7 @@ void handleStatus() {
   const long age500TxMs = ageOf(true, g_500kLastTxMs);
   const long ageTestMs = ageOf(g_lastTestMs != 0, g_lastTestMs);
 
-  static char json[4096];
+  static char json[4608];
   snprintf(json, sizeof(json),
            "{\"phase\":%u,\"phaseName\":\"%s\",\"bussesOk\":\"%s\",\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
@@ -3614,7 +3628,7 @@ void handleStatus() {
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
            "\"mcpTestCanStat\":%u,\"mcpTestEflg\":%u,"
            "\"mcpErrEvents\":%lu,\"mcpLastEflg\":%u,"
-           "\"lastTestCmd\":\"%s\",\"lastTestOk\":\"%s\",\"ageTestMs\":%ld,"
+           "\"lastTestCmd\":\"%s\",\"lastTestOk\":\"%s\",\"ageTestMs\":%ld,\"testWarnSeq\":%lu,\"testWarn\":\"%s\","
            "\"settleRemS\":%lu,\"cool\":\"%s\",\"coolSim\":\"%s\",\"msg\":\"%s\","
            "\"corePhase\":\"%s\","
            "\"hasHeaterStatus\":\"%s\",\"ageHeaterStatusMs\":%ld,\"ageHeaterAliveMs\":%ld,\"age500RxMs\":%ld,\"age500TxMs\":%ld,"
@@ -3648,6 +3662,7 @@ void handleStatus() {
            g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg,
            static_cast<unsigned long>(g_mcpErrEvents), g_mcpLastErrFlags,
            g_lastTestCmd, g_lastTestOk ? "true" : "false", ageTestMs,
+           static_cast<unsigned long>(g_testWarnSeq), g_testWarnMsg,
            static_cast<unsigned long>(settleRemS),
            isCoolingActive(now) ? "true" : "false",
            g_simCoolingTest ? "true" : "false",
@@ -4562,6 +4577,13 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <button id="liveBtn500k" class="btn-live" onclick="act('golive')">GO LIVE</button>
 </div>
 
+<div id="testWarnModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:70;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:420px">
+    <h3 style="color:#fecaca;margin-top:0">Test stopped - warning</h3>
+    <p id="testWarnText" style="color:#f3f4f6;font-size:14px"></p>
+    <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="document.getElementById('testWarnModal').style.display='none'">OK</button>
+  </div>
+</div>
 <div id="noAckModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:60;align-items:center;justify-content:center">
   <div style="background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;max-width:380px">
     <h3 style="color:#fecaca;margin-top:0">No frame ACK</h3>
@@ -4660,6 +4682,7 @@ function hasAge(ms){
 }
 let lastStatus = null;
 let lastNoAckSeq = null;
+let lastTestWarnSeq = null;
 function stopAll(){
   act('stop_all');
 }
@@ -4676,6 +4699,14 @@ async function refresh(){
     else if(s.noAckSeq !== lastNoAckSeq){
       lastNoAckSeq = s.noAckSeq;
       const na = document.getElementById('noAckModal'); if(na) na.style.display = 'flex';
+    }
+    if(lastTestWarnSeq === null) lastTestWarnSeq = s.testWarnSeq;
+    else if(s.testWarnSeq !== lastTestWarnSeq){
+      lastTestWarnSeq = s.testWarnSeq;
+      if(s.testWarn){
+        el('testWarnText').textContent = s.testWarn;
+        el('testWarnModal').style.display = 'flex';
+      }
     }
 
     const liveBtn = el('liveBtn500k');

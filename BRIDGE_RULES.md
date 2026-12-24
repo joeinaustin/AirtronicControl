@@ -266,7 +266,12 @@ quiet and resets the CAN hardware.
 
 - **Test Live HEAT** / `test_heat`: sends HEAT and keeps sending until OFF or
   stop. Needs a fresh heater status, heater plain idle, and fresh room
-  temperature.
+  temperature. It ignores the Firefly mode and setpoint: it uses the test
+  window setpoint and the Firefly ambient temperature. If the Firefly room
+  ambient frames go missing for about 3 frames in a row (15 s at the ~5 s
+  ambient rate), the test stops, turns heat off with the normal OFF-until-idle
+  shutdown, and shows a warning popup (also on `/test-500k`) that explains
+  why. (Rule review point 5, 2026-12-24.)
 - **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
 - **Heat OFF** / `send_off`: sends the OFF command group.
 - **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
@@ -369,8 +374,8 @@ When the user presses GO LIVE:
   a repeat adds 1 to the count and updates the last seen time and boot.
   Repeats inside 60 seconds are ignored (rate limit).
 - Hooks: setpoint out of range (with Firefly value and used value), heater
-  fault stop, 250k Firefly loss/hold, 500k bus issue, and other `addError`
-  messages.
+  fault stop, 250k Firefly loss/hold, 500k bus issue, heat test stopped
+  because room ambient was lost, and other `addError` messages.
 - Read it with serial `errlog`, `GET /api/errlog`, or clear it with serial
   `errclear`. The log prints `[ERRLOG] ...` lines on serial when it changes.
 
@@ -438,6 +443,9 @@ and compiling, not by running it on a real Firefly and heater.
   The old Stop All Yes/No popup is removed.
 - Rule 20: persistent error log (100 entries, NVS, `errlog` / `errclear`,
   `/api/errlog`).
+- Point 5: heat test ignores Firefly mode and setpoint. Missing room ambient
+  frames (3 in a row / 15 s) stop the test with OFF-until-idle and a warning
+  popup on `/test-500k` (`testWarnSeq` / `testWarn` in `/api/status`).
 
 **Decisions made on 2026-12-24 (from the rule review):**
 
