@@ -319,6 +319,8 @@ uint32_t g_500kTxCount = 0;        // TWAI heater TX count
 uint32_t g_500kLastRxMs = 0;
 uint32_t g_500kLastId = 0;
 uint32_t g_txFailedCount = 0;
+uint32_t g_noAckSeq = 0;            // increments once per command when a sent test frame got no ACK
+bool g_noAckLatched = false;        // one "No frame ACK" event per command
 uint32_t g_lastCanRxMs = 0;
 
 // ============================================================================
@@ -676,6 +678,9 @@ void pumpTx(uint32_t now) {
   if (tx_count == 0 || now - last_tx_ms < TX_GAP_MS) return;
   last_tx_ms = now;
   QueuedFrame& q = tx_queue[tx_head];
+  // ACK check only for test/control frames (not LIVE bridge traffic).
+  twai_status_info_t txBefore{};
+  const bool checkAck = !g_liveMode && (twai_get_status_info(&txBefore) == ESP_OK);
   // Non-blocking transmit: do not wait if TX queue is full internally.
   esp_err_t r = twai_transmit(&q.msg, pdMS_TO_TICKS(10));
   if (r == ESP_OK) {
@@ -684,6 +689,23 @@ void pumpTx(uint32_t now) {
     tx_count--;
     g_500kTxCount++;
     recordRecentTx(q.msg.identifier, q.msg.data_length_code, q.msg.data, now);
+    // The frame is sent even if no node ACKs it. After a short wait, no ACK
+    // shows up as a rising TX error/failed counter or a still-pending frame.
+    if (checkAck) {
+      delay(4);
+      twai_status_info_t txAfter{};
+      if (twai_get_status_info(&txAfter) == ESP_OK) {
+        const bool noAck = (txAfter.tx_error_counter > txBefore.tx_error_counter) ||
+                           (txAfter.tx_failed_count > txBefore.tx_failed_count) ||
+                           (txAfter.msgs_to_tx > txBefore.msgs_to_tx);
+        if (noAck && !g_noAckLatched) {
+          g_noAckLatched = true;
+          g_noAckSeq++;
+          Serial.printf("[NO ACK] Frame 0x%03lX (%s) was sent but NOT acknowledged on the 500k bus.\n",
+                        static_cast<unsigned long>(q.msg.identifier), q.label);
+        }
+      }
+    }
     return;
   }
   Serial.printf("TX %s id=0x%03lX failed: %d\n", q.label,
@@ -1603,6 +1625,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   const bool serialSource = (strcmp(source, "serial") == 0);
   g_webReplyOk = true;
   g_webReplyMsg[0] = '\0';
+  g_noAckLatched = false;  // arm a fresh "No frame ACK" event for this command
   const auto recordReply = [&](const char* msg) {
     if (strncmp(msg, "[SERIAL] ok=1", 13) == 0) { g_webReplyOk = true; return; }
     if (strncmp(msg, "[SERIAL] ok=0", 13) == 0) {
@@ -2364,7 +2387,7 @@ void handleStatus() {
            "\"settleRemS\":%lu,\"cool\":\"%s\",\"coolSim\":\"%s\",\"msg\":\"%s\","
            "\"corePhase\":\"%s\",\"heaterMode\":\"%s\",\"heaterSpF\":%u,"
            "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
-           "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s}",
+           "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s,\"noAckSeq\":%lu}",
            static_cast<unsigned>(g_phase),
            g_bussesConfirmed ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount),
@@ -2403,7 +2426,8 @@ g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
            g_fireflySetpointF,
            heater_state, heater_fault,
            static_cast<unsigned long>(g_500kLastId),
-           framesJson, txFramesJson, rxFramesJson);
+           framesJson, txFramesJson, rxFramesJson,
+           static_cast<unsigned long>(g_noAckSeq));
 
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -3175,6 +3199,16 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   </div>
 </div>
 
+<div id="noAckModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:60;align-items:center;justify-content:center">
+  <div style="background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;max-width:380px">
+    <h3 style="color:#fecaca;margin-top:0">No frame ACK</h3>
+    <p style="color:#f3f4f6;font-size:14px">The frame was sent, but no device on the 500k heater bus acknowledged it (no ACK). The test continues. Check heater power and the 500k CAN wiring.</p>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="document.getElementById('noAckModal').style.display='none'">OK</button>
+    </div>
+  </div>
+</div>
+
 <div class="card">
   <h3>Last Test Result</h3>
   <div id="testResult500k" class="result none">No test run yet.</div>
@@ -3232,6 +3266,7 @@ async function act(cmd){
 }
 function el(id){return document.getElementById(id);}
 let lastStatus = null;
+let lastNoAckSeq = null;
 function stopAll(){
   if(lastStatus && lastStatus.heatTestRunning === 'true'){
     const m = document.getElementById('stopModal'); if(m) m.style.display = 'flex';
@@ -3256,6 +3291,11 @@ async function refresh(){
     const s = await r.json();
     const liveMode = s.liveMode === 'true';
     lastStatus = s;
+    if(lastNoAckSeq === null) lastNoAckSeq = s.noAckSeq;
+    else if(s.noAckSeq !== lastNoAckSeq){
+      lastNoAckSeq = s.noAckSeq;
+      const na = document.getElementById('noAckModal'); if(na) na.style.display = 'flex';
+    }
 
     const liveBtn = el('liveBtn500k');
     const liveLabel = el('liveLabel500k');
