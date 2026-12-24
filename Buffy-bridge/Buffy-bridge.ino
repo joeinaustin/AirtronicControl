@@ -1799,6 +1799,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   }
 
   if (cmdWord == "test" && cmdArgs.startsWith("cool")) {
+    if (g_liveMode) { serialPrint("[TEST COOL] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
     if (cmdArgs.indexOf("on") >= 0) {
       g_simCoolingTest = true;
       setActionMsg("Simulated AC cooling ON.");
@@ -1888,9 +1889,15 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "test_off") {
     if (g_liveMode) { serialPrint("[TEST OFF] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
-    // Cancels all tests: simulated cooling and any running MCP test.
+    // Cancels all tests: simulated cooling, any running MCP test, and listen mode.
     g_simCoolingTest = false;
-    g_mcpTestActive = false;
+    if (g_mcpTestActive) {
+      g_mcpTestActive = false;
+      g_mcpTestOk = false;
+      snprintf(g_mcpTestMsg, sizeof(g_mcpTestMsg), "Stopped by user.");
+    }
+    g_mcpListening = false;
+    g_mcpFiltered = false;
     if (phase == Phase::Running) {
       beginStopping("operator OFF");
     } else {
@@ -1899,8 +1906,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "test_off");
     g_lastTestOk = true;
     g_lastTestMs = millis();
-    setActionMsg("Queued 500k OFF probe (no heat).");
-    serialPrint("[TEST OFF] ok=1 queued OFF probe");
+    setActionMsg("Queued 500k OFF probe; all tests and listening stopped.");
+    serialPrint("[TEST OFF] OK: queued OFF probe; all tests and listening stopped.");
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -3079,6 +3086,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
+  <button id="stopAllBtn500k" class="btn-warn" onclick="act('stop_all')">Stop all</button>
   <button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>
   <div style="display:flex;gap:8px;align-items:center">
     <input type="number" id="heatSetpointF" min="45" max="99" value="80" style="width:70px">
@@ -3161,16 +3169,15 @@ async function refresh(){
       resDiv.textContent = 'No test run yet.';
     }
 
-    const disabled = liveMode ? 'disabled' : '';
-    const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
+    const disabledTip = liveMode ? 'Bridge is LIVE. Press STOP LIVE first.' : '';
     el('testButtonsDesc500k').textContent = liveMode
-      ? 'LIVE BRIDGE is active. Test buttons are disabled.'
+      ? 'LIVE BRIDGE is active. Test buttons are disabled until STOP LIVE.'
       : 'Bridge is IDLE. Test buttons are enabled.';
 
     const btns = document.querySelectorAll('#testControls500k button');
-    btns.forEach(b => { 
-      b.disabled = liveMode; 
-      b.title = liveMode ? disabledTip.trim() : '';
+    btns.forEach(b => {
+      b.disabled = liveMode;
+      b.title = disabledTip;
     });
 
     el('txFrames500k').textContent = s.txFrames && s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
