@@ -2342,7 +2342,7 @@ void handleStatus() {
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
            "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":%s,\"roomF\":%.1f,"
            "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,\"debugMode\":%s,"
-           "\"mcpListening\":%s,\"mcpFiltered\":%s,"
+           "\"mcpListening\":%s,\"mcpFiltered\":%s,\"heatTestRunning\":%s,"
            "\"mcpTestActive\":%s,\"mcpTestOk\":%s,\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
            "\"mcpTestCanStat\":%u,\"mcpTestEflg\":%u,"
@@ -2368,6 +2368,7 @@ void handleStatus() {
            static_cast<unsigned long>(g_lastErrRepeatCount),
 g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
             g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
+            g_heatTestRunning ? "true" : "false",
             g_mcpTestActive ? "true" : "false", g_mcpTestOk ? "true" : "false",
             g_mcpTestMsg,
             static_cast<unsigned long>(g_mcpTestAttempts),
@@ -3026,19 +3027,27 @@ async function runMcpTest(){
     const live = (s.liveMode === 'true');
     const testActive = (s.mcpTestActive === 'true');
     const listening = (s.mcpListening === 'true');
-    const busy = live || testActive || listening;
+    const heat = (s.heatTestRunning === 'true');
+    const running = testActive || listening || heat;
     ['stopAllBtn','mcpTestBtn','mcpLoopbackBtn','listen250kfBtn','listen250kBtn'].forEach(function(id){
       const b = el(id);
       if(!b) return;
       if(b.classList.contains('sent')) return;
-      b.disabled = busy;
-      if(id === 'stopAllBtn') b.title = live ? 'Stop LIVE first' : ((testActive || listening) ? 'Stop the running test or listening' : 'No test is running');
-      else if(live) b.title = 'Bridge is LIVE. Press STOP LIVE first.';
-      else if(testActive || listening) b.title = 'A test is in progress. Press Stop all first.';
-      else b.title = '';
+      if(live){
+        b.disabled = true;
+        b.title = 'Bridge is LIVE. Press STOP LIVE first.';
+        return;
+      }
+      if(id === 'stopAllBtn'){
+        b.disabled = false;
+        b.title = running ? 'Stop the running test' : 'No test is running';
+      } else {
+        b.disabled = running;
+        b.title = running ? 'A test is in progress. Only Stop all is available until it completes.' : '';
+      }
     });
     const desc = el('testButtonsDesc250k');
-    if(desc) desc.textContent = live ? 'Bridge is LIVE. Test buttons are disabled until STOP LIVE.' : ((testActive || listening) ? 'A test is in progress. Test buttons are disabled. Press Stop all to stop it.' : 'Bridge is IDLE. Test buttons are enabled.');
+    if(desc) desc.textContent = live ? 'Bridge is LIVE. Test buttons are disabled until STOP LIVE.' : (running ? 'A test is in progress. Only Stop all is available until it completes.' : 'Bridge is IDLE. Test buttons are enabled.');
   }
   async function refresh(){
   try{
@@ -3263,15 +3272,24 @@ async function refresh(){
       resDiv.textContent = 'No test run yet.';
     }
 
-    const disabledTip = liveMode ? 'Bridge is LIVE. Press STOP LIVE first.' : '';
+    const heatRunning = s.heatTestRunning === 'true';
+    const testRunning = (s.mcpTestActive === 'true') || (s.mcpListening === 'true') || heatRunning;
     el('testButtonsDesc500k').textContent = liveMode
       ? 'LIVE BRIDGE is active. Test buttons are disabled until STOP LIVE.'
-      : 'Bridge is IDLE. Test buttons are enabled.';
+      : (testRunning ? 'A test is in progress. Only Stop all is available until it completes.' : 'Bridge is IDLE. Test buttons are enabled.');
 
     const btns = document.querySelectorAll('#testControls500k button');
     btns.forEach(b => {
-      b.disabled = liveMode;
-      b.title = disabledTip;
+      if(liveMode){
+        b.disabled = true;
+        b.title = 'Bridge is LIVE. Press STOP LIVE first.';
+      } else if(b.id === 'stopAllBtn500k'){
+        b.disabled = false;
+        b.title = testRunning ? 'Stop the running test' : 'No test is running';
+      } else {
+        b.disabled = testRunning;
+        b.title = testRunning ? 'A test is in progress. Only Stop all is available until it completes.' : '';
+      }
     });
 
     el('txFrames500k').textContent = s.txFrames && s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
