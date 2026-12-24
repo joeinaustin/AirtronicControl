@@ -1226,6 +1226,29 @@ bool initFireflyMcp2515() {
   return mcpInitOn(*can, true);
 }
 
+// Stop the MCP2515 from receiving and ACKing when no listen/test needs it.
+// Configuration mode: the chip ignores the bus, sends no ACK and no error frames.
+void mcpStopReceiving() {
+  if (!g_mcpConfigured || !can) return;
+  can->setConfigMode();
+  can->clearRXnOVRFlags();
+  g_mcpConfigured = false;
+  Serial.println("[MCP] Receiving stopped (Configuration mode).");
+}
+
+// Restore NORMAL mode only if something needs the chip to receive (LIVE, listen or
+// MCP test). Otherwise leave it in Configuration mode so it stays quiet.
+void mcpRestoreIdleMode() {
+  if (!can) return;
+  if (g_liveMode || g_mcpListening || g_mcpTestActive) {
+    can->setNormalMode();
+  } else {
+    can->setConfigMode();
+    can->clearRXnOVRFlags();
+    g_mcpConfigured = false;
+  }
+}
+
 const char* mcpErrorName(MCP2515::ERROR e) {
   switch (e) {
     case MCP2515::ERROR_OK: return "ERROR_OK";
@@ -1384,6 +1407,7 @@ void serviceMcpTest(uint32_t now) {
                     static_cast<unsigned long>(g_mcpTestAttempts), g_mcpTestRecovery,
                     g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg);
     }
+    if (!g_liveMode && !g_mcpListening) mcpStopReceiving();
     return;
   }
   if (now < g_mcpTestNextTryMs) return;
@@ -1624,7 +1648,7 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
   can->clearRXnOVRFlags();
   MCP2515::ERROR mr = can->setLoopbackMode();
   if (mr != MCP2515::ERROR_OK) {
-    can->setNormalMode();
+    mcpRestoreIdleMode();
     snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL setLoopbackMode=%s", mcpErrorName(mr));
     return false;
   }
@@ -1654,7 +1678,7 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
       ok = true;
     }
   }
-  can->setNormalMode();
+  mcpRestoreIdleMode();
   can->clearRXnOVRFlags();
   const uint32_t rid = rx.can_id & CAN_EFF_MASK;
   if (ok) {
@@ -1851,6 +1875,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_phase = BridgePhase::PASSIVE_LISTEN;
     g_mcpListening = false;
     g_mcpFiltered = false;
+    mcpStopReceiving();
     if (phase == Phase::Running) {
       beginStopping("operator request");
     } else if (phase == Phase::Hello) {
@@ -1968,6 +1993,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = false;
     g_mcpFiltered = false;
+    mcpStopReceiving();
     if (phase == Phase::Running || phase == Phase::Hello) {
       clearTxQueue();
       phase = Phase::Monitor;
@@ -2024,6 +2050,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = false;
     g_mcpFiltered = false;
+    mcpStopReceiving();
     if (phase == Phase::Running) {
       beginStopping("operator OFF");
     } else {
@@ -2194,6 +2221,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "reset") {
     g_liveMode = false;
     g_simCoolingTest = false;
+    g_mcpTestActive = false;
+    g_mcpListening = false;
+    g_mcpFiltered = false;
+    mcpStopReceiving();
     g_phase = BridgePhase::PASSIVE_LISTEN;
     g_bussesConfirmed = false;
     phase = Phase::Monitor;
