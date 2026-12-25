@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied, Rule 21 LIVE heater failure -> Firefly heat OFF, and 2026-12-25 500k heat-test fix: all heat tests now share the proven OEM start path). Built for S3 and C3, NOT flashed to COM5 yet; COM5 still holds FireflyControlTest.
+Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied, Rule 21 LIVE heater failure -> Firefly heat OFF, and 2026-12-25 500k heat-test fix: all heat tests now share the proven OEM start path). Built for S3 and C3; S3 build (commit `36f2701`) flashed to COM5 on 2026-12-25 (upload and hash verify PASS, boot log OK), C3 not flashed. Not hardware-tested yet.
 
 Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
 

@@ -25,4 +25,4 @@
 
 ## Compile
 
-Latest Buffy-bridge build (2026-12-25, Rule 21 plus 500k heat-test fix): compiled locally with Arduino CLI and ESP32 core 3.3.12. ESP32-S3 flash 1094459 bytes (83%), RAM 63724 bytes (19%); ESP32-C3 flash 1197361 bytes (91%), RAM 55040 bytes (16%). Both compile PASS. The S3 on COM5 holds FireflyControlTest; this Buffy-bridge build is NOT flashed yet (ask the user first). See `README.md` / `COMPUTER_TRANSFER_BUFFY.md` for the full build and flash state.
+Latest Buffy-bridge build (2026-12-25, Rule 21 plus 500k heat-test fix): compiled locally with Arduino CLI and ESP32 core 3.3.12. ESP32-S3 flash 1094459 bytes (83%), RAM 63724 bytes (19%); ESP32-C3 flash 1197361 bytes (91%), RAM 55040 bytes (16%). Both compile PASS. This S3 build (commit `36f2701`) was flashed to COM5 on 2026-12-25 after user said "flash it": upload PASS, hash verify PASS (1097728 bytes at 0x10000), hard reset, boot log OK (`KILOVER v6 ...`, TWAI ready, AP URL `http://192.168.4.1/`). Not heat-tested on hardware yet. C3 is compiled only and not flashed. See `README.md` / `COMPUTER_TRANSFER_BUFFY.md` for the full build and flash state.

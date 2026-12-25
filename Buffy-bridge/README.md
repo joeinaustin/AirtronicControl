@@ -26,11 +26,13 @@ left untouched.
 
 Latest builds on 2026-12-25 (after Rule 21 plus 500k heat-test fix): ESP32-S3
 flash 1094459 bytes (83%), RAM 63724 bytes (19%); ESP32-C3 flash 1197361 bytes
-(91%), RAM 55040 bytes (16%). Both compile PASS. **NOT flashed to COM5 yet; the
-S3 on COM5 still holds FireflyControlTest.** Ask the user before
-flashing. The previous Buffy-bridge S3 build (OEM start heat test) was
-1089799 bytes (83%), RAM 63700 bytes (19%) and was flashed on 2026-12-25.
-The C3 is not flashed. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
+(91%), RAM 55040 bytes (16%). Both compile PASS. **The S3 build at commit
+`36f2701` was flashed to COM5 on 2026-12-25 after user said "flash it": upload
+PASS, hash verify PASS (1097728 bytes at 0x10000), hard reset, boot log OK
+(`KILOVER v6 ...`, TWAI ready, AP URL `http://192.168.4.1/`).** Not heat-tested
+on hardware yet. The C3 is not flashed. The previous Buffy-bridge S3 build
+(OEM start heat test) was 1089799 bytes (83%), RAM 63700 bytes (19%) and was
+flashed on 2026-12-25. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
 silent bus, sent the wake burst, and the heater reported HEATING 0x09 (fault
 0x00); the test was left running. **This test is the proven standard for
 starting heat (user, 2026-12-25).** Also added `OEM heat with FF ambient`
@@ -270,12 +272,11 @@ see the last raw EFLG byte. RX overflows are counted separately.
   `ACCEPT-ALL masks=0 PASS`, `mcp_loopback` PASS, `stop_all` OK, and `wake500`
   printed `[NO ACK] Frame 0x60D ... NOT acknowledged on the 500k bus.` once.
   The "No frame ACK" popup was confirmed in the browser by the user.
-- Rule 21 code (LIVE heater failure -> Firefly heat OFF) is compiled for S3
-  and C3 on 2026-12-25, NOT flashed to COM5 yet. The S3 on COM5 currently holds
-  FireflyControlTest (flashed 2026-12-25). The last Buffy-bridge build on COM5
-  was flashed on 2026-12-25 with user approval; upload and hash verify passed.
-  Rule 21 is not tested on the real heater or Firefly yet. The Firefly test tool
-  is flashed on COM5 only, not on C3. Live CAN traffic,
+- Rule 21 and the fixed 500k heat tests are in the S3 build flashed to COM5 on
+  2026-12-25 at commit `36f2701` (user said "flash it"; upload and hash verify
+  passed, boot log OK). C3 is compiled only and not flashed. Rule 21 and the
+  fixed heat tests are not tested on the real heater or Firefly yet. The
+  Firefly test tool is not on COM5 now; it is not on C3. Live CAN traffic,
   real DGN decode, LIVE follow behavior, the 500k ACK-present case and the
   90 s safety stop are not tested yet. The 2026-12-26 plan: flash latest Buffy-bridge, test the 500k
   bus and a good heat test button result (`SERIAL_BUS_TEST_PLAN.md` Stages

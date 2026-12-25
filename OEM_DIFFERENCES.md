@@ -17,14 +17,13 @@ Sources:
 - `BRIDGE_RULES.md` (Rules 1 to 21 and TODO 1 to TODO 3).
 
 Status note: "Applied in code" below means the change is in the current
-source. Rule 21 (LIVE heater failure -> Firefly heat OFF, 2026-12-25) is built
-for S3 and C3 but NOT flashed to COM5 yet; COM5 currently holds
-FireflyControlTest. The previous firmware after review items 1-20 was flashed
-to the ESP32-S3 on COM5 on 2026-12-25 (upload and hash verify passed). It is
-not tested on the live bus yet.
+source. Rule 21 (LIVE heater failure -> Firefly heat OFF) and the fixed 500k
+heat tests (2026-12-25, commit `36f2701`) are built for S3 and C3. The S3 build
+was flashed to COM5 on 2026-12-25 (upload and hash verify passed, boot log OK);
+C3 is not flashed. Not tested on the live bus yet.
 
 Why this file changed on 2026-12-25: new C9 for Rule 21 LIVE heater failure ->
-Firefly heat OFF (compiled, not flashed); C5 updated to separate LIVE fault
+Firefly heat OFF (flashed to S3 COM5 2026-12-25 in `36f2701`); C5 updated to separate LIVE fault
 handling from manual test fault lockout. C2 removed the external-cooling check
 because that dead code was removed from the firmware; real Firefly zone
 cooling still turns heat off. C2 now uses the 20 s room grace/60 s timeout

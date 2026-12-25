@@ -302,7 +302,7 @@ Append one short entry per command and observation during the live session.
 - 2026-12-25 user asked to put setpoint back to 75 F; sent `temp 75` with instance byte 129 (`81 FF FF 21 25 FF FF FF`): `[TX] OK`, `[NO MATCH]` after 15 s; status stayed raw 9488 (74.0 F). Standard setpoint command still ignored. User noted Firefly UI shows AUTO FAN, not auto heat/cool.
 - 2026-12-25 user reports Firefly UI now shows mode set to AUTO ("You did that"). Cause: `inst 129` + `on` frame `81 F2 FF FF FF FF FF FF`; it changed the mode to Auto/Auto Fan, not HEAT. Do not use `inst 129` + `on` as a heat command. Need to restore Firefly mode with UI or known-good panel-style OFF (`81 FF FF FF FF FF FF 01`); test tool setpoint command cannot set 75 F.
 - 2026-12-25 T-4 UI range 50-90 F. Serial saw panel `1FEF9` from SA 9F setpoint frames: `81 FF FF FF FF FA FF FF` stepped up; `81 FF FF FF FF 20 26 FF` -> 89.3 F; `81 FF FF FF FF 60 23 FF` -> 49.7 F; `81 FF FF FF FF 10 25 FF` -> 74.0 F. Panel puts setpoint in bytes 5-6 and byte0 0x81. Standard `temp 57` at UI 74 F, `temp 100`, and `temp 40` all sent OK and all got `[NO MATCH]`; UI stayed 74 F.
-- 2026-12-25 bridge code change (Rule 21, built S3+C3, NOT flashed): Buffy-bridge now sends the confirmed T-1b panel-style OFF (`ID 0x19FEF99B`, data `81 FF FF FF FF FF FF 01`) after a LIVE heater start failure. It waits 4 minutes for HEATING (fault grace 15 s, lost heater 4 minutes), stops HEAT, logs errors, stays LIVE, and allows a new Firefly HEAT after 30 s as a brand-new attempt. See `BRIDGE_RULES.md` Rule 21. The bridge still does not use the standard Firefly command frames.
+- 2026-12-25 bridge code change (Rule 21 + fixed 500k heat tests; S3 build `36f2701` flashed to COM5 2026-12-25, C3 not flashed, not hardware-tested): Buffy-bridge now sends the confirmed T-1b panel-style OFF (`ID 0x19FEF99B`, data `81 FF FF FF FF FF FF 01`) after a LIVE heater start failure. It waits 4 minutes for HEATING (fault grace 15 s, lost heater 4 minutes), stops HEAT, logs errors, stays LIVE, and allows a new Firefly HEAT after 30 s as a brand-new attempt. See `BRIDGE_RULES.md` Rule 21. The bridge still does not use the standard Firefly command frames.
 
 ## 8. After the tests
 
@@ -314,5 +314,6 @@ Append one short entry per command and observation during the live session.
 - T-6 `furnace off` is still not run. Panel-style ON and panel-style setpoint
   commands are still not available in the test tool.
 - Flash Buffy-bridge back to the ESP32-S3 (ask the user first). The Rule 21
-  build is compiled but not flashed; COM5 still holds FireflyControlTest.
+  S3 build `36f2701` (Rule 21 + fixed 500k heat tests) was flashed to COM5 on
+  2026-12-25; C3 is compiled only and not flashed.
 - Update `COMPUTER_TRANSFER_BUFFY.md` before any push.

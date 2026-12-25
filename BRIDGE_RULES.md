@@ -358,8 +358,8 @@ quiet and resets the CAN hardware.
   using the cold-start 10 78 frame when no fresh heater status was heard. No
   OFF, no config set, no heat. Checks ACK/listens for wake response, resets
   TWAI to idle, and reports PASS or FAIL with a plain sentence in the UI.
-- **Listen 500k only** / `listen500`: listen-only test (2026-12-25, compiled,
-  not flashed yet) directly under Stop all. Watches the 500k bus for 10 s,
+- **Listen 500k only** / `listen500`: listen-only test (flashed to S3
+  2026-12-25 in `36f2701`, not hardware-tested yet) directly under Stop all. Watches the 500k bus for 10 s,
   sends no frame, and reports frames heard by type (heater status, heartbeat,
   other IDs) as a plain sentence in the UI. Stop all can cancel it early.
 - **Temp-Only Bridge**: sends the Firefly room temperature to the heater in a
@@ -680,7 +680,7 @@ runner hardened.
   `oem_heat_ff`) now use the proven OEM path: 2 s listen, cold-start wake burst,
   microsecond OEM scheduler, OEM config groups. Wake grace is 15 s from TX
   start. `wake500`/`burst500` use cold-start 10 78 frames. Built 2026-12-25,
-  not flashed or tested on hardware yet.
+  flashed to S3 COM5 (`36f2701`), not tested on hardware yet.
 - Rule 12: in LIVE, a heater fault lasting 15 s stops heat, turns Firefly heat
   OFF, logs, stays LIVE and allows a new try after 30 s (Rule 21). In manual
   tests, a heater fault stops the test, sends OFF, and sets the fault lockout.
@@ -689,8 +689,8 @@ runner hardened.
   lost heater 4 minutes; then send Firefly panel-style OFF (`0x19FEF99B`, data
   `81 FF FF FF FF FF FF 01`), log `ERR_HEATER_FAULT`/`ERR_HEATER_START_FAIL`
   plus `ERR_FF_HEAT_OFF`, stay LIVE, block new HEAT 30 s, then treat the next
-  Firefly HEAT as a brand-new attempt. Compiled for S3 and C3 on 2026-12-25;
-  NOT flashed to the S3 yet (COM5 still holds FireflyControlTest).
+  Firefly HEAT as a brand-new attempt. Built for S3 and C3 on 2026-12-25;
+  included in S3 COM5 flash `36f2701` on 2026-12-25; not hardware-tested yet.
 - Rule 18: 250k Firefly loss waits 60 s after GO LIVE or 30 s after frames
   worked, then runs a 12 s MCP accept-all test. Any 250k frame = wait longer
   (60 s, logged). No frames = timeout, heat off, running heater stopped with
