@@ -1994,7 +1994,7 @@ void printStatus() {
     twaiMiss = twaiStatus.rx_missed_count;
     twaiErr = twaiStatus.bus_error_count;
   }
-  Serial.printf("STATUS phase=%s mcpPhase=%s live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu rxOverflows=%lu twaiMiss=%lu twaiErr=%lu\n",
+  Serial.printf("STATUS phase=%s mcpPhase=%s live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu rxOverflows=%lu twaiMiss=%lu twaiErr=%lu noAckSeq=%lu\n",
                 phaseText(g_phase), mcpPhaseName(),
                 g_liveMode ? 1 : 0, g_bussesConfirmed ? 1 : 0,
                 static_cast<unsigned long>(g_250kRxCount),
@@ -2003,7 +2003,8 @@ void printStatus() {
                 static_cast<unsigned long>(g_txFailedCount),
                 static_cast<unsigned long>(rx_overflows),
                 static_cast<unsigned long>(twaiMiss),
-                static_cast<unsigned long>(twaiErr));
+                static_cast<unsigned long>(twaiErr),
+                static_cast<unsigned long>(g_noAckSeq));
   const uint16_t ffSpReq = g_fireflyRequestedSetpointValid ? g_fireflyRequestedSetpointF : g_fireflySetpointF;
   const int ffSpOor = (g_hasFireflySetpoint && g_fireflyRequestedSetpointValid &&
                        g_fireflyRequestedSetpointF != g_fireflySetpointF) ? 1 : 0;
