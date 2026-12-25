@@ -392,6 +392,31 @@ static uint8_t g_testInitGroupIdx = 0;
 static uint32_t g_testInitNextMs = 0;
 static uint32_t g_initFrameNextUs = 0;
 
+// OEM start heat test: listen first, then send the OEM start sequence
+// (same frames and timing as the OEM captures; only setpoint and fake ambient
+// come from the test inputs).
+static constexpr uint32_t OEM_LISTEN_MS = 2000UL;
+static bool g_oemHeatTest = false;
+static bool g_oemListenActive = false;
+static uint32_t g_oemListenStartMs = 0;
+static uint32_t g_oemListenEndMs = 0;
+static uint32_t g_oemListenFrames = 0;
+static bool g_oemWakeBurstActive = false;
+static uint32_t g_oemWakeBurstEndUs = 0;
+static uint32_t g_oemWakeBurstStartMs = 0;
+static uint32_t g_oemWakeBurstSent = 0;
+static bool g_oemColdStart = false;
+static uint32_t g_oemTxStartMs = 0;
+static uint32_t g_oemHbNextUs = 0;
+static uint32_t g_oemCmdNextUs = 0;
+static uint32_t g_oemStatusBurstNextUs = 0;
+static uint32_t g_oemStatusFrameNextUs = 0;
+static uint32_t g_oemInitNextMs = 0;
+static uint8_t g_oemStatusLeft = 0;
+static uint8_t g_oemStatusSeq = 0;
+static uint8_t g_oemInitGroupIdx = 0;
+static uint16_t g_oemRoomRaw = 0;
+
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
 static constexpr uint32_t LISTEN500_TEST_MS = 10000UL;
 bool g_mcpTestActive = false;
@@ -978,6 +1003,7 @@ void receiveFireflyFrames() {
       else if (id == 0x625) g_burst500Alive++;
       else g_burst500Other++;
     }
+    if (g_oemListenActive) g_oemListenFrames++;
     if (id == 0x625) last_alive_ms = now;            // heater alive
     if (id == 0x2C4) decodeFireflyFrame(rxMsg);       // heater status
     if (id == 0x625 || id == 0x2C4) g_lastHeaterFrameMs = now;
@@ -1007,6 +1033,11 @@ void decodeFireflyFrame(const twai_message_t& msg) {
   if (heater_state == 0x09 && !fan_confirmed && phase == Phase::Running) {
     fan_confirmed = true;
     Serial.println("*** Heater reports HEATING (0x09): heat confirmed ***");
+    if (g_oemHeatTest) {
+      setTestResult("oem_heat", true,
+                    "OEM start heat: heater reports HEATING (0x09), fault 0x%02X. Test is running.",
+                    heater_fault);
+    }
   }
 }
 
@@ -1191,18 +1222,39 @@ void checkErrorFlags(uint32_t now) {
 
 void mcpResetToIdle();
 
+// Stop-path markers: print each step and flush, so a hang leaves the last
+// reached step in the serial log.
+static void stopMark(const char* step) {
+  Serial.printf("[STOP PATH] %s\n", step);
+  Serial.flush();
+}
+static void stopMarkf(const char* fmt, ...) {
+  char b[160];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(b, sizeof(b), fmt, ap);
+  va_end(ap);
+  stopMark(b);
+}
+
 void beginStopping(const char* reason) {
   if (phase != Phase::Running) return;
+  stopMarkf("beginStopping: enter reason=%s", reason != nullptr ? reason : "(null)");
   Serial.printf("Stopping: %s. Sending OFF until heater reports IDLE.\n", reason);
   if (reason != nullptr && strstr(reason, "fault") != nullptr) {
     logError(ERR_HEATER_FAULT, reason);
     g_heaterFaultLockout = true;
     setActionMsg("Heater fault: bridge stopped and closed. GO LIVE retries after the stop.");
   }
+  stopMark("beginStopping: clearing state flags");
   g_liveMode = false;
   g_phase = BridgePhase::PASSIVE_LISTEN;
   g_heatTestRunning = false;
   g_heatSetpointRaw = 0;
+  g_oemHeatTest = false;
+  g_oemListenActive = false;
+  g_oemWakeBurstActive = false;
+  g_testWakeBurstActive = false;
   g_liveHeatOn = false;
   g_wakeActive = false;
   g_liveSleeping = false;
@@ -1210,13 +1262,22 @@ void beginStopping(const char* reason) {
   g_liveHold = false;
   g_mcpListening = false;
   g_mcpFiltered = false;
-  mcpResetToIdle();  // every stop path leaves the 250k chip in clean idle
+  if (g_mcpConfigured) {
+    stopMark("beginStopping: before MCP reset");
+    mcpResetToIdle();  // every stop path leaves the 250k chip in clean idle
+    stopMark("beginStopping: after MCP reset");
+  } else {
+    stopMark("beginStopping: MCP reset skipped (chip not initialized)");
+  }
+  stopMark("beginStopping: before saveLiveState");
   saveLiveState(false);
+  stopMark("beginStopping: after saveLiveState");
   clearTxQueue();
   burst_index = 0;
   stop_started_ms = millis();
   last_command_ms = stop_started_ms - COMMAND_MS;
   phase = Phase::Stopping;
+  stopMark("beginStopping: done, phase=Stopping");
 }
 
 // Firefly command settle. Keep the current heater traffic while the Firefly
@@ -1651,10 +1712,219 @@ void serviceLiveTx(uint32_t nowArg) {
   }
 }
 
+// ============================================================================
+// OEM start heat test: listen first, then OEM start traffic (same frames and
+// timing as the OEM captures; only setpoint and fake ambient change).
+// ============================================================================
+void fillOemHeartbeat(uint8_t hb[8]) {
+  static const uint8_t base[8] = {0x0D, 0x10, 0x79, 0xAC, 0x0A, 0x20, 0x70, 0x00};
+  memcpy(hb, base, 8);
+  if (g_oemColdStart) {
+    const uint32_t elapsed = millis() - g_oemTxStartMs;
+    if (elapsed < HB_COLD_A_MS) {
+      hb[1] = 0x10; hb[2] = 0x78;
+    } else if (elapsed < HB_COLD_A_MS + HB_COLD_B_MS) {
+      hb[1] = 0x11; hb[2] = 0x78;
+    } else if (elapsed < HB_COLD_A_MS + HB_COLD_B_MS + HB_COLD_C_MS) {
+      hb[1] = 0x11; hb[2] = 0x79;
+    }
+  }
+}
+
+bool sendOemWakeBurstFrame() {
+  if (!g_fireflyTwaiReady) return false;
+  uint8_t hb[8];
+  fillOemHeartbeat(hb);
+  twai_message_t m{};
+  m.identifier = 0x60D;
+  m.data_length_code = 8;
+  m.flags = 0;
+  memcpy(m.data, hb, 8);
+  if (twai_transmit(&m, 0) != ESP_OK) return false;
+  const uint32_t nowMs = millis();
+  g_500kTxCount++;
+  g_500kLastTxMs = nowMs;
+  g_500kBusLastMs = nowMs;
+  recordRecentTx(0x60D, 8, m.data, nowMs);
+  return true;
+}
+
+void sendOemHeartbeatFrame() {
+  uint8_t hb[8];
+  fillOemHeartbeat(hb);
+  sendLiveFrame(0x60D, hb, 8, "0x60D");
+}
+
+void sendOemCommandGroup() {
+  static const uint8_t cfg_a[8] = {0x10, 0x27, 0, 0, 0, 0, 0, 0};
+  static const uint8_t cfg_c[8] = {0x00, 0x00, 0xFE, 0xFF, 0xFE, 0xFF, 0, 0};
+  const uint16_t spRaw = g_heatSetpointRaw;
+  const uint16_t room = g_oemRoomRaw != 0 ? g_oemRoomRaw : 0x0258;
+  const uint8_t cmd[8] = {
+      heaterFlag0(true), heaterFlag1(true),
+      static_cast<uint8_t>(spRaw & 0xFF), static_cast<uint8_t>(spRaw >> 8),
+      static_cast<uint8_t>(room & 0xFF), static_cast<uint8_t>(room >> 8), 0x00, 0x00};
+  const uint32_t ids[4] = {0x54, 0x55, 0x56, 0x57};
+  const uint8_t* datas[4] = {cmd, cfg_a, cfg_a, cfg_c};
+  const char* labels[4] = {"0x54 HEAT", "0x55", "0x56", "0x57"};
+  uint32_t t = micros();
+  for (uint8_t i = 0; i < 4; i++) {
+    waitUsUntil(t);
+    sendLiveFrame(ids[i], datas[i], 8, labels[i]);
+    t += 550;   // frames about 0.5 ms apart (OEM)
+  }
+}
+
+void sendOemStatusFrame() {
+  const uint16_t room = g_oemRoomRaw != 0 ? g_oemRoomRaw : 0xFFFE;
+  const uint8_t d[8] = {static_cast<uint8_t>(room & 0xFF),
+                        static_cast<uint8_t>(room >> 8), g_oemStatusSeq,
+                        0, 0, 0, 0, 0};
+  sendLiveFrame(0x65, d, 8, "0x65");
+}
+
+void sendOemInitGroup(uint8_t group) {
+  static const uint8_t starts[4] = {0, 5, 10, 14};
+  static const uint8_t lens[4] = {5, 5, 4, 4};
+  if (group >= 4) return;
+  uint32_t t = micros();
+  for (uint8_t i = 0; i < lens[group]; ++i) {
+    waitUsUntil(t);
+    const InitFrame& f = kInitBurst[starts[group] + i];
+    sendLiveFrame(f.id, f.d, f.dlc, "init");
+    t += 850;   // init burst frames about 0.85 ms apart (OEM)
+  }
+}
+
+void startOemHeatTraffic(uint32_t now, bool silentBus) {
+  g_oemTxStartMs = now;
+  g_oemColdStart = !(have_status &&
+                     static_cast<int32_t>(now - last_status_ms) <= static_cast<int32_t>(HEATER_STALE_MS));
+  g_oemRoomRaw = g_testRoomRaw;
+  g_oemInitGroupIdx = 0;
+  g_oemInitNextMs = now + LIVE_INIT_DELAY_MS;
+  g_oemStatusLeft = 0;
+  g_oemStatusSeq = 0;
+  g_oemWakeBurstActive = false;
+  run_started_ms = now;
+  fan_confirmed = false;
+  const uint32_t nowUs = micros();
+  if (silentBus) {
+    g_oemWakeBurstActive = true;
+    g_oemWakeBurstEndUs = nowUs + LIVE_WAKE_BURST_US;
+    g_oemWakeBurstStartMs = now;
+    g_oemWakeBurstSent = 0;
+    Serial.println("[OEM HEAT] Bus silent. Start 87 ms 0x60D wake burst like OEM.");
+  } else {
+    g_oemHbNextUs = nowUs;
+    g_oemCmdNextUs = nowUs + 10000;
+    g_oemStatusBurstNextUs = nowUs + STATUS_FIRST_BURST_US;
+    Serial.println("[OEM HEAT] Bus active. Start OEM heartbeat/command rhythm, no wake burst.");
+  }
+}
+
+void serviceOemHeat() {
+  if (!g_oemHeatTest || phase != Phase::Running) return;
+  const uint32_t now = millis();
+  if (g_oemListenActive) {
+    if (static_cast<int32_t>(now - g_oemListenEndMs) < 0) return;
+    g_oemListenActive = false;
+    const bool silentBus = (g_oemListenFrames == 0);
+    const uint32_t elapsed = now - g_oemListenStartMs;
+    Serial.printf("[OEM HEAT] Listen done: %lu 500k frames in %lu ms. %s\n",
+                  static_cast<unsigned long>(g_oemListenFrames),
+                  static_cast<unsigned long>(elapsed),
+                  silentBus ? "Silent bus." : "Bus not silent.");
+    setTestResult("oem_heat", true,
+                  "OEM start heat: listened %lu ms on 500k and heard %lu frames (%s). %s",
+                  static_cast<unsigned long>(elapsed),
+                  static_cast<unsigned long>(g_oemListenFrames),
+                  silentBus ? "silent bus" : "bus active",
+                  silentBus ? "Sending the 87 ms 0x60D wake burst first, like the OEM."
+                            : "Starting OEM heartbeat and command rhythm, no wake burst.");
+    startOemHeatTraffic(now, silentBus);
+    return;
+  }
+  uint32_t nowUs = micros();
+  if (g_oemWakeBurstActive) {
+    if (static_cast<int32_t>(nowUs - g_oemWakeBurstEndUs) < 0) {
+      if (!g_fireflyTwaiReady) { g_oemWakeBurstActive = false; return; }
+      for (uint8_t guard = 0; guard < 16; guard++) {
+        if (static_cast<int32_t>(micros() - g_oemWakeBurstEndUs) >= 0) break;
+        if (!sendOemWakeBurstFrame()) break;
+        g_oemWakeBurstSent++;
+      }
+      return;
+    }
+    g_oemWakeBurstActive = false;
+    if (g_fireflyTwaiReady) {
+      twai_status_info_t st{};
+      if (twai_get_status_info(&st) == ESP_OK && st.msgs_to_tx > 0) {
+        twai_clear_transmit_queue();
+      }
+    }
+    Serial.printf("[OEM HEAT] Wake burst done: %lu frames in %lu ms.\n",
+                  static_cast<unsigned long>(g_oemWakeBurstSent),
+                  static_cast<unsigned long>(millis() - g_oemWakeBurstStartMs));
+    setTestResult("oem_heat", true,
+                  "OEM start heat: wake burst sent %lu 0x60D frames in %lu ms. Sending OEM HEAT command groups now.",
+                  static_cast<unsigned long>(g_oemWakeBurstSent),
+                  static_cast<unsigned long>(millis() - g_oemWakeBurstStartMs));
+    // OEM: right after the burst send the command group and first 0x65 burst,
+    // then heartbeat 10 ms later and normal rhythm.
+    nowUs = micros();
+    sendOemCommandGroup();
+    g_oemHbNextUs = nowUs + 10000;
+    g_oemCmdNextUs = nowUs + 120000;
+    g_oemStatusBurstNextUs = nowUs;
+    g_oemStatusLeft = 0;
+    return;
+  }
+  if (g_oemInitGroupIdx < 4 && static_cast<int32_t>(now - g_oemInitNextMs) >= 0) {
+    sendOemInitGroup(g_oemInitGroupIdx++);
+    g_oemInitNextMs = millis() + WAKE_GROUP_GAP_MS;
+  }
+  for (uint8_t guard = 0; guard < 4; guard++) {
+    nowUs = micros();
+    bool did = false;
+    if (static_cast<int32_t>(nowUs - g_oemHbNextUs) >= 0) {
+      sendOemHeartbeatFrame();
+      g_oemHbNextUs += 100000;
+      did = true;
+    }
+    nowUs = micros();
+    if (static_cast<int32_t>(nowUs - g_oemCmdNextUs) >= 0) {
+      sendOemCommandGroup();
+      g_oemCmdNextUs += 200000;
+      did = true;
+    }
+    nowUs = micros();
+    if (g_oemStatusLeft > 0) {
+      if (static_cast<int32_t>(nowUs - g_oemStatusFrameNextUs) >= 0) {
+        sendOemStatusFrame();
+        g_oemStatusLeft--;
+        g_oemStatusFrameNextUs = nowUs + 150000;
+        did = true;
+      }
+    } else if (static_cast<int32_t>(nowUs - g_oemStatusBurstNextUs) >= 0) {
+      g_oemStatusSeq = (g_oemStatusSeq >= 3) ? 1 : static_cast<uint8_t>(g_oemStatusSeq + 1);
+      g_oemStatusLeft = 4;
+      g_oemStatusFrameNextUs = nowUs;
+      g_oemStatusBurstNextUs += static_cast<uint32_t>(STATUS_BURST_MS) * 1000UL;
+      did = true;
+    }
+    if (!did) break;
+  }
+  if (static_cast<int32_t>(nowUs - g_oemHbNextUs) > 300000) g_oemHbNextUs = nowUs;
+  if (static_cast<int32_t>(nowUs - g_oemCmdNextUs) > 300000) g_oemCmdNextUs = nowUs + 10000;
+}
+
 void servicePeriodic(uint32_t now) {
   if (phase == Phase::Monitor) return;
   if (g_liveHold) return;
   if (g_forceOffActive) return;
+  // OEM start heat test uses its own OEM microsecond scheduler only.
+  if (g_oemHeatTest) return;
 
   // Non-LIVE heat test: quiet-bus wake burst first (same 87 ms shape as LIVE),
   // then the 4 config-set groups 150 ms apart from about 2 s after start.
@@ -1758,6 +2028,8 @@ void serviceSafety(uint32_t now) {
     phase = Phase::Monitor;
     twaiResetToIdle();
   } else if (phase == Phase::Running) {
+    // OEM start heat listens first with no TX; heater checks start after it.
+    if (g_heatTestRunning && g_oemListenActive) return;
     const char* reason = nullptr;
     if (g_liveMode && !g_heatTestRunning) {
       // LIVE: missing 250k/500k data is a WAIT state (serviceLiveIssues holds
@@ -3198,7 +3470,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (phase == Phase::Stopping &&
       (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" || cmdWord == "listen250k" || cmdWord == "listen250kf" ||
        cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" || cmdWord == "send_off" || cmdWord == "test_off" ||
-       cmdWord == "test_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
+       cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
        cmdWord == "hello" || cmdWord == "off" ||
        cmdWord == "golive")) {
     // FORCE HEATER OFF (force_off / force_off_stop) is an emergency button,
@@ -3225,7 +3497,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     const bool startCmd = (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" ||
                            cmdWord == "listen250k" || cmdWord == "listen250kf" ||
                            cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" ||
-                           cmdWord == "test_heat" || cmdWord == "temp-only-bridge" ||
+                           cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "temp-only-bridge" ||
                            cmdWord == "hello" || cmdWord == "heat" ||
                            (cmdWord == "send_off" && !heatRunning));
     if (g_heaterFaultLockout && startCmd && cmdWord != "send_off") {
@@ -3293,6 +3565,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("FORCE_OFF           - Start OFF-until-idle sequence (TX)");
       Serial.println("FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)");
       Serial.println("TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)");
+      Serial.println("OEM_HEAT [F] [AMB]  - OEM start heat: listen 2 s first, then OEM start sequence at F with fake ambient AMB (TX)");
       Serial.println("AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (40-110 F; no TX)");
       Serial.println("TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)");
       Serial.println("SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)");
@@ -3825,6 +4098,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
   }
 
   if (cmdWord == "stop_all" || cmdWord == "stop_all_and_off") {
+    stopMarkf("processBridgeCmd: stop_all entry cmd=%s source=%s phase=%s heat=%d mcpCfg=%d",
+              cmdWord.c_str(), source != nullptr ? source : "?", phaseText(g_phase),
+              g_heatTestRunning ? 1 : 0, g_mcpConfigured ? 1 : 0);
     if (g_liveMode) { serialPrint("[STOP ALL] Blocked: bridge is LIVE. Use STOP LIVE first."); serialPrint("[SERIAL] ok=0"); return; }
     // Stop all must work while any test runs, including the new listen/ burst
     // tests. If an OFF shutdown is already running, keep that safety shutdown
@@ -3835,12 +4111,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[SERIAL] ok=1");
       return;
     }
+    stopMark("stop_all: clearing test flags");
     const bool sendOff = (cmdWord == "stop_all_and_off");
     // A test that turned on heat must stop like an OEM shutdown: keep sending
     // OFF + heartbeat until the heater reports plain IDLE (7 min limit).
     // Tests that did not turn on heat send no stop frame.
-    const bool heatRunning = (phase == Phase::Running && g_heatTestRunning);
-    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || g_listen500Active || heatRunning || (phase == Phase::Hello);
+    const bool heatRunning = (phase == Phase::Running && g_heatTestRunning && !g_oemListenActive);
+    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || g_listen500Active ||
+                     (phase == Phase::Running && g_heatTestRunning) || (phase == Phase::Hello);
     g_pendingLiveAfterTestStop = false;
     g_simCoolingTest = false;
     g_listen500Active = false;
@@ -3851,26 +4129,42 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = false;
     g_mcpFiltered = false;
-    mcpResetToIdle();
+    stopMarkf("stop_all: flags cleared heatRunning=%d any=%d", heatRunning ? 1 : 0, any ? 1 : 0);
+    if (g_mcpConfigured) {
+      stopMark("stop_all: before MCP reset");
+      mcpResetToIdle();
+      stopMark("stop_all: after MCP reset");
+    } else {
+      stopMark("stop_all: MCP reset skipped (chip not initialized)");
+    }
     if (heatRunning) {
+      stopMark("stop_all: before beginStopping");
       beginStopping("operator stop all");
+      stopMark("stop_all: after beginStopping");
       setTestResult(sendOff ? "stop_all_and_off" : "stop_all", true,
                     sendOff ? "Heat test stopped. Queued the 500k OFF stop frame and keep sending OFF until the heater reports IDLE."
                             : "Heat test stopped. Sending OFF until the heater reports IDLE.");
       setActionMsg("Heat test stopped. Sending OFF until the heater reports IDLE.");
       serialPrint("[STOP ALL] OK: heat test stopped. Sending OFF until heater reports IDLE (normal shutdown).");
       serialPrint("[SERIAL] ok=1");
+      stopMark("stop_all: heat branch done");
       return;
     }
     // Stop all must also drop queued one-shot test frames (for example
     // temp-only-bridge, wake500, hb500), even when no multi-step test is active.
+    stopMark("stop_all: before clearTxQueue/twaiResetToIdle");
     clearTxQueue();
     twaiResetToIdle();
+    stopMark("stop_all: after twaiResetToIdle");
     if (phase == Phase::Running || phase == Phase::Hello) {
       phase = Phase::Monitor;
     }
     g_heatTestRunning = false;
     g_heatSetpointRaw = 0;
+    g_oemHeatTest = false;
+    g_oemListenActive = false;
+    g_oemWakeBurstActive = false;
+    g_testWakeBurstActive = false;
     // No-heat tests stopped: no frame. (stop_all_and_off keeps its old one-shot
     // OFF probe for direct API use.)
     if (sendOff) queueCommandGroup(false, 0, 0);
@@ -3884,6 +4178,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint(any ? "[STOP ALL] OK: stopped all tests and listening. No frame sent." : "[STOP ALL] OK: nothing was running. All tests are stopped.");
     }
     serialPrint("[SERIAL] ok=1");
+    stopMark("stop_all: done");
     return;
   }
 
@@ -4015,6 +4310,80 @@ void processBridgeCmd(const char* cmd, const char* source) {
                  spF, g_fakeAmbientActive ? "fake" : "Firefly", roomF,
                  heaterReady ? "" : "; heater silent, wake burst first like OEM");
     setActionMsg("Test HEAT running — continuous heat + ambient forwarding until OFF/STOP_BRIDGE.");
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "oem_heat" || cmdWord == "oem_start_heat") {
+    if (g_liveMode) {
+      setTestResult("oem_heat", false, "Bridge is LIVE. Stop LIVE first.");
+      serialPrint("[OEM HEAT] Blocked: bridge is LIVE.");
+      serialPrint("[SERIAL] ok=0");
+      return;
+    }
+    // Optional second argument: fake ambient F for this test.
+    String oemArgs = cmdArgs;
+    int oemSpace = oemArgs.indexOf(' ');
+    String spArg = (oemSpace >= 0) ? oemArgs.substring(0, oemSpace) : oemArgs;
+    String ambArg = (oemSpace >= 0) ? oemArgs.substring(oemSpace + 1) : "";
+    spArg.trim();
+    ambArg.trim();
+    if (ambArg.length() > 0) {
+      int ambF = ambArg.toInt();
+      if (ambF < 40) ambF = 40;
+      if (ambF > 110) ambF = 110;
+      g_fakeAmbientF = static_cast<uint16_t>(ambF);
+      g_fakeAmbientActive = true;
+    }
+    if (!g_fakeAmbientActive && !controlRoomFresh(now)) {
+      setTestResult("oem_heat", false, "Firefly ambient temp not fresh. Enter a fake ambient temp next to the setpoint.");
+      serialPrint("[OEM HEAT] Blocked: Firefly ambient temp not fresh yet. Enter a fake ambient temp.");
+      serialPrint("[SERIAL] ok=0");
+      return;
+    }
+    g_heatSetpointF = g_fireflySetpointF;
+    if (spArg.length() > 0) {
+      int spF = spArg.toInt();
+      if (spF < (int)OEM_MIN_SETPOINT_F || spF > (int)OEM_MAX_SETPOINT_F) {
+        const int clampedF = spF < (int)OEM_MIN_SETPOINT_F ? (int)OEM_MIN_SETPOINT_F : (int)OEM_MAX_SETPOINT_F;
+        char detail[ERR_DETAIL_MAX];
+        snprintf(detail, sizeof(detail), "Test %dF, using %dF", spF, clampedF);
+        logError(ERR_SETPOINT_RANGE, detail);
+        spF = clampedF;
+      }
+      g_heatSetpointF = static_cast<uint16_t>(spF);
+    }
+    const uint16_t setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
+    const uint32_t cmdNow = millis();
+    g_heatSetpointRaw = setpointRaw;
+    g_testRoomRaw = g_fakeAmbientActive ? fahrenheitToHeaterRaw(g_fakeAmbientF) : g_fireflyRoomRaw;
+    g_mcpTestActive = false;
+    g_testWakeBurstActive = false;
+    g_testInitGroupIdx = 0;
+    clearTxQueue();
+    g_heatTestRunning = true;
+    g_oemHeatTest = true;
+    g_oemListenActive = true;
+    g_oemListenStartMs = cmdNow;
+    g_oemListenEndMs = cmdNow + OEM_LISTEN_MS;
+    g_oemListenFrames = 0;
+    g_oemWakeBurstActive = false;
+    g_oemInitGroupIdx = 0;
+    g_oemStatusLeft = 0;
+    g_oemStatusSeq = 0;
+    g_oemRoomRaw = 0;
+    run_started_ms = cmdNow;
+    fan_confirmed = false;
+    phase = Phase::Running;
+    g_phase = BridgePhase::STEP_LIVE_TEST;
+    const float roomF = g_fakeAmbientActive ? static_cast<float>(g_fakeAmbientF)
+                                            : (static_cast<float>(g_testRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f;
+    const float spF = static_cast<float>(g_heatSetpointF);
+    setTestResult("oem_heat", true, "OEM start heat: listening to the 500k bus for 2 s first, then sends the OEM start sequence at %.0f F with %s ambient %.0f F. It runs until OFF, STOP_BRIDGE, or a safety stop.",
+                  spF, g_fakeAmbientActive ? "fake" : "Firefly", roomF);
+    setActionMsg("OEM start heat: listening on 500k first, then OEM start sequence.");
+    serialPrintf("[OEM HEAT] OK: listening 2 s first, then OEM start sequence setpoint=%.0fF %s ambient=%.0fF",
+                 spF, g_fakeAmbientActive ? "fake" : "Firefly", roomF);
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -5717,6 +6086,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
     <span style="font-size:13px;color:#d1d5db">Fake ambient °F</span>
     <input type="number" id="heatAmbientF" min="40" max="110" value="65" style="width:70px" title="Fake ambient temp for the heat test (40-110 F)">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
+    <button class="btn-red" onclick="act('oem_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">OEM start heat</button>
   </div>
   <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
   <button class="btn-sec" onclick="act('wake500')">Send heartbeat wakeup</button>
@@ -5909,7 +6279,7 @@ async function refresh(){
       resDiv.textContent = 'Listen 500k test running: listening for 10 s, no TX...';
     } else if(hasAge(s.ageTestMs)){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','hb500':'Heartbeat frame (0x60D)','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (10 s, no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
+              const names = {'test_off':'Test OFF','test_heat':'Test HEAT','oem_heat':'OEM start heat','wake500':'Bus wakeup frame','hb500':'Heartbeat frame (0x60D)','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (10 s, no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       const detail = cleanMsg(s.lastTestMsg || '').replace(/^(PASS|FAIL)\s*[:—-]?\s*/, '');
       const suffix = detail ? (' — ' + (ok ? 'PASS: ' : 'FAIL: ') + detail) : (ok ? ' — PASS: done.' : ' — FAIL: command was blocked or not accepted.');
@@ -6380,6 +6750,7 @@ void loop() {
   serviceLiveIssues(now);
   serviceLiveSleep(now);
   serviceSafety(now);
+  serviceOemHeat();
   servicePeriodic(now);
   serviceForceOff(now);
   serviceLiveTx(micros());

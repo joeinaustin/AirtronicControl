@@ -302,6 +302,16 @@ quiet and resets the CAN hardware.
   500k bus is quiet (no frame for 2 s and no fresh 0x2C4 in 2 s), it first
   sends the same 87 ms 0x60D wake burst as LIVE. Serial `HEAT` uses the same
   test traffic path. (Rule review point 8, 2026-12-24.)
+- **OEM start heat** / `oem_heat [F] [AMB]` (new test button on `/test-500k`, 2026-12-25):
+  listens on the 500k bus for 2 s with no TX first. If the bus is silent it
+  sends the OEM 87 ms 0x60D wake burst; if frames were heard it skips the burst.
+  Then it sends the OEM start rhythm from the captures: 100 ms heartbeat,
+  200 ms HEAT command group (0x54 flags 09 05), 0x65 status burst at 100 ms and
+  every 38.5 s, and the 18-message config set in 4 groups 150 ms apart about
+  2 s after start. Only the setpoint and fake ambient values come from the test
+  inputs; all other frames and timings match the OEM captures. Test gating and
+  stop rules are the same as other heat tests. Results show in Last Test Result
+  and on serial when DEBUG is ON. Built, NOT flashed yet.
 - **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
 - **Heat OFF** / `send_off`: sends the OFF command group.
 - **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
