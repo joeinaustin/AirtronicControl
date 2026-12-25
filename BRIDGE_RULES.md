@@ -259,7 +259,10 @@ Waking a silent heater (from the round 1 OEM traces):
 
 In a manual HEAT test (`Test Live HEAT` or serial `HEAT`), the heater must
 report "heating" within 90 seconds. If not, the bridge stops the test and
-sends OFF.
+sends OFF. After the test starts sending (after its 2 s listen), the test
+gives the heater 15 seconds to answer before it treats the heater as lost
+(`TEST_HEAT_WAKE_GRACE_MS`). This grace starts when test TX starts, not when
+the button is pressed.
 
 This check is not used in LIVE mode. In LIVE the heater turns itself off when
 the room reaches the setpoint, while the Firefly still says HEAT. A 90 second
@@ -294,13 +297,17 @@ quiet and resets the CAN hardware.
 ## Rule 14 — The test buttons
 
 - **Test Live HEAT** / `test_heat`: sends HEAT and keeps sending until OFF or
-  stop. Needs a fresh heater status, heater plain idle, and fresh room
-  temperature. It ignores the Firefly mode and setpoint: it uses the test
-  window setpoint and the Firefly ambient temperature. If the Firefly room
-  ambient frames go missing for about 3 frames in a row (15 s at the ~5 s
-  ambient rate), the test stops, turns heat off with the normal OFF-until-idle
-  shutdown, and shows a warning popup (also on `/test-500k`) that explains
-  why. (Rule review point 5, 2026-12-24.)
+  stop. It uses the same proven OEM start sequence as `oem_heat` (2026-12-25
+  fix): listen 2 s on 500k, quiet-bus 87 ms 0x60D cold-start wake burst,
+  microsecond OEM heartbeat/command/status rhythm, and the 4 config groups
+  150 ms apart about 2 s after start. It ignores the Firefly mode and setpoint:
+  it uses the test window setpoint, and uses fake ambient if set, else live
+  Firefly ambient. A manual heat test is not blocked by fresh heater status or
+  plain idle. If the Firefly room ambient frames go missing for about 3 frames
+  in a row (15 s at the ~5 s ambient rate) while Firefly ambient is used, the
+  test stops, turns heat off with the normal OFF-until-idle shutdown, and
+  shows a warning popup (also on `/test-500k`) that explains why. (Rule review
+  point 5, 2026-12-24; OEM path fix 2026-12-25.)
 - **GO LIVE during a heat test:** the web UI shows a popup with two choices:
   Cancel (stay in the test, no change) or Stop heat test, then LIVE pending.
   The second choice stops the heat test with the normal OFF-until-idle
@@ -309,11 +316,25 @@ quiet and resets the CAN hardware.
   `LIVE PENDING` badge, and the GO LIVE button is disabled. `/api/status` has
   `livePending`. STOP LIVE, STOP ALL, Test OFF or Force OFF cancels the
   pending LIVE. (Rule review point 7, 2026-12-24.)
-- **Test Live HEAT OEM start traffic:** the heat test sends the config set in
-  4 groups 150 ms apart, starting about 2 s after the test starts. If the
-  500k bus is quiet (no frame for 2 s and no fresh 0x2C4 in 2 s), it first
-  sends the same 87 ms 0x60D wake burst as LIVE. Serial `HEAT` uses the same
-  test traffic path. (Rule review point 8, 2026-12-24.)
+- **Test Live HEAT OEM start traffic (fixed 2026-12-25):** `test_heat` and
+  serial `HEAT` now call the same `beginOemHeatRun()` / `serviceOemHeat()` path
+  as the proven `oem_heat` test. They listen 2 s first with no TX; a silent
+  listen forces the OEM cold-start heartbeat steps (`10 78 ...`), then the
+  87 ms 0x60D wake burst, then the OEM microsecond scheduler (100 ms heartbeat,
+  200 ms command group, 0x65 burst, config set 4 groups 150 ms apart from
+  about 2 s). The old legacy queue path (3 ms gaps, 4 ms ACK wait per frame,
+  no cold-start wake) is no longer used for any heat test. It caused `Test
+  Live HEAT` and serial `HEAT` to fail while `oem_heat` worked.
+- **Why the old 500k heat tests failed (2026-12-25):** the old `test_heat`
+  and serial `HEAT` used the legacy queued TX path (`queueHeartbeat()` /
+  `queueCommandGroup()` / `pumpTx()`). That path sends one frame at a time with
+  3 ms gaps and a 4 ms ACK wait inside `pumpTx()`, schedules heartbeat/command/
+  init/status with `millis()` enqueue order, can drop frames when the 40-slot
+  queue is full, and its wake burst used steady `10 79` heartbeat (no 10 78
+  cold-start step). Its 0x65 status used fresh Firefly room or `FE FF`, not
+  fake ambient. The proven `oem_heat` test used the 2 s listen, cold-start
+  wake, microsecond OEM scheduler, and OEM post-wake rhythm. All heat tests now
+  use that same path.
 - **OEM start heat** / `oem_heat [F] [AMB]` (new test button on `/test-500k`, 2026-12-25):
   listens on the 500k bus for 2 s with no TX first. If the bus is silent it
   sends the OEM 87 ms 0x60D wake burst; if frames were heard it skips the burst.
@@ -329,12 +350,14 @@ quiet and resets the CAN hardware.
   tests. Do not change it without a new real-heater test.
 - **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
 - **Heat OFF** / `send_off`: sends the OFF command group.
-- **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
-- **Send wake burst** / `burst500`: one-shot test (2026-12-25, compiled, not
-  flashed yet) directly under the heartbeat button. Sends 0x60D flat out for
-  87 ms like the OEM quiet-bus wake burst. No OFF, no config set, no heat.
-  Checks ACK at the end, resets TWAI to idle, and reports PASS or FAIL with
-  a plain sentence in the UI.
+- **Send heartbeat wakeup** / `wake500`: sends one cold-start wake heartbeat
+  `0D 10 78 AC 0A 20 70 00` (the proven OEM 10 78 step), not the steady 10 79
+  frame. No OFF, config or heat.
+- **Send wake burst** / `burst500`: one-shot test directly under the heartbeat
+  button. Sends 0x60D flat out for 87 ms like the OEM quiet-bus wake burst,
+  using the cold-start 10 78 frame when no fresh heater status was heard. No
+  OFF, no config set, no heat. Checks ACK/listens for wake response, resets
+  TWAI to idle, and reports PASS or FAIL with a plain sentence in the UI.
 - **Listen 500k only** / `listen500`: listen-only test (2026-12-25, compiled,
   not flashed yet) directly under Stop all. Watches the 500k bus for 10 s,
   sends no frame, and reports frames heard by type (heater status, heartbeat,
@@ -653,6 +676,11 @@ runner hardened.
 - Rule 10: wake with heartbeat + OFF (no config set), 60 s issue timer;
   quiet-bus wake burst as in Rule 4. No wake while Firefly says OFF; bridge
   idle sleep applies instead.
+- Rule 11/14: all 500k heat tests (`test_heat`, serial `HEAT`, `oem_heat`,
+  `oem_heat_ff`) now use the proven OEM path: 2 s listen, cold-start wake burst,
+  microsecond OEM scheduler, OEM config groups. Wake grace is 15 s from TX
+  start. `wake500`/`burst500` use cold-start 10 78 frames. Built 2026-12-25,
+  not flashed or tested on hardware yet.
 - Rule 12: in LIVE, a heater fault lasting 15 s stops heat, turns Firefly heat
   OFF, logs, stays LIVE and allows a new try after 30 s (Rule 21). In manual
   tests, a heater fault stops the test, sends OFF, and sets the fault lockout.

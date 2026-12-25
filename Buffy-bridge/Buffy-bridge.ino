@@ -258,7 +258,8 @@ bool g_heatTestRunning = false;   // true while test_heat is actively running
 bool g_fakeAmbientActive = false;
 uint16_t g_fakeAmbientF = 65;
 uint16_t g_testRoomRaw = 0;       // room word used by the active heat test
-static constexpr uint32_t TEST_HEAT_WAKE_GRACE_MS = 5000UL; // wait for heater after wake burst
+static constexpr uint32_t TEST_HEAT_WAKE_GRACE_MS = 15000UL; // wait for heater after OEM test TX starts
+static uint32_t g_testTxStartMs = 0;       // OEM test TX start (after the 2 s listen)
 static constexpr uint32_t BURST500_RESPONSE_MS = 1500UL;   // wake response listen window
 bool g_pendingLiveAfterTestStop = false; // GO LIVE during heat test: wait for OFF stop, then LIVE
 bool g_zoneCoolingActive[FIREFLY_COOLING_INSTANCES] = {false, false, false};
@@ -1133,6 +1134,12 @@ void queueHeartbeat() {
   enqueue(0x60D, hb, 8, "0x60D");
 }
 
+void queueColdWakeHeartbeat() {
+  // OEM cold-start wake heartbeat (first wake step from the proven oem_heat test).
+  static const uint8_t hb[8] = {0x0D, 0x10, 0x78, 0xAC, 0x0A, 0x20, 0x70, 0x00};
+  enqueue(0x60D, hb, 8, "0x60D wake");
+}
+
 // Full 18-message configuration set from the round 1 OEM cold-start captures
 // (1305 hot-plug and 1324 power-up): order starts 062,063,066,06D,10A, then
 // 05C..061,064,067..06C. Sent as 4 groups, 150 ms apart, starting about 2 s
@@ -1834,7 +1841,9 @@ void sendOemInitGroup(uint8_t group) {
 
 void startOemHeatTraffic(uint32_t now, bool silentBus) {
   g_oemTxStartMs = now;
-  g_oemColdStart = !(have_status &&
+  // A silent 2 s listen means the heater was asleep: use the OEM cold-start
+  // heartbeat steps (10 78 ...), matching the proven oem_heat run.
+  g_oemColdStart = silentBus || !(have_status &&
                      static_cast<int32_t>(now - last_status_ms) <= static_cast<int32_t>(HEATER_STALE_MS));
   g_oemRoomRaw = g_oemFfAmbientTest ? g_fireflyRoomRaw : g_testRoomRaw;
   g_oemInitGroupIdx = 0;
@@ -1843,6 +1852,7 @@ void startOemHeatTraffic(uint32_t now, bool silentBus) {
   g_oemStatusSeq = 0;
   g_oemWakeBurstActive = false;
   run_started_ms = now;
+  g_testTxStartMs = now;   // safety wake grace starts when test TX starts
   fan_confirmed = false;
   const uint32_t nowUs = micros();
   if (silentBus) {
@@ -1875,17 +1885,19 @@ void serviceOemHeat() {
       const bool ffOk = g_fireflyRoomValid && controlRoomFresh(now);
       Serial.printf("[OEM HEAT FF] Firefly ambient check: %s.\n", ffOk ? "available" : "NOT available");
       if (!ffOk) {
-        const char* emsg = "OEM heat with FF ambient did not start: no Firefly ambient is available. Check the 250k Firefly connection and try again.";
-        Serial.printf("[OEM HEAT FF] FAIL: %s\n", emsg);
+        char emsg[192];
+        snprintf(emsg, sizeof(emsg), "%s did not start: no Firefly ambient is available. Check the 250k Firefly connection and try again.", oemTestLabel());
+        Serial.printf("[OEM HEAT] FAIL: %s\n", emsg);
         snprintf(g_testWarnMsg, sizeof(g_testWarnMsg), "%s", emsg);
         g_testWarnSeq++;
         setTestResult(g_oemTestCmd, false, "%s", emsg);
-        setActionMsg("OEM heat with FF ambient failed: no Firefly ambient.");
+        setActionMsg("OEM heat test failed: no Firefly ambient.");
         g_heatTestRunning = false;
         g_heatSetpointRaw = 0;
         g_oemHeatTest = false;
         g_oemListenActive = false;
         g_oemFfAmbientTest = false;
+        g_testTxStartMs = 0;
         g_oemWakeBurstActive = false;
         phase = Phase::Monitor;
         twaiResetToIdle();
@@ -2098,7 +2110,8 @@ void serviceSafety(uint32_t now) {
       // serviceLiveHeatFailure(): wait, then set Firefly heat OFF and stay LIVE.
       serviceLiveHeatFailure(now);
     } else if (!heaterFresh(now) &&
-               !(g_heatTestRunning && (now - run_started_ms) < TEST_HEAT_WAKE_GRACE_MS)) {
+               !(g_heatTestRunning && g_testTxStartMs != 0 &&
+                 (now - g_testTxStartMs) < TEST_HEAT_WAKE_GRACE_MS)) {
       reason = "heater status/heartbeat lost";
     } else if (isHeaterFaultNow()) {
       reason = "heater reported a fault";
@@ -2297,6 +2310,7 @@ void startTestHeaterTraffic(uint32_t now) {
   clearTxQueue();
   g_testInitGroupIdx = 0;
   g_testInitNextMs = now + LIVE_INIT_DELAY_MS;
+  g_testTxStartMs = now;
   g_testWakeBurstActive = false;
   const bool busQuiet = (g_500kBusLastMs == 0) ||
                         ((now - g_500kBusLastMs) >= BUS_QUIET_MS);
@@ -2309,6 +2323,42 @@ void startTestHeaterTraffic(uint32_t now) {
     g_testWakeBurstSent = 0;
     Serial.println("[TEST] Quiet bus: start 87 ms 0x60D wake burst like OEM.");
   }
+}
+
+// Common setup for all 500k heat tests. It uses the proven OEM start routine:
+// listen 2 s on 500k, quiet-bus 87 ms 0x60D wake burst, microsecond OEM
+// scheduler, OEM heartbeat/command/status frames, and the 4 config groups.
+// cmdName selects the result label (test_heat, oem_heat, oem_heat_ff);
+// useFfAmbient=true forwards live Firefly room temp, false uses fake ambient.
+void beginOemHeatRun(const char* cmdName, uint16_t spF, bool useFfAmbient) {
+  const uint32_t cmdNow = millis();
+  snprintf(g_oemTestCmd, sizeof(g_oemTestCmd), "%s", cmdName);
+  g_oemFfAmbientTest = useFfAmbient;
+  g_heatSetpointF = spF;
+  g_heatSetpointRaw = fahrenheitToHeaterSetpointRaw(spF);
+  g_testRoomRaw = useFfAmbient ? g_fireflyRoomRaw : fahrenheitToHeaterRaw(g_fakeAmbientF);
+  g_mcpTestActive = false;
+  g_mcpListening = false;
+  g_mcpFiltered = false;
+  g_testWakeBurstActive = false;
+  g_testInitGroupIdx = 0;
+  g_testTxStartMs = 0;
+  clearTxQueue();
+  g_heatTestRunning = true;
+  g_oemHeatTest = true;
+  g_oemListenActive = true;
+  g_oemListenStartMs = cmdNow;
+  g_oemListenEndMs = cmdNow + OEM_LISTEN_MS;
+  g_oemListenFrames = 0;
+  g_oemWakeBurstActive = false;
+  g_oemInitGroupIdx = 0;
+  g_oemStatusLeft = 0;
+  g_oemStatusSeq = 0;
+  g_oemRoomRaw = 0;
+  run_started_ms = cmdNow;
+  fan_confirmed = false;
+  phase = Phase::Running;
+  g_phase = BridgePhase::STEP_LIVE_TEST;
 }
 
 bool mcpStartHello() {
@@ -2328,38 +2378,25 @@ bool mcpStartHello() {
 }
 
 bool mcpStartHeat() {
-  uint32_t now = millis();
+  const uint32_t now = millis();
   if (phase != Phase::Monitor && phase != Phase::Hello) {
     Serial.println("REFUSED: a run is already in progress.");
     return false;
   }
-  if (!heaterFresh(now)) {
-    Serial.println("REFUSED: no fresh 500k heater status/heartbeat from TWAI.");
+  // Same manual-test rule as Test Live HEAT: bridge rules do not block it.
+  // Use fake ambient if set, else fresh Firefly room ambient.
+  if (!g_fakeAmbientActive && !controlRoomFresh(now)) {
+    Serial.println("REFUSED: Firefly ambient temp not fresh on 250k bus (or set AMBIENT).");
     return false;
   }
-  if (heater_state != 0x03 || heater_fault != 0 || heater_substate != 0) {
-    Serial.printf("REFUSED: heater must be plain IDLE (state=0x%02X sub=0x%02X fault=0x%02X).\n",
-                  heater_state, heater_substate, heater_fault);
-    return false;
-  }
-  if (!controlRoomFresh(now)) {
-    Serial.println("REFUSED: Firefly ambient temp not fresh on 250k bus.");
-    return false;
-  }
-  Serial.printf("Starting HEAT run at %u F until OFF/STOP is sent.\n", g_fireflySetpointF);
-  clearTxQueue();
-  g_heatSetpointF = g_fireflySetpointF;
-  g_heatSetpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
-  g_heatTestRunning = true;
-  fan_confirmed = false;
-  status_counter = 0x0269;
-  burst_index = 0;
-  run_started_ms = now;
-  last_heartbeat_ms = now - HEARTBEAT_MS;
-  last_command_ms = now - COMMAND_MS;
-  last_burst_ms = now - STATUS_BURST_MS + 1000;
-  startTestHeaterTraffic(now);
-  phase = Phase::Running;
+  const bool useFfAmbient = !g_fakeAmbientActive;
+  Serial.printf("Starting HEAT run at %u F with OEM start sequence (listen 2 s first).\n",
+                g_fireflySetpointF);
+  beginOemHeatRun("test_heat", g_fireflySetpointF, useFfAmbient);
+  setTestResult("test_heat", true,
+                "Heat test started at %u F with %s ambient. Listening 2 s on 500k, then sending the OEM start sequence. It runs until OFF, STOP_BRIDGE, or a safety stop.",
+                static_cast<unsigned>(g_heatSetpointF),
+                useFfAmbient ? "Firefly" : "fake");
   return true;
 }
 
@@ -4175,10 +4212,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "wake500") {
     if (g_liveMode) { serialPrint("[TEST WAKE500] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
-    // Bus wakeup frame: one 0x60D heartbeat-style wake frame (same frame as
-    // queueHeartbeat). This button does not send OFF or an init burst.
-    queueHeartbeat();
-    setTestResult("wake500", true, "Queued one 0x60D wake frame (heartbeat) on the 500k heater bus. No OFF was sent.");
+    // Bus wakeup frame: one 0x60D cold-start wake frame from the proven OEM
+    // start (10 78 step). This button does not send OFF or an init burst.
+    queueColdWakeHeartbeat();
+    setTestResult("wake500", true, "Queued one 0x60D cold-start wake frame (0D 10 78 AC 0A 20 70 00) on the 500k heater bus. No OFF was sent.");
     setActionMsg("Queued 0x60D wakeup frame on 500k heater bus.");
     serialPrint("[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).");
     serialPrint("[SERIAL] ok=1");
@@ -4193,6 +4230,12 @@ void processBridgeCmd(const char* cmd, const char* source) {
     clearTxQueue();
     twai_status_info_t before{};
     twai_get_status_info(&before);
+    // Match the proven oem_heat wake burst on a cold/silent heater: use the
+    // cold-start heartbeat (10 78) when no fresh heater status was heard.
+    const bool prevLiveColdStart = g_liveColdStart;
+    const uint32_t prevLiveStartMs = g_liveStartMs;
+    g_liveColdStart = !heaterStatusHeard(millis(), HEATER_STALE_MS);
+    g_liveStartMs = millis();
     const uint32_t startMs = millis();
     const uint32_t endUs = micros() + LIVE_WAKE_BURST_US;
     uint32_t sent = 0;
@@ -4203,6 +4246,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
         delayMicroseconds(100);
       }
     }
+    g_liveColdStart = prevLiveColdStart;
+    g_liveStartMs = prevLiveStartMs;
     twai_status_info_t after{};
     const bool haveAfter = (twai_get_status_info(&after) == ESP_OK);
     const bool noAck = haveAfter &&
@@ -4459,9 +4504,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[SERIAL] ok=0");
       return;
     }
-    g_mcpTestActive = false;
     // Use UI setpoint if provided, else Firefly setpoint; convert F->C->heater raw.
-    uint16_t setpointRaw;
     g_heatSetpointF = g_fireflySetpointF;
     if (spArg.length() > 0) {
       int spF = spArg.toInt();
@@ -4474,22 +4517,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
       }
       g_heatSetpointF = static_cast<uint16_t>(spF);
     }
-    setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
-    g_heatSetpointRaw = setpointRaw;
-    g_testRoomRaw = g_fakeAmbientActive ? fahrenheitToHeaterRaw(g_fakeAmbientF) : g_fireflyRoomRaw;
-    run_started_ms = now;
-    g_heatTestRunning = true;
-    fan_confirmed = false;  // fresh 90 s heating check for every test
-    phase = Phase::Running;
-    g_phase = BridgePhase::STEP_LIVE_TEST;
-    startTestHeaterTraffic(now);
-    if (!g_testWakeBurstActive) queueCommandGroup(true, setpointRaw, g_testRoomRaw);
+    const bool useFfAmbient = !g_fakeAmbientActive;
+    beginOemHeatRun("test_heat", g_heatSetpointF, useFfAmbient);
     float roomF = g_fakeAmbientActive ? static_cast<float>(g_fakeAmbientF)
                                       : (static_cast<float>(g_testRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f;
     float spF = static_cast<float>(g_heatSetpointF);
-    setTestResult("test_heat", true, "Heat test started at %.0f F with %s ambient %.0f F. It runs until OFF, STOP_BRIDGE, or a safety stop.",
+    setTestResult("test_heat", true, "Heat test started at %.0f F with %s ambient %.0f F. Listening 2 s on 500k, then sending the OEM start sequence. It runs until OFF, STOP_BRIDGE, or a safety stop.",
                   spF, g_fakeAmbientActive ? "fake" : "Firefly", roomF);
-    serialPrintf("[TEST HEAT] ok=1 queued HEAT command setpoint=%.1fF %s ambient=%.1fF%s (continuous until OFF/STOP_BRIDGE)",
+    serialPrintf("[TEST HEAT] ok=1 setpoint=%.1fF %s ambient=%.1fF%s (OEM start: listen 2 s, wake burst, OEM rhythm, continuous until OFF/STOP_BRIDGE)",
                  spF, g_fakeAmbientActive ? "fake" : "Firefly", roomF,
                  heaterReady ? "" : "; heater silent, wake burst first like OEM");
     setActionMsg("Test HEAT running — continuous heat + ambient forwarding until OFF/STOP_BRIDGE.");
@@ -4536,31 +4571,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       }
       g_heatSetpointF = static_cast<uint16_t>(spF);
     }
-    const uint16_t setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
-    const uint32_t cmdNow = millis();
-    snprintf(g_oemTestCmd, sizeof(g_oemTestCmd), "oem_heat");
-    g_oemFfAmbientTest = false;
-    g_heatSetpointRaw = setpointRaw;
-    g_testRoomRaw = g_fakeAmbientActive ? fahrenheitToHeaterRaw(g_fakeAmbientF) : g_fireflyRoomRaw;
-    g_mcpTestActive = false;
-    g_testWakeBurstActive = false;
-    g_testInitGroupIdx = 0;
-    clearTxQueue();
-    g_heatTestRunning = true;
-    g_oemHeatTest = true;
-    g_oemListenActive = true;
-    g_oemListenStartMs = cmdNow;
-    g_oemListenEndMs = cmdNow + OEM_LISTEN_MS;
-    g_oemListenFrames = 0;
-    g_oemWakeBurstActive = false;
-    g_oemInitGroupIdx = 0;
-    g_oemStatusLeft = 0;
-    g_oemStatusSeq = 0;
-    g_oemRoomRaw = 0;
-    run_started_ms = cmdNow;
-    fan_confirmed = false;
-    phase = Phase::Running;
-    g_phase = BridgePhase::STEP_LIVE_TEST;
+    beginOemHeatRun("oem_heat", g_heatSetpointF, !g_fakeAmbientActive);
     const float roomF = g_fakeAmbientActive ? static_cast<float>(g_fakeAmbientF)
                                             : (static_cast<float>(g_testRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f;
     const float spF = static_cast<float>(g_heatSetpointF);
@@ -4596,7 +4607,6 @@ void processBridgeCmd(const char* cmd, const char* source) {
       }
       g_heatSetpointF = static_cast<uint16_t>(spF);
     }
-    const uint16_t setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
     // Init MCP2515 so Firefly ambient frames can be received and checked.
     pinMode(CAN_CS_PIN, OUTPUT);
     digitalWrite(CAN_CS_PIN, HIGH);
@@ -4613,32 +4623,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[SERIAL] ok=0");
       return;
     }
-    const uint32_t cmdNow = millis();
-    snprintf(g_oemTestCmd, sizeof(g_oemTestCmd), "oem_heat_ff");
-    g_heatSetpointRaw = setpointRaw;
-    g_testRoomRaw = g_fireflyRoomRaw;
-    g_mcpTestActive = false;
-    g_mcpListening = false;
-    g_mcpFiltered = false;
-    g_testWakeBurstActive = false;
-    g_testInitGroupIdx = 0;
-    clearTxQueue();
-    g_heatTestRunning = true;
-    g_oemHeatTest = true;
-    g_oemFfAmbientTest = true;
-    g_oemListenActive = true;
-    g_oemListenStartMs = cmdNow;
-    g_oemListenEndMs = cmdNow + OEM_LISTEN_MS;
-    g_oemListenFrames = 0;
-    g_oemWakeBurstActive = false;
-    g_oemInitGroupIdx = 0;
-    g_oemStatusLeft = 0;
-    g_oemStatusSeq = 0;
-    g_oemRoomRaw = 0;
-    run_started_ms = cmdNow;
-    fan_confirmed = false;
-    phase = Phase::Running;
-    g_phase = BridgePhase::STEP_LIVE_TEST;
+    beginOemHeatRun("oem_heat_ff", g_heatSetpointF, true);
     const float spF = static_cast<float>(g_heatSetpointF);
     setTestResult("oem_heat_ff", true, "OEM heat with FF ambient: listening 2 s on 500k and checking Firefly ambient, then sends the OEM start sequence at %.0f F. It fails to start if no Firefly ambient is available. It runs until OFF, STOP_BRIDGE, or a safety stop.", spF);
     setActionMsg("OEM heat with FF ambient: listening 2 s and checking Firefly ambient.");

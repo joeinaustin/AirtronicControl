@@ -235,12 +235,11 @@ Do not go to Stage 3 if Stage 2 fails.
 
 Start a short heat run the same way as the 500k page **Test Live HEAT** button, confirm the heater starts and follows the ambient temperature, then stop it the normal way.
 
-`TEST_HEAT` has safety checks. It needs:
-- fresh 500k heater status/heartbeat,
-- heater plain idle (`heaterState=0x03`, sub-state `0x00`, fault `0x00`),
-- fresh Firefly ambient temperature from 250k.
+`TEST_HEAT` is a manual test, not LIVE. Bridge rules do not block it. It needs:
+- fresh Firefly ambient temperature from 250k, OR a fake ambient value set with `AMBIENT <F>`,
+- no `g_heaterFaultLockout` from an earlier test fault.
 
-So the 250k bus must be connected and listening only to get ambient. The 500k bus remains the focus of this stage.
+It does not need fresh heater status or plain idle. It now uses the same proven OEM start sequence as `oem_heat`: listen 2 s on 500k, quiet-bus 87 ms 0x60D cold-start wake burst, then OEM microsecond rhythm and 4 config groups. The 500k bus remains the focus of this stage.
 
 ### Prompt user
 
@@ -276,7 +275,7 @@ STATUS
 
 ### Start test
 
-Pick the setpoint you want, for example 75 F. Use a value in 57-97 F.
+Pick the setpoint you want, for example 75 F. Use a value in 57-97 F. Fake ambient is optional; set `AMBIENT 65` for fake ambient, or leave Firefly ambient fresh.
 
 ```
 CLEAR_FRAMES
@@ -289,13 +288,13 @@ FRAMES 500 RX
 
 ### Expected at start
 
-- If the bus is quiet: `[TEST] Quiet bus: start 87 ms 0x60D wake burst like OEM.`
-- `[TEST HEAT] ok=1 queued HEAT command setpoint=75.0F ambient=<room>F ...` and `[SERIAL] ok=1`.
-- TX traffic starts: `tx500` goes up, `txFailed` stays at baseline or 0.
+- `[TEST HEAT] ok=1 setpoint=75.0F ambient=<room>F ... (OEM start: listen 2 s, wake burst, OEM rhythm...)` and `[SERIAL] ok=1`.
+- First 2 s: no 500k TX yet; `[OEM HEAT] Listen done: ...` then a silent bus starts the 87 ms wake burst (`[OEM HEAT] Bus silent. Start 87 ms 0x60D wake burst like OEM.`).
+- TX traffic starts after the listen: `tx500` goes up, `txFailed` stays at baseline or 0.
 - `FRAMES 500 TX` shows:
-  - `0x60D` heartbeat frames, fresh age,
-  - config frames including `0x62`, `0x63` about 2 seconds after start,
-  - `0x54` HEAT command and status/ambient frames.
+  - `0x60D` heartbeat frames with the OEM cold-start bytes when the bus was silent (`10 78 ...`), fresh age,
+  - `0x54` HEAT command (`09 05`) and `0x65` status burst right after the wake burst,
+  - config frames including `0x62`, `0x63` in 4 groups 150 ms apart from about 2 s after TX start.
 - `FRAMES 500 RX` shows `0x2C4` state changes: `0x08` (heat start) then `0x09` (heating). `0x625` stays fresh.
 - `STATUS` shows `heaterState=0x08` then `0x09`, `heaterFault=0x00`, `fanConfirmed=yes` after `0x09`.
 - The room value in `STATUS` stays fresh if the 250k bus is still listening.

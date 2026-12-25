@@ -340,16 +340,19 @@ sequences than with the EasyStart Pro. Keep them in mind when diagnosing.
 
 ## D. Test-mode and non-LIVE paths that are not OEM-like
 
-- `HELLO`, `HEAT`, `test_heat`, `test_off`, `send_off`, `wake500`, `hb500`,
-  `temp-only-bridge` and `stop_all_and_off` still use the old simple TX queue:
-  3 ms between frames, one frame per loop, and single config burst calls.
-  They are made for testing, not for OEM-like operation. Only LIVE uses the
-  new microsecond scheduler. If a test causes an unexpected heater response,
-  remember the frame timing there is different.
-- Non-LIVE Force OFF also uses the simple queue (3 ms spacing).
-- HELLO and manual HEAT tests send only one 18-message group, not 4 groups
-  150 ms apart.
-- Test modes do ACK checks with a 4 ms wait after each frame; LIVE does not.
+- `HELLO`, `test_off`, `send_off`, `wake500`, `hb500`, `temp-only-bridge`,
+  `stop_all_and_off`, and non-LIVE Force OFF still use the old simple TX queue:
+  3 ms between frames, one frame per loop, and one-shot config/command calls.
+  They are probes and shutdown paths, not heat starts.
+- **Fixed 2026-12-25:** `HEAT`, `test_heat`, `oem_heat`, and `oem_heat_ff`
+  no longer use the old queue. All four now use the proven OEM start path:
+  2 s listen, cold-start wake burst, OEM microsecond scheduler, OEM heartbeat/
+  command/status rhythm, and 4 config groups 150 ms apart. The old queue path
+  was the reason `test_heat` and serial `HEAT` failed while `oem_heat` worked.
+- `wake500` now sends the cold-start wake frame `0D 10 78 AC 0A 20 70 00`;
+  `burst500` uses the cold-start 10 78 burst when the heater is silent.
+- Test modes still do ACK checks with a 4 ms wait after each frame on the old
+  queued paths; LIVE and the OEM heat test scheduler do not.
 
 ---
 

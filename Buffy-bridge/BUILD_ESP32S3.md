@@ -25,4 +25,4 @@
 
 ## Compile
 
-Latest Buffy-bridge build (2026-12-25, Rule 21 LIVE heater failure -> Firefly heat OFF): compiled locally with Arduino CLI and ESP32 core 3.3.12. ESP32-S3 flash 1094615 bytes (83%), RAM 63716 bytes (19%); ESP32-C3 flash 1197629 bytes (91%), RAM 55040 bytes (16%). Both compile PASS. The S3 on COM5 holds FireflyControlTest; the Rule 21 Buffy-bridge build is NOT flashed yet (ask the user first). See `README.md` / `COMPUTER_TRANSFER_BUFFY.md` for the full build and flash state.
+Latest Buffy-bridge build (2026-12-25, Rule 21 plus 500k heat-test fix): compiled locally with Arduino CLI and ESP32 core 3.3.12. ESP32-S3 flash 1094459 bytes (83%), RAM 63724 bytes (19%); ESP32-C3 flash 1197361 bytes (91%), RAM 55040 bytes (16%). Both compile PASS. The S3 on COM5 holds FireflyControlTest; this Buffy-bridge build is NOT flashed yet (ask the user first). See `README.md` / `COMPUTER_TRANSFER_BUFFY.md` for the full build and flash state.

@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied, plus Rule 21 LIVE heater failure -> Firefly heat OFF compiled for S3 and C3; NOT flashed to COM5 yet, which still holds FireflyControlTest).
+Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied, Rule 21 LIVE heater failure -> Firefly heat OFF, and 2026-12-25 500k heat-test fix: all heat tests now share the proven OEM start path). Built for S3 and C3, NOT flashed to COM5 yet; COM5 still holds FireflyControlTest.
 
 Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
 
@@ -37,12 +37,12 @@ Optional switches:
 9. `STEP_NEXT` moves phase to `Wake Verify`; `STEP_PREV` and `RESET_PASSIVE` work; `RESET_PASSIVE` returns to passive listen.
    `RESET_PASSIVE` is a manual-only hard reset. It cancels a run or stop at once and sends no OFF frames. The old names `RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR` and `TEST COOL` still work.
 10. Unknown command returns `ok=0`.
-11. `TEST HEAT` is blocked with no fresh 500k heater status (`ok=0`).
+11. `TEST HEAT` is blocked with no fresh Firefly ambient and no fake ambient (`ok=0`). It no longer needs fresh heater status or plain idle. When it starts it uses the same proven OEM path as `oem_heat` (2 s listen, wake burst, OEM rhythm).
 12. `TEMP-ONLY-BRIDGE` is blocked with no fresh Firefly ambient (`ok=0`).
 13. `MCP LOOPBACK` passes.
 14. `LISTEN250KF` sets filtered listen; `LISTEN250K` sets accept-all; `STOP_ALL` stops listening and sends no frame; `STOP_ALL` with nothing running says so.
 15. `MCP TEST` (unless skipped): starts, blocks `MCP LOOPBACK` and a second start while running, then finishes `PASS`.
-16. New `burst500` command: sends the 87 ms 0x60D wake burst and reports PASS with ACK or FAIL with no ACK (TX; use only when that bus test is safe). Not in the default script run.
+16. New `burst500` command: sends the 87 ms 0x60D cold-start wake burst (10 78 when the heater is silent), listens for the wake response, and reports PASS/FAIL (TX; use only when that bus test is safe). Not in the default script run. `wake500` sends one cold-start wake frame (`0D 10 78 AC 0A 20 70 00`).
 17. New `listen500` command: listens to the 500k bus for 10 s with no TX, then reports frames heard by type; Stop all cancels it early. Not in the default script run.
 
 ## Built-in SELFTEST checks

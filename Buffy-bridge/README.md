@@ -24,10 +24,10 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after Rule 21 LIVE heater failure -> Firefly heat
-OFF): ESP32-S3 flash 1094615 bytes (83%), RAM 63716 bytes (19%); ESP32-C3 flash
-1197629 bytes (91%), RAM 55040 bytes (16%). Both compile PASS. **NOT flashed to
-COM5 yet; the S3 on COM5 still holds FireflyControlTest.** Ask the user before
+Latest builds on 2026-12-25 (after Rule 21 plus 500k heat-test fix): ESP32-S3
+flash 1094459 bytes (83%), RAM 63724 bytes (19%); ESP32-C3 flash 1197361 bytes
+(91%), RAM 55040 bytes (16%). Both compile PASS. **NOT flashed to COM5 yet; the
+S3 on COM5 still holds FireflyControlTest.** Ask the user before
 flashing. The previous Buffy-bridge S3 build (OEM start heat test) was
 1089799 bytes (83%), RAM 63700 bytes (19%) and was flashed on 2026-12-25.
 The C3 is not flashed. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
@@ -89,7 +89,7 @@ the Firefly command test, then evaluate all results.
 - `/` — Home: status grid + nav to all sub-pages
 - `/bridge` — Bridge UI: heater status, firefly status, telemetry, commissioning steps, recent frames; GO LIVE / STOP LIVE only
 - `/test-250k` — 250k Firefly test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Run MCP Test, loopback, Listen filtered/listen all. Results show in the command box, MCP result box, and Last Test Result (`testResult250k`).
-- `/test-500k` — 500k heater test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Listen 500k only (10 s, no TX), Test Live HEAT, **OEM start heat**, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge** (a test too). Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`). Test Live HEAT and **OEM start heat** use the setpoint and **Fake ambient °F** boxes. **OEM start heat** (`oem_heat [F] [AMB]`) listens on the 500k bus for 2 s first with no TX; if the bus is silent it sends the OEM 87 ms 0x60D wake burst, then the OEM heartbeat/command rhythm (100 ms heartbeat, 200 ms HEAT command group 09 05, 0x65 status burst, 4 config groups about 2 s after start); if the bus is active it skips the wake burst. Only the setpoint and fake ambient values differ from the OEM captures. It reports each step in Last Test Result and on serial with DEBUG ON. A manual heat test is a test, not LIVE, so bridge rules (fresh heater status, plain IDLE, fresh Firefly ambient, settle, holds) do not block it; it wakes a silent heater with the burst and uses fake ambient when set. `burst500` also listens 1.5 s for the heater wake response (`0x2C4`/`0x625`) and reports it.
+- `/test-500k` — 500k heater test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Listen 500k only (10 s, no TX), Test Live HEAT, **OEM start heat**, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge** (a test too). Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`). **All heat tests now use the proven OEM start path (2026-12-25 fix):** `Test Live HEAT`, serial `HEAT`, **OEM start heat** (`oem_heat [F] [AMB]`) and **OEM heat with FF ambient** (`oem_heat_ff [F]`) share `beginOemHeatRun()` / `serviceOemHeat()`. Each listens 2 s on 500k with no TX; if the bus is silent it sends the OEM 87 ms 0x60D cold-start wake burst, then the OEM microsecond rhythm (100 ms heartbeat, 200 ms HEAT command group 09 05, 0x65 status burst, 4 config groups 150 ms apart from about 2 s). If the bus is active it skips the wake burst. Only the setpoint and ambient source differ (fake ambient box or live Firefly ambient). The old queued path with 3 ms/4 ms timing and no cold-start wake is no longer used for any heat test. A manual heat test is a test, not LIVE, so bridge rules (fresh heater status, plain IDLE, settle, holds) do not block it; fake ambient or fresh Firefly ambient is needed. `burst500` sends the cold-start 10 78 burst when the heater is silent and listens 1.5 s for the wake response (`0x2C4`/`0x625`). `wake500` sends one cold-start wake frame (`0D 10 78 AC 0A 20 70 00`).
 - Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `listen500`, `heatTestRunning`, `stopping`), only Stop all tests stays enabled (plus Heat OFF while live heat runs on the 500k page). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out. When the bridge is stopped, they are enabled and back to normal color.
 - Bridge ON/OFF: Home, Bridge and both test pages use the same button labels and states: **GO LIVE** (green) when stopped, **STOP LIVE BRIDGE** (red) when LIVE, with the same STOP LIVE popup. Stop all tests is common on both test pages and sends no frame for non-heat tests.
 - **FORCE HEATER OFF** is an emergency button on the Bridge page, not a test. It is excluded from all test rules: it stays enabled while LIVE and during tests, and test gating never blocks it.
@@ -189,8 +189,9 @@ reads every register back, then `setNormalMode()` verifies CANSTAT opmode 0x00.
    (`0x65` = `roomLo, roomHi, burst`).
 6. **LIVE follows Firefly:** HEAT only when thermostat fresh, opMode=HEAT, no
    cooling, ambient fresh, setpoint present and settled 30 s. OFF dwell 12 s
-   before HEAT, rate limits from `canMakeControlChange()`. Manual HEAT test
-   path unchanged (still uses `g_heatTestRunning`).
+   before HEAT, rate limits from `canMakeControlChange()`. Manual HEAT tests
+   (`test_heat`, serial `HEAT`, `oem_heat`, `oem_heat_ff`) share the proven
+   OEM start sequence (2026-12-25 fix).
 7. **Safety:** 90 s "no HEATING" stop applies to manual HEAT tests only, not
    LIVE. LIVE uses Rule 21: wait 4 minutes for HEATING (fault grace 15 s, lost
    heater 4 minutes), then stop HEAT, send Firefly panel-style OFF
