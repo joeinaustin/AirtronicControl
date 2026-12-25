@@ -1,7 +1,7 @@
 # Firefly 250k Control Test Notes
 
 Date: 2026-12-25
-Status: Test tool prepared and built. Not flashed. No test results yet.
+Status: Flashed to ESP32-S3 on COM5 on 2026-12-25 (upload PASS, hash verify PASS, hard reset done). No test results yet.
 2026-12-26 plan (user): first flash latest Buffy-bridge and test the 500k bus plus a good heat test button result. Then flash this test tool with user approval, run the listen test first, then ON/OFF, setpoint, out-of-range reset, and furnace tests while the user checks the Firefly UI. Record results in sections 6 and 7. Evaluate all results together after that. Do not change bridge safety logic until the tests are confirmed.
 
 Why this order and design: this test sketch replaces Buffy-bridge on the ESP32-S3 and transmits on the Firefly bus, so the bridge 500k side and heat test are checked first on the latest firmware. Here, MCP2515 NORMAL mode is required to transmit and for filters to work; source address `0x9B` keeps test frames apart from the Firefly panel's `0x9F`; the six-DGN filter stops RX buffer overflow; each command prints TX/RX and a 15 s mode/setpoint check so the user can compare the Firefly screen with the serial lines. The first `listen` check proves the 250k bus and MCP2515 work before any test frame is sent.
