@@ -466,6 +466,37 @@ log keeps per-boot entries and skips unchanged saves; `HELLO`/`HEAT` return
 real ok result; button styles/preview text/phase badge cleanup; serial test
 runner hardened.
 
+**Why these review changes (2026-12-25):**
+
+- Clear command names and manual-only warnings make it hard to confuse a
+  harmless stop with a hard reset that sends no OFF (`RESET_PASSIVE`).
+- `STOP_BRIDGE` sends OFF when the heater may be running, and the 3-choice
+  popup makes the silent choice explicit. `STOP_BRIDGE_SILENT` is manual-only
+  and warns that the heater may keep running.
+- `test_heat` needs fresh HEAT status so an old fan confirmation cannot allow
+  a heat test.
+- GO LIVE clears old Firefly data so LIVE never acts on stale values.
+- Setpoint age 120 s only blocks starting heat; once heat is on, the last
+  valid setpoint stays in use until a new value or Firefly OFF. All thermostat
+  frames older than 120 s still stop heat.
+- One running-test guard and popup stop two tests from fighting over the CAN
+  chips and show the user what is running.
+- MCP2515 reset on every stop leaves the 250k chip in clean Configuration
+  mode (no RX/ACK/TX) so old frames cannot leak into the next test.
+- Setpoint return cancels the hold (user rule: if state ends where it started,
+  do nothing). OFF gap restarts after idle sleep so wake starts with OFF.
+- Settings/AP password hardening follows the rule to never save or expose
+  clear-text passwords. NVS keeps only the SSID; passphrase is compile-time
+  in RAM only.
+- Dead external cooling code was removed because it was unused and confused
+  real Firefly zone cooling.
+- Error log keeps per-boot entries so old history is not overwritten, and
+  saves only on a real change to reduce flash writes.
+- Issue popup keeps its closed state while the same bus flags remain; age
+  text changes no longer reopen it.
+- `CLEAR_FRAMES` clears all three frame lists for clean tests; `HELLO`/`HEAT`
+  report the real result for scripts; phase badge shows `PASSIVE` in idle.
+
 **Matches the rules:**
 
 - Rules 1 to 20 are in the code (Rule 19 is the Force OFF button, Rule 20 is the error log).

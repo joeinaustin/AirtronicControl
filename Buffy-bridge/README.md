@@ -34,6 +34,31 @@ Live CAN testing of the latest firmware is still pending; see
 the 500k bus and heat test button with latest Buffy-bridge first, then run
 the Firefly command test, then evaluate all results.
 
+### Why the 2026-12-25 review changes
+
+- **Safety first at stop:** `STOP_BRIDGE` sends OFF when the heater may be
+  running, and the popup makes the silent option explicit. `STOP_BRIDGE_SILENT`
+  is manual-only because the heater may keep running. `RESET_PASSIVE` cancels
+  at once with no OFF, so the docs warn to stop the heater first.
+- **Fresh data only:** GO LIVE clears old Firefly values; `test_heat` needs a
+  fresh HEAT report; setpoint age 120 s only blocks starting heat, not steady
+  heating. This avoids stale data causing an unwanted start or stop.
+- **No fighting tests:** one guard blocks a new test while another run/stop or
+  MCP test/listen/Force OFF is active, and shows a modal that says what is
+  running.
+- **Clean chip state:** every stop resets the MCP2515 to Configuration mode
+  (no RX/ACK/TX), so old bus frames cannot leak into the next test.
+- **No needless work:** a setpoint that returns to the active value cancels
+  the 30 s hold; idle sleep wake restarts the OFF gap so wake starts with OFF.
+- **Never store clear-text passwords:** settings JSON returns only `ssid` and
+  `msg`; NVS stores only `ap_ssid`; passphrase is compile-time in RAM only.
+- **Correct records:** error log keeps per-boot entries and saves only on a
+  change; `CLEAR_FRAMES` clears all three frame lists; `HELLO`/`HEAT` report the
+  real result; `STATUS` adds `noAckSeq`; the test runner collects serial output
+  continuously and waits for idle before reset. Dead external cooling code was
+  removed because it was unused. Full item list and reasons: section 1 of
+  `COMPUTER_TRANSFER_BUFFY.md`.
+
 ## Architecture
 
 | Bus | Controller | Mode | Pins | Purpose |
@@ -48,7 +73,7 @@ the Firefly command test, then evaluate all results.
 - `/test-250k` — 250k Firefly test: Run MCP Test, loopback, Listen filtered/listen all, Stop all (no TX except loopback)
 - `/test-500k` — 500k heater test: Stop all (no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, **temp-only-bridge**
 - Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `heatTestRunning`, `stopping`), only Stop all stays enabled (plus Heat OFF while live heat runs on the 500k page). While LIVE, all test buttons are disabled.
-- Stop all popup: when live heat is running, Stop all asks Yes/No. Yes sends the 500k OFF stop frame (`stop_all_and_off`); No stops with no frame (`stop_all`).
+- Stop behavior: while a heat test runs, Stop all (`stop_all`) sends OFF + heartbeat until the heater reports plain IDLE (7 min limit); tests that never turned on heat stop with no frame. The old Yes/No popup is removed. The four pages' STOP LIVE buttons open a 3-choice popup (Cancel / Stop silently (NO OFF) / Stop + send OFF) when the heater may be running; `STOP_BRIDGE` is the command and `STOP_BRIDGE_SILENT` is manual-only.
 - "No frame ACK": every 500k test frame sent outside LIVE is ACK-checked in `pumpTx()` (4 ms wait). A missing ACK shows the common popup titled "No frame ACK" on `/test-500k` and prints `[NO ACK] ...` on serial, but the frame is still sent. Status JSON field `noAckSeq`. LIVE traffic is not checked; `mcp_loopback` is internal loopback (no ACK).
 - Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK

@@ -4,6 +4,8 @@ Date: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 ap
 
 This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
 
+**Why the plan says these things (2026-12-25):** `HELLO` ends by itself after 20 s and sends no extra OFF, so the plan no longer tells you to send `OFF` at the end. `ERRLOG_CLEAR` is optional because the log is history and is only cleared when the user asks. `STOP_BRIDGE_SILENT` is listed manual-only with a warning because it sends no OFF and the heater may keep running. Wait for the normal 12 s OFF gap before heat; the 15 s value is the minimum gap between control changes, not the OFF wait. When ambient returns, LIVE control resumes on fresh room data; the 120 s wait applies only to missing mode/setpoint frames. These fixes keep the steps matched to the current code.
+
 **Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET_PASSIVE` when safe, and record what happened. If the heater is running, use `STOP_BRIDGE` or `OFF` first and wait for idle.
 
 **Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `STOP_BRIDGE_SILENT`, `HELLO`, `HEAT` and `OFF` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `STOP_BRIDGE` or `FORCE_OFF` and wait for idle first. `STOP_BRIDGE_SILENT` stops at once and sends no OFF; the heater may keep running. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.

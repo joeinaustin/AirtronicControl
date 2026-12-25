@@ -63,6 +63,95 @@
 - Bridge page: GO LIVE is after Home/Back in the markup and wraps below them in the sticky header.
 - 250k page: both `listen250kf` (filtered) and `listen250k` (accept-all) buttons are present.
 
+### Changes and reasons — 2026-12-25 review (items 1-22)
+
+Short notes on what changed in code and docs, and why. Firmware items 1-13 and
+15-20 were built for S3 and C3; the latest firmware is not flashed yet.
+
+1. **Clear serial names.** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`,
+   `STEP_PREV`, `SIM_COOLING`, `ERRLOG_CLEAR` replace old hidden names; old
+   names still work. Why: the old names were easy to confuse. `RESET_PASSIVE`
+   cancels at once and sends no OFF, so the docs now warn to use `STOP_BRIDGE`
+   or `FORCE_OFF` first if the heater may be burning.
+2. **`STOP_BRIDGE` replaces `PAUSE`.** It sends OFF + heartbeat until heater
+   IDLE when the heater is not fresh plain idle. `STOP_BRIDGE_SILENT` is
+   manual-only and sends no OFF. The four pages show a 3-choice popup (Cancel /
+   Stop silently (NO OFF) / Stop + send OFF) when the heater may be running.
+   Why: a stop must not leave a burning heater without a clear warning and
+   choice. A heater already fresh plain idle still stops with no OFF.
+3. **`test_heat` needs a fresh HEAT report.** Why: it now uses the same 90 s
+   fan-confirmed check as `HEAT` and LIVE, so an old confirmation cannot slip
+   through.
+4. **GO LIVE clears old Firefly data.** Mode, setpoint, room, and setpoint
+   holds are reset at GO LIVE. Why: do not start LIVE on stale values from an
+   earlier session; wait for fresh Firefly frames.
+5. **Setpoint age 120 s only blocks starting heat.** While heat stays on, the
+   last valid setpoint stays in use until a new setpoint or Firefly OFF. Why:
+   the Firefly repeats these frames and no capture showed a missing setpoint
+   during heating. All thermostat frames older than 120 s still stop heat.
+6. **Running-test guard + popup.** One guard blocks starting a test while any
+   run, stop, MCP test, listening, or Force OFF is active; the pages show a
+   modal that says what is running. Why: two tests must not fight over the CAN
+   chips or state, and the user should see why buttons are blocked.
+7. **Reset MCP2515 to Configuration on every stop.** `beginStopping()` clears
+   listening/filter flags and calls `mcpResetToIdle()`. Why: leave the 250k
+   chip in one clean known state (no RX/ACK/TX, filters cleared), not in NORMAL
+   receiving stale frames after a test.
+8. **Setpoint return cancels the 30 s hold.** Why: user rule "if heat and mode
+   end up back where they started, do nothing". No unneeded OFF/HEAT cycle.
+9. **OFF gap restarts when idle sleep ends.** Why: after wake, the first frames
+   must be OFF traffic; HEAT must wait the normal 12 s OFF gap.
+10. **`CLEAR_FRAMES` clears all three lists.** 250k, 500k TX, and 500k RX.
+    Why: test automation expects a clean frame view; the old command left old
+    frames behind.
+11. **Settings and AP password hardening.** `/api/settings` returns only
+    `ssid` + `msg`; SSID is JSON-escaped and checked as printable ASCII without
+    quote/backslash; settings page has no password field; `/settings/save`
+    rejects `pass`. AP passphrase comes only from compile-time `BRIDGE_AP_PASS`
+    in RAM; NVS stores only `ap_ssid`; legacy `ap_pass` is removed on boot.
+    Why: never store or expose clear-text passwords. Limit: a WPA2 softAP needs
+    the passphrase in RAM to start, so the default remains in source; override
+    at build time for a private passphrase.
+12. **Issue popup dismiss key uses only the two bus flags.** Why: changing age
+    text reopened the popup after "Keep waiting". It now reopens only when a
+    bus issue clears and returns, or the other bus also gets an issue.
+13. **Removed dead external-cooling code.** Constant, flags, and `isCoolingActive()`
+    check. Why: the code was unused and confused the real zone-cooling rule. Real
+    Firefly zone cooling is unchanged.
+14. **Item 14 was already satisfied.** The stop handler already cleared sim
+    cooling, MCP test/listen/filter state, and reset the MCP chip. No code change.
+15. **Error log keeps per-boot entries.** Repeats merge only for the same id +
+    same boot; a later boot adds a new entry; NVS saves only when an entry
+    changes. Why: keep the first boot of an old error visible, and reduce flash
+    writes when nothing changed.
+16. **`HELLO` / `HEAT` serial replies report the real result.** Why: test
+    scripts need true ok=0/ok=1, not always ok=1.
+17. **Item 17 was already satisfied.** Home CSS has `.btn-live`/`.btn-red`;
+    250k CSS has `.btn-red`.
+18. **Item 18 was already satisfied.** No "Preview mode" text remains.
+19. **Bridge phase badge shows `PASSIVE` for phase 0.** Why: "TEST STEP 0" in
+    idle was misleading. Other non-LIVE phases still show `TEST STEP <n>`.
+20. **Serial test runner hardened.** `test_serial.ps1` collects RX continuously,
+    waits for idle before cleanup reset, runs the error-log reboot check before
+    `-ClearErrLog`, and checks `tx500`/`noAckSeq`/`[NO ACK]` on `-IncludeTx`.
+    `STATUS` adds `noAckSeq`. Why: the old script could lose lines or reset
+    during cleanup, and did not check the TX/ACK rule. Not run on the board yet.
+21. **Test plan wording fixed.** Current firmware reference; optional
+    `ERRLOG_CLEAR`; `STOP_BRIDGE_SILENT` warning; `HELLO` ends by itself and
+    sends no extra OFF; normal 12 s OFF gap (not 15 s settle); ambient restore
+    resumes LIVE control and the 120 s wait is only for missing mode/setpoint.
+    Why: wrong steps give wrong test results or hide a running heater.
+22. **Stale docs aligned with code.** Rules 3/5/7/9/15/20, dates, command names,
+    external cooling, per-boot error log, OEM difference notes, build sizes,
+    flash/test state, COM5 vs old COM18, round 1 notes changed from proposed to
+    applied, and the 2026-12-26 test order. Why: one truth across all docs; do
+    not act on false flash state or the old port.
+
+**2026-12-26 plan reason:** test the latest Buffy-bridge on the 500k bus and
+heat test button before replacing firmware with `FireflyControlTest`. That
+checks the current bridge side first, then the Firefly tests, then all results
+are judged together before changing any safety logic.
+
 ### Compile and bench results (local PC)
 
 Latest builds (2026-12-25, after review items 1-20): S3 PASS 1075591 bytes (82%), RAM 62516 (19%); C3 PASS 1177449 bytes (89%), RAM 53824 (16%). NOT flashed after these changes. The S3 on COM5 was last flashed with an earlier 2026-12-25 UI build (1056379 bytes); the C3 bench was tested earlier at `c6199f8`. FireflyControlTest tool builds for S3 (321796 bytes, 24%; RAM 22704, 6%) and is not flashed. Old sizes from earlier commits are kept below.
@@ -103,6 +192,7 @@ Latest builds (2026-12-25, after review items 1-20): S3 PASS 1075591 bytes (82%)
 - 2026-12-25 review item 19 (built OK: S3 1075567 bytes 82%, RAM 62516 19%; C3 1177431 bytes 89%, RAM 53824 16%; NOT flashed yet; badge not viewed): Bridge page phase badge now shows `PASSIVE` when `phase === 0` (p === 0) instead of `TEST STEP 0`; other non-LIVE phases still show `TEST STEP <n>`.
 - 2026-12-25 review item 20 (built OK: S3 1075591 bytes 82%, RAM 62516 19%; C3 1177449 bytes 89%, RAM 53824 16%; PS syntax OK; NOT flashed; script not run on board): `Buffy-bridge/test_serial.ps1` rewritten. All serial output is pumped into one growing log (`$script:rxText`) and file; no `DiscardInBuffer` before commands. Command waits search only text after the command start index. `Wait-Ms`/`Wait-ForPattern` collect while waiting. `-IncludeTx` reads `tx500` and `noAckSeq` from STATUS before/after probes; checks tx500 rose and `[NO ACK]` lines appeared with no heater. New `Wait-ForIdle` (phase=Passive Listen, mcpPhase=MONITOR, live=0, mcpListening=0, livePending=0) runs before cleanup `reset_passive` and before the DTR reset in `-TestErrLogReboot`; boot waits for `[ERRLOG] Ready`/`[AP] SSID=`. Reboot test now runs before `-ClearErrLog` so both options work. Firmware serial `STATUS` line now includes `noAckSeq=%lu`.
 - 2026-12-25 tomorrow plan updated by user (docs only): 2026-12-26 order is (1) flash latest Buffy-bridge and test the 500k bus + a good heat test button result, (2) flash FireflyControlTest and run the Firefly tests, (3) evaluate all results and decide next steps. Updated `COMPUTER_TRANSFER_BUFFY.md`, `Buffy-bridge/README.md`, and `FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`.
+- 2026-12-25 change/reason notes added (docs only; no firmware change; builds unchanged): added the item-by-item changes and reasons section in section 1 of this file. Added short "why" notes to `BRIDGE_RULES.md`, `OEM_DIFFERENCES.md`, `Buffy-bridge/README.md`, `SERIAL_BUS_TEST_PLAN.md`, `SERIAL_TESTING.md`, `SERIAL_TEST_RESULTS_2026-12-24.md`, and `FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`. Also fixed a stale README line that still said Stop all shows a Yes/No popup; current behavior is OFF + heartbeat for heat tests and the 3-choice `STOP_BRIDGE` popup.
 - 2026-12-25 review items 21-22 (docs only; no firmware change; builds remain S3 1075591 bytes 82%, C3 1177449 bytes 89%): `SERIAL_BUS_TEST_PLAN.md` commit reference updated; manual-only list adds `STOP_BRIDGE_SILENT` with stale-heater warning; Stage 2b HELLO end wording fixed (`HELLO` ends by itself after 20 s, no extra OFF); Stage 3 `ERRLOG_CLEAR` made optional (only if user asks); Stage 5 OFF gap changed from 15 s settle to normal 12 s gap wording; Stage 6c ambient restore wording fixed (control resumes when room is fresh; 120 s is only for missing mode/setpoint). `SERIAL_TESTING.md` commit reference, continuous RX collection, `-IncludeTx` checks, `-TestErrLogReboot` before `-ClearErrLog`, `noAckSeq` field, and OFF-gap 12 s vs min-change 15 s wording updated. `BRIDGE_RULES.md` Rules 3/5/7/15/20, dates, status and command names updated (external cooling removed, `STOP_BRIDGE`/silent/popup, per-boot error entries, `ERRLOG_CLEAR`). `OEM_DIFFERENCES.md` date/commit/rules reference, C2/C3/C5 rules and status wording updated. `README.md` build sizes, flash/test status and verification section updated. `SERIAL_TEST_RESULTS_2026-12-24.md` COM18 marked as old port, board now COM5. This handoff current-state/build/flash/round 1 notes updated. Not flashed; docs only.
 - 2026-12-25 bus test plan + watch fields: new `Buffy-bridge/SERIAL_BUS_TEST_PLAN.md` (Stage 0 baseline, Stage 1 500k passive watch, Stage 2 wake500 + HELLO keep-alive, Stage 3 TEST_HEAT with fresh ambient and normal stop, Stage 4 250k filtered/accept-all/re-filter + prompt user to set Firefly HEAT/setpoint, Stage 5 LIVE with prompt and OFF/setpoint checks, Stage 6 advanced 250k loss/room timeout/pending LIVE; stop rules each stage). Firmware adds `FRAMES 500 [RX|TX]` recent 500k RX/TX dump with ages, `twaiMiss`/`twaiErr` in STATUS, and HELP line. test_serial updated for `FRAMES 500`, status bus error fields, and usage line. Built OK: S3 1060023 bytes 80%, RAM 62516 19%; C3 1161553 bytes 88%, RAM 53824 16%; PS syntax OK; NOT flashed yet; plan not run.
 - 2026-12-25 serial refactor (built OK: S3 1059207 bytes 80%, RAM 62516 19%; C3 1160555 bytes 88%, RAM 53824 16%; NOT flashed yet, needs user OK): all serial commands now end with `[SERIAL] ok=1/0` (STATUS, FRAMES, HELP, DEBUG included); blocked debug reply adds ok=0; debug gate is single and before all commands except DEBUG/HELP/KILOVER; Stopping guard covers all TX/test-start commands incl. OFF/FORCE_OFF/FORCE_OFF_STOP/GO LIVE; dead `off || stop` duplicate removed; SELFTEST expanded (65/70 F raw values, timer order, error names 1-13). `Buffy-bridge/test_serial.ps1` rewritten: categories and test helpers, default non-TX checks cover version, debug OFF/ON gate, HELP list, SELFTEST, new STATUS fields, ERRLOG/optional clear/reboot, FRAMES/CLEAR, TEST COOL/status, NEXT/PREV/RESET, unknown command, blocked TEST HEAT and TEMP-ONLY, MCP LOOPBACK, LISTEN250KF/K/STOP_ALL/no-frame, and 15 s MCP TEST with blocked loopback/second-start checks; optional `-IncludeTx` for hb500/wake500/send_off/test_off. Docs: `Buffy-bridge/SERIAL_TESTING.md`. Script syntax checked; not run on board until flash.
