@@ -305,6 +305,10 @@ quiet and resets the CAN hardware.
 - **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
 - **Heat OFF** / `send_off`: sends the OFF command group.
 - **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
+- **Send wake burst** / `burst500`: one-shot test (2026-12-25, compiled, not
+  flashed yet) directly under the heartbeat button. Sends 0x60D flat out for
+  87 ms like the OEM quiet-bus wake burst. No OFF, no config set, no heat.
+  Checks ACK at the end, resets TWAI to idle, and reports PASS or FAIL.
 - **Temp-Only Bridge**: sends the Firefly room temperature to the heater in a
   `0x54` message with "don't care" command bytes. It does not start heat.
 - **HELLO**: sends the 18-message config set, heartbeat and OFF for 20

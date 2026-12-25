@@ -3122,7 +3122,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   // command may start. Wait for the heater to report IDLE.
   if (phase == Phase::Stopping &&
       (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" || cmdWord == "listen250k" || cmdWord == "listen250kf" ||
-       cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "send_off" || cmdWord == "test_off" ||
+       cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "send_off" || cmdWord == "test_off" ||
        cmdWord == "test_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
        cmdWord == "hello" || cmdWord == "off" || cmdWord == "force_off" || cmdWord == "force_off_stop" ||
        cmdWord == "golive" || cmdWord == "stop_all" || cmdWord == "stop_all_and_off")) {
@@ -3147,7 +3147,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     const bool testActive = (phase != Phase::Monitor) || g_mcpTestActive || g_mcpListening || g_forceOffActive;
     const bool startCmd = (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" ||
                            cmdWord == "listen250k" || cmdWord == "listen250kf" ||
-                           cmdWord == "hb500" || cmdWord == "wake500" ||
+                           cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" ||
                            cmdWord == "test_heat" || cmdWord == "temp-only-bridge" ||
                            cmdWord == "hello" || cmdWord == "heat" ||
                            (cmdWord == "send_off" && !heatRunning));
@@ -3207,6 +3207,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("STOP_ALL            - Stop tests/listening, no stop frame sent");
       Serial.println("STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX; manual only)");
       Serial.println("HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX; HB500 is manual only)");
+      Serial.println("BURST500            - Send one 87 ms 0x60D wake burst like OEM LIVE wake (TX)");
       Serial.println("TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX; manual only)");
       Serial.println("SEND_OFF            - Queue 500k OFF command group (TX)");
       Serial.println("FORCE_OFF           - Start OFF-until-idle sequence (TX)");
@@ -3631,6 +3632,58 @@ void processBridgeCmd(const char* cmd, const char* source) {
     setActionMsg("Queued 0x60D wakeup frame on 500k heater bus.");
     serialPrint("[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).");
     serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "burst500") {
+    if (g_liveMode) { serialPrint("[TEST WAKEBURST] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
+    if (!g_fireflyTwaiReady) { serialPrint("[TEST WAKEBURST] Blocked: 500k TWAI is not ready."); serialPrint("[SERIAL] ok=0"); return; }
+    // One-shot test burst: same shape as the OEM quiet-bus LIVE wake burst,
+    // 0x60D flat out for 87 ms. No OFF, no config set, and no heat.
+    clearTxQueue();
+    twai_status_info_t before{};
+    twai_get_status_info(&before);
+    const uint32_t startMs = millis();
+    const uint32_t endUs = micros() + LIVE_WAKE_BURST_US;
+    uint32_t sent = 0;
+    while (static_cast<int32_t>(micros() - endUs) < 0) {
+      if (sendLiveWakeBurstFrame()) {
+        sent++;
+      } else {
+        delayMicroseconds(100);
+      }
+    }
+    twai_status_info_t after{};
+    const bool haveAfter = (twai_get_status_info(&after) == ESP_OK);
+    const bool noAck = haveAfter &&
+                       ((after.tx_error_counter > before.tx_error_counter) ||
+                        (after.tx_failed_count > before.tx_failed_count) ||
+                        (after.msgs_to_tx > 0));
+    const uint32_t elapsedMs = millis() - startMs;
+    twaiResetToIdle();
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "burst500");
+    g_lastTestOk = (sent > 0) && !noAck;
+    g_lastTestMs = millis();
+    if (noAck) {
+      if (!g_noAckLatched) {
+        g_noAckLatched = true;
+        g_noAckSeq++;
+        Serial.println("[NO ACK] Wake burst frames were sent but NOT acknowledged on the 500k bus.");
+      }
+      setActionMsg("87 ms wake burst finished: no ACK on the 500k bus.");
+      serialPrintf("[TEST WAKEBURST] FAIL: %lu frames in %lu ms, NO ACK on the 500k bus.",
+                   static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
+      serialPrint("[SERIAL] ok=0 Wake burst got no ACK on the 500k bus.");
+    } else if (sent == 0) {
+      setActionMsg("87 ms wake burst sent no frames.");
+      serialPrint("[TEST WAKEBURST] FAIL: no frames sent.");
+      serialPrint("[SERIAL] ok=0 Wake burst sent no frames.");
+    } else {
+      setActionMsg("87 ms wake burst finished and was acknowledged on the 500k bus.");
+      serialPrintf("[TEST WAKEBURST] PASS: %lu frames in %lu ms, ACK ok.",
+                   static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
+      serialPrint("[SERIAL] ok=1");
+    }
     return;
   }
 
@@ -5453,6 +5506,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   </div>
   <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
   <button class="btn-sec" onclick="act('wake500')">Send heartbeat wakeup</button>
+  <button class="btn-sec" onclick="act('burst500')">Send wake burst (87 ms 0x60D burst)</button>
   <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k, TX)</button>
   </div>
 </div>
@@ -5637,11 +5691,12 @@ async function refresh(){
     const resDiv = el('testResult500k');
     if(hasAge(s.ageTestMs)){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','burst500':'Wake burst (87 ms 0x60D)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       let suffix;
       if(s.lastTestCmd === 'stop_all') suffix = ' — PASS: all tests stopped (heat tests send OFF until idle).';
       else if(s.lastTestCmd === 'stop_all_and_off') suffix = ' — PASS: all tests stopped and the 500k OFF stop frame was queued.';
+      else if(s.lastTestCmd === 'burst500') suffix = ok ? ' — PASS: 87 ms wake burst was acknowledged on the 500k bus.' : ' — FAIL: wake burst got no ACK on the 500k bus.';
       else suffix = ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.';
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
       resDiv.textContent = nm + suffix;

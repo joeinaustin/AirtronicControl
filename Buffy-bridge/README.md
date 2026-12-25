@@ -23,11 +23,11 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after review items 1-20): ESP32-S3 flash
-1075591 bytes (82%), RAM 62516 bytes (19%); ESP32-C3 flash 1177449 bytes
-(89%), RAM 53824 bytes (16%). Both compile PASS. **The ESP32-S3 on COM5 was
-flashed with the latest S3 build on 2026-12-25** (user approved; upload and
-hash verify PASS). Live CAN testing of the latest firmware is still pending.
+Latest builds on 2026-12-25 (after adding `burst500`): ESP32-S3 flash
+1077511 bytes (82%), RAM 62516 bytes (19%); ESP32-C3 flash 1178945 bytes
+(89%), RAM 53824 bytes (16%). Both compile PASS. **The ESP32-S3 on COM5 holds
+the earlier review-items-1-20 build (1075591 bytes), flashed on 2026-12-25.**
+The new `burst500` build is NOT flashed yet. Live CAN testing is still pending.
 The ESP32-C3 bench was serial-tested earlier at commit `c6199f8` (filter PASS,
 NORMAL mode, loopback PASS, no-ACK print); see
 `COMPUTER_TRANSFER_BUFFY.md` for the test plan. The 2026-12-26 plan is: test
@@ -71,10 +71,10 @@ the Firefly command test, then evaluate all results.
 - `/` — Home: status grid + nav to all sub-pages
 - `/bridge` — Bridge UI: heater status, firefly status, telemetry, commissioning steps, recent frames; GO LIVE / STOP LIVE only
 - `/test-250k` — 250k Firefly test: Run MCP Test, loopback, Listen filtered/listen all, Stop all (no TX except loopback)
-- `/test-500k` — 500k heater test: Stop all (no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, **temp-only-bridge**
+- `/test-500k` — 500k heater test: Stop all (no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge**
 - Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `heatTestRunning`, `stopping`), only Stop all stays enabled (plus Heat OFF while live heat runs on the 500k page). While LIVE, all test buttons are disabled.
 - Stop behavior: while a heat test runs, Stop all (`stop_all`) sends OFF + heartbeat until the heater reports plain IDLE (7 min limit); tests that never turned on heat stop with no frame. The old Yes/No popup is removed. The four pages' STOP LIVE buttons open a 3-choice popup (Cancel / Stop silently (NO OFF) / Stop + send OFF) when the heater may be running; `STOP_BRIDGE` is the command and `STOP_BRIDGE_SILENT` is manual-only.
-- "No frame ACK": every 500k test frame sent outside LIVE is ACK-checked in `pumpTx()` (4 ms wait). A missing ACK shows the common popup titled "No frame ACK" on `/test-500k` and prints `[NO ACK] ...` on serial, but the frame is still sent. Status JSON field `noAckSeq`. LIVE traffic is not checked; `mcp_loopback` is internal loopback (no ACK).
+- "No frame ACK": every 500k test frame sent outside LIVE is ACK-checked in `pumpTx()` (4 ms wait). A missing ACK shows the common popup titled "No frame ACK" on `/test-500k` and prints `[NO ACK] ...` on serial, but the frame is still sent. Status JSON field `noAckSeq`. LIVE traffic is not checked; `mcp_loopback` is internal loopback (no ACK). The `burst500` test sends 0x60D flat out for 87 ms with no OFF/config/heat, then checks the TWAI counters for the whole burst; no ACK raises `noAckSeq` and shows FAIL.
 - Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK
   behavior, error frames, counters, and what to check if errors rise
@@ -85,7 +85,7 @@ the Firefly command test, then evaluate all results.
 ## Serial Commands
 
 `HELLO`, `HEAT`, `OFF`, `STOP_BRIDGE`, `STOP_BRIDGE_SILENT`, `STATUS`, `FRAMES 250K`, `GO LIVE`,
-`DEBUG ON/OFF`, `hb500`, `wake500`, `test_off`, `test_heat`, `temp-only-bridge`,
+`DEBUG ON/OFF`, `hb500`, `wake500`, `burst500`, `test_off`, `test_heat`, `temp-only-bridge`,
 `listen250k`, `listen250kf`, `mcp_test`, `mcp_loopback`, `stop_all`,
 `stop_all_and_off`, `step_next`, `step_prev`, `clear_frames`, `reset_passive`,
 `errlog_clear`, `sim_cooling on/off`, `help`, `KILOVER`

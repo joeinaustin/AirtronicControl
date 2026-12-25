@@ -143,6 +143,32 @@ FRAMES 500 RX
 - `twaiErr` climbs.
 - Heater reports a fault or non-idle state.
 
+### Test 2a-2 - Wake burst (`burst500` / UI "Send wake burst")
+
+This sends the OEM quiet-bus wake burst: 0x60D flat out for 87 ms. No OFF, no config set, no heat. It is the button directly under "Send heartbeat wakeup" on `/test-500k`.
+
+```
+RESET_PASSIVE
+STATUS
+burst500
+(wait 2 seconds)
+STATUS
+FRAMES 500 TX
+```
+
+### Pass 2a-2
+
+- `[TEST WAKEBURST] PASS: <n> frames in <m> ms, ACK ok.` and `[SERIAL] ok=1`.
+- `tx500` jumps by about 300 frames in 87 ms.
+- No `[NO ACK]` line; `txFailed` does not go up.
+- Heater state stays idle if it sends status. No heat starts.
+
+### Stop 2a-2 if
+
+- `[TEST WAKEBURST] FAIL: ... NO ACK ...` appears, or the "No frame ACK" popup shows.
+- `txFailed` or `twaiErr` climbs.
+- Heater reports a fault or non-idle state.
+
 ### Test 2b - Keep-alive and init (`HELLO`, 20 seconds)
 
 `HELLO` sends the init burst, heartbeat `0x60D`, and IDLE command for 20 seconds.
