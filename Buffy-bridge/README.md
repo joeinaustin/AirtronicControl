@@ -26,9 +26,8 @@ left untouched.
 Latest builds on 2026-12-25 (after excluding FORCE HEATER OFF from test rules):
 ESP32-S3 flash 1082343 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
 1184037 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
-COM5 holds the earlier review-items-1-20 build (1075591 bytes), flashed on
-2026-12-25.** The new build with both 500k tests is NOT flashed yet. Live CAN
-testing is still pending.
+COM5 now holds this build (commit `2a88526`), flashed on 2026-12-25 with upload
+and hash verify PASS.** The C3 is not flashed. Live CAN testing is still pending.
 The ESP32-C3 bench was serial-tested earlier at commit `c6199f8` (filter PASS,
 NORMAL mode, loopback PASS, no-ACK print); see
 `COMPUTER_TRANSFER_BUFFY.md` for the test plan. The 2026-12-26 plan is: test
