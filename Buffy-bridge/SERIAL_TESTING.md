@@ -27,10 +27,11 @@ Optional switches:
 3. `HELP` lists every serial command and ends with `ok=1`.
 4. `SELFTEST` runs built-in checks and reports `fail=0`; pass line count matches summary.
 5. `STATUS` has fields `twaiMiss`, `twaiErr`, `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
-6. `ERRLOG` reads and ends with `ok=1`; optional `ERRCLEAR` and reset survival checks.
-7. `FRAMES 250K`, `FRAMES 500` and `FRAMES 500 TX` run; bad arg gives usage and `ok=0`; `CLEAR` clears frame buffers.
-8. `TEST COOL ON/OFF` changes `coolSim` in `STATUS`.
-9. `NEXT` moves phase to `Wake Verify`; `PREV` and `RESET` work; `RESET` returns to passive listen.
+6. `ERRLOG` reads and ends with `ok=1`; optional `ERRLOG_CLEAR` and reset survival checks.
+7. `FRAMES 250K`, `FRAMES 500` and `FRAMES 500 TX` run; bad arg gives usage and `ok=0`; `CLEAR_FRAMES` clears frame buffers.
+8. `SIM_COOLING ON/OFF` changes `coolSim` in `STATUS`.
+9. `STEP_NEXT` moves phase to `Wake Verify`; `STEP_PREV` and `RESET_PASSIVE` work; `RESET_PASSIVE` returns to passive listen.
+   `RESET_PASSIVE` is a manual-only hard reset. It cancels a run or stop at once and sends no OFF frames. The old names `RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR` and `TEST COOL` still work.
 10. Unknown command returns `ok=0`.
 11. `TEST HEAT` is blocked with no fresh 500k heater status (`ok=0`).
 12. `TEMP-ONLY-BRIDGE` is blocked with no fresh Firefly ambient (`ok=0`).

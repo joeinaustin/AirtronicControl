@@ -57,7 +57,17 @@ still pending; see `COMPUTER_TRANSFER_BUFFY.md` for the S3 test plan.
 `HELLO`, `HEAT`, `OFF`, `STOP`, `STATUS`, `FRAMES 250K`, `GO LIVE`, `PAUSE`,
 `DEBUG ON/OFF`, `hb500`, `wake500`, `test_off`, `test_heat`, `temp-only-bridge`,
 `listen250k`, `listen250kf`, `mcp_test`, `mcp_loopback`, `stop_all`,
-`stop_all_and_off`, `next`, `prev`, `clear`, `reset`, `help`, `KILOVER`
+`stop_all_and_off`, `step_next`, `step_prev`, `clear_frames`, `reset_passive`,
+`errlog_clear`, `sim_cooling on/off`, `help`, `KILOVER`
+
+Manual-only commands (no web button): `step_next`, `step_prev`, `clear_frames`,
+`reset_passive`, `errlog_clear`, `sim_cooling`, `hb500`, `test_off`,
+`stop_all_and_off`, `hello`, `heat`, `off`.
+
+`RESET_PASSIVE` is a hard reset to passive listen. It cancels a run or stop at
+once and sends **no OFF frames**. Use `PAUSE` or `FORCE_OFF` when the heater may
+be running and OFF is needed. Old command names (`RESET`, `CLEAR`, `NEXT`,
+`PREV`, `ERRCLEAR`, `TEST COOL`) still work.
 
 Debug mode defaults **ON** and is saved in NVS (`PREFS_KEY_DEBUG`).
 

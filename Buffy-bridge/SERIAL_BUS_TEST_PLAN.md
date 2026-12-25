@@ -4,7 +4,9 @@ Date: 2026-12-25. Applies to firmware from commit `9e86b30` plus the 500k watch 
 
 This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
 
-**Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET` when safe, and record what happened. If the heater is running, use `PAUSE` or `OFF` first and wait for idle.
+**Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET_PASSIVE` when safe, and record what happened. If the heater is running, use `PAUSE` or `OFF` first and wait for idle.
+
+**Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `HELLO`, `HEAT` and `OFF` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `PAUSE` or `FORCE_OFF` and wait for idle first. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
 
 ---
 
@@ -52,7 +54,7 @@ Make sure the bridge hears the heater bus correctly before it sends anything.
 
 ### Setup
 
-- Bridge passive: send `RESET`, then `STATUS`.
+- Bridge passive: send `RESET_PASSIVE`, then `STATUS`.
 - EasyStart Pro connected to the 500k bus.
 - Heater is idle. Wake the EasyStart Pro or heater with one button press if the bus is quiet.
 
@@ -63,7 +65,7 @@ Make sure the bridge hears the heater bus correctly before it sends anything.
 ### Commands while the bus is active
 
 ```
-CLEAR
+CLEAR_FRAMES
 STATUS
 FRAMES 500
 STATUS      (repeat every 1 second for 10 seconds)
@@ -114,7 +116,7 @@ Check that the bridge can send on the 500k bus, get ACKs, and see the heater res
 ### Test 2a - One wake frame (`wake500`)
 
 ```
-RESET
+RESET_PASSIVE
 STATUS
 wake500
 (wait 2 seconds)
@@ -144,7 +146,7 @@ FRAMES 500 RX
 `HELLO` sends the init burst, heartbeat `0x60D`, and IDLE command for 20 seconds.
 
 ```
-CLEAR
+CLEAR_FRAMES
 HELLO
 STATUS       (every 2 seconds during the 20 seconds)
 FRAMES 500 RX
@@ -162,7 +164,7 @@ After 20 seconds the board prints `HELLO finished; monitoring only.`
 - Heater replies with `0x625` and/or `0x2C4`; `rx500` goes up.
 - `STATUS` shows heater `heaterState=0x03`, `heaterFault=0x00` (idle, no fault).
 - `FRAMES 500 TX` shows `0x60D`; `FRAMES 500 RX` shows `0x2C4` and `0x625`.
-- After 20 seconds, end test with `OFF`, then `RESET`; verify idle and passive.
+- After 20 seconds, end test with `OFF`, then `RESET_PASSIVE`; verify idle and passive.
 
 ### Stop 2b if
 
@@ -196,9 +198,9 @@ So the 250k bus must be connected and listening only to get ambient. The 500k bu
 ### Pre-check commands
 
 ```
-RESET
+RESET_PASSIVE
 DEBUG ON
-ERGCLEAR
+ERRLOG_CLEAR
 STOP_ALL
 STATUS
 LISTEN250KF
@@ -225,7 +227,7 @@ STATUS
 Pick the setpoint you want, for example 75 F. Use a value in 57-97 F.
 
 ```
-CLEAR
+CLEAR_FRAMES
 TEST_HEAT 75
 (watch serial for the first 5 seconds)
 STATUS       (every 2 seconds for 30 to 90 seconds)
@@ -270,7 +272,7 @@ Expected stop:
 - Any unexpected heater, fan, or serial behavior happens.
 - The heater does not return to idle after `STOP_ALL` / `OFF`. Use heater power only if it is unsafe.
 
-After idle, send `STOP_ALL`, `RESET`, `STATUS` and confirm passive.
+After idle, send `STOP_ALL`, `RESET_PASSIVE`, `STATUS` and confirm passive.
 
 ---
 
@@ -290,7 +292,7 @@ Make sure the bridge sees every 250k Firefly frame it needs before it goes LIVE.
 ### Test 4a - Filtered listen
 
 ```
-RESET
+RESET_PASSIVE
 LISTEN250KF
 STATUS       (after 5, 10, 20 seconds)
 FRAMES 250K
@@ -310,7 +312,7 @@ FRAMES 250K
 ### Test 4b - Accept-all check
 
 ```
-CLEAR
+CLEAR_FRAMES
 LISTEN250K
 (watch 10 seconds)
 STATUS
@@ -330,7 +332,7 @@ STATUS
 ### Test 4c - Re-filter and confirm clean
 
 ```
-RESET
+RESET_PASSIVE
 LISTEN250KF
 (wait 10 seconds)
 STATUS
@@ -405,7 +407,7 @@ Let the bridge control the heater from the Firefly. Start short, verify each ste
 ### Start LIVE
 
 ```
-CLEAR
+CLEAR_FRAMES
 GO LIVE
 STATUS       (every 2 seconds for the first 30 seconds)
 FRAMES 500 TX
@@ -445,7 +447,7 @@ PAUSE
 Expected:
 - LIVE stops, bridge sends OFF until the heater reports idle.
 - `STATUS` ends `live=0`, `phase=Passive Listen`, heater idle `0x03`, fault `0x00`.
-- Then `STOP_ALL`, `RESET`, `STATUS`.
+- Then `STOP_ALL`, `RESET_PASSIVE`, `STATUS`.
 
 ### Stop immediately if
 
@@ -466,7 +468,7 @@ Run one at a time. Each test needs a fresh idle start. Stop on any failure.
 
 ### 6a. 250k Firefly loss just after LIVE
 
-1. `PAUSE`, wait idle, `RESET`; Firefly still connected.
+1. `PAUSE`, wait idle, `RESET_PASSIVE`; Firefly still connected.
 2. `GO LIVE`; within 5 seconds, prompt user to disconnect/cover the Firefly 250k bus (or power it off).
 3. Watch serial/status for 60 s start wait.
 4. Expected: bridge keeps sending; logs `250k` issue; runs accept-all test after the wait; if any frames arrive, waits longer (`LIVE_250K_ANY_WAIT_MS=60 s`); if no frames, logs timeout and stops the heater with OFF.
@@ -489,7 +491,7 @@ Run one at a time. Each test needs a fresh idle start. Stop on any failure.
 
 ### 6d. GO LIVE during a manual heat test (pending LIVE)
 
-1. `RESET`; `LISTEN250KF` for ambient; `TEST_HEAT 75`; wait until heater is heating.
+1. `RESET_PASSIVE`; `LISTEN250KF` for ambient; `TEST_HEAT 75`; wait until heater is heating.
 2. Send `GO LIVE`.
 3. Expected: popup/serial says LIVE is pending; heat test stops with normal OFF-until-idle; when idle, LIVE starts automatically; `livePending` goes `1` then `0`.
 
@@ -499,7 +501,7 @@ Run one at a time. Each test needs a fresh idle start. Stop on any failure.
 
 ```
 STOP_ALL
-RESET
+RESET_PASSIVE
 DEBUG ON
 STATUS
 ERRLOG

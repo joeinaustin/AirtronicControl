@@ -160,11 +160,11 @@ try {
     Add-Section "Help and built-in self-test"
     $help = Send-Cmd -Cmd "help" -TimeoutMs 1500
     $helpWords = @(
-        "KILOVER", "DEBUG ON/OFF", "STATUS", "SELFTEST", "ERRLOG", "ERRCLEAR", "FRAMES 250K", "FRAMES 500",
+        "KILOVER", "DEBUG ON/OFF", "STATUS", "SELFTEST", "ERRLOG", "ERRLOG_CLEAR", "FRAMES 250K", "FRAMES 500",
         "LISTEN250KF", "LISTEN250K", "MCP TEST", "MCP LOOPBACK", "STOP_ALL", "STOP_ALL_AND_OFF",
         "HB500", "WAKE500", "TEST_OFF", "SEND_OFF", "FORCE_OFF", "FORCE_OFF_STOP", "TEST_HEAT",
-        "TEMP-ONLY-BRIDGE", "TEST COOL", "GO LIVE", "PAUSE", "OFF", "HELLO / HEAT", "NEXT / PREV",
-        "CLEAR", "RESET"
+        "TEMP-ONLY-BRIDGE", "SIM_COOLING", "GO LIVE", "PAUSE", "OFF", "HELLO / HEAT", "STEP_NEXT/STEP_PREV",
+        "CLEAR_FRAMES", "RESET_PASSIVE"
     )
     $missing = @()
     foreach ($w in $helpWords) { if ($help -notmatch [regex]::Escape($w)) { $missing += $w } }
@@ -196,9 +196,9 @@ try {
     Add-Result "ERRLOG read" (($err -match "\[ERRLOG\] \d+ entries") -and ($err -match "\[SERIAL\] ok=1")) (Get-Line $err "\[ERRLOG\]")
 
     if ($ClearErrLog) {
-        $c = Send-Cmd -Cmd "errclear" -TimeoutMs 1500
+        $c = Send-Cmd -Cmd "errlog_clear" -TimeoutMs 1500
         $e = Send-Cmd -Cmd "errlog" -TimeoutMs 1500
-        Add-Result "ERRCLEAR clears saved log" (($c -match "\[ERRLOG\] Cleared") -and ($c -match "\[SERIAL\] ok=1") -and ($e -match "\[ERRLOG\] Log is empty") -and ($e -match "\[SERIAL\] ok=1")) ""
+        Add-Result "ERRLOG_CLEAR clears saved log" (($c -match "\[ERRLOG\] Cleared") -and ($c -match "\[SERIAL\] ok=1") -and ($e -match "\[ERRLOG\] Log is empty") -and ($e -match "\[SERIAL\] ok=1")) ""
     }
 
     if ($TestErrLogReboot) {
@@ -218,19 +218,19 @@ try {
     [void](Test-Cmd "FRAMES 500 runs" "frames 500" "\[FRAMES\]" $true 1200)
     [void](Test-Cmd "FRAMES 500 TX runs" "frames 500 tx" "\[FRAMES\]" $true 1200)
     [void](Test-Cmd "FRAMES bad arg rejected" "frames bogus" "Usage: FRAMES" $false 1200)
-    [void](Test-Cmd "CLEAR buffers" "clear" "Frame buffers cleared" $true 1200)
+    [void](Test-Cmd "CLEAR_FRAMES buffers" "clear_frames" "Frame buffers cleared" $true 1200)
 
     Add-Section "Simulation and commissioning state"
-    [void](Test-Cmd "TEST COOL ON" "test cool on" "Simulated cooling is ON" $true 1200)
+    [void](Test-Cmd "SIM_COOLING ON" "sim_cooling on" "Simulated cooling is ON" $true 1200)
     Test-Status "STATUS coolSim=1" "coolSim=1"
-    [void](Test-Cmd "TEST COOL OFF" "test cool off" "Simulated cooling is OFF" $true 1200)
+    [void](Test-Cmd "SIM_COOLING OFF" "sim_cooling off" "Simulated cooling is OFF" $true 1200)
     Test-Status "STATUS coolSim=0" "coolSim=0"
-    [void](Test-Cmd "NEXT accepted" "next" "\[SERIAL\] ok=1" $true 1200)
+    [void](Test-Cmd "STEP_NEXT accepted" "step_next" "\[SERIAL\] ok=1" $true 1200)
     $nextStatus = Get-Status
-    Test-Status "STATUS phase moved by NEXT" "phase=Wake Verify" $nextStatus
-    [void](Test-Cmd "PREV accepted" "prev" "\[SERIAL\] ok=1" $true 1200)
-    [void](Test-Cmd "RESET accepted" "reset" "\[SERIAL\] ok=1" $true 1200)
-    Test-Status "STATUS passive after RESET" "(?s)phase=Passive Listen.*live=0.*mcpListening=0.*coolSim=0"
+    Test-Status "STATUS phase moved by STEP_NEXT" "phase=Wake Verify" $nextStatus
+    [void](Test-Cmd "STEP_PREV accepted" "step_prev" "\[SERIAL\] ok=1" $true 1200)
+    [void](Test-Cmd "RESET_PASSIVE accepted" "reset_passive" "\[SERIAL\] ok=1" $true 1200)
+    Test-Status "STATUS passive after RESET_PASSIVE" "(?s)phase=Passive Listen.*live=0.*mcpListening=0.*coolSim=0"
     [void](Test-Cmd "Unknown command rejected" "boguscommand" "Unknown command" $false 1200)
 
     Add-Section "Blocked test guards"
@@ -272,7 +272,7 @@ catch {
 finally {
     try {
         [void](Send-Cmd -Cmd "stop_all" -TimeoutMs 1200)
-        [void](Send-Cmd -Cmd "reset" -TimeoutMs 1200)
+        [void](Send-Cmd -Cmd "reset_passive" -TimeoutMs 1200)
         [void](Send-Cmd -Cmd "debug on" -TimeoutMs 1000)
         $final = Get-Status
         Add-Result "Final state passive and debug ON" (($final -match "(?s)phase=Passive Listen.*live=0") -and ($final -match "\[SERIAL\] ok=1"))

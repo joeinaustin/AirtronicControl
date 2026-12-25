@@ -3018,7 +3018,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("STATUS              - Full bridge status (includes ffSpReq, ffSpOor, livePending)");
       Serial.println("SELFTEST            - Built-in checks of clamp limits and rule timers (no TX)");
       Serial.println("ERRLOG              - Show persistent error log (100 entries max)");
-      Serial.println("ERRCLEAR            - Clear persistent error log");
+      Serial.println("ERRLOG_CLEAR        - Clear persistent error log (manual only; old name ERRCLEAR still works)");
       Serial.println("FRAMES 250K / RX    - Dump recent 250k MCP2515 Firefly frames");
       Serial.println("FRAMES 500 [RX|TX]  - Dump recent 500k heater frames and age");
       Serial.println("LISTEN250KF         - Listen 250k Firefly IDs only (filter active, no TX)");
@@ -3026,22 +3026,22 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("MCP TEST            - 15 s MCP2515 init/recovery test (no bus TX)");
       Serial.println("MCP LOOPBACK        - MCP2515 internal loopback test (no bus TX)");
       Serial.println("STOP_ALL            - Stop tests/listening, no stop frame sent");
-      Serial.println("STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX)");
-      Serial.println("HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX)");
-      Serial.println("TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX)");
+      Serial.println("STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX; manual only)");
+      Serial.println("HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX; HB500 is manual only)");
+      Serial.println("TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX; manual only)");
       Serial.println("SEND_OFF            - Queue 500k OFF command group (TX)");
       Serial.println("FORCE_OFF           - Start OFF-until-idle sequence (TX)");
       Serial.println("FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)");
       Serial.println("TEST_HEAT [F]       - Start 500k heat test at F (TX; needs heater IDLE + fresh ambient)");
       Serial.println("TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)");
-      Serial.println("TEST COOL ON/OFF    - Toggle simulated AC cooling");
+      Serial.println("SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)");
       Serial.println("GO LIVE / GOLIVE    - Start LIVE bridge (500k TX; tests disabled)");
       Serial.println("PAUSE               - Stop LIVE/tests and return to passive listen (zero TX)");
-      Serial.println("OFF                 - Stop HELLO/HEAT sequence");
-      Serial.println("HELLO / HEAT        - Legacy 500k wake / heat commands (TX)");
-      Serial.println("NEXT / PREV         - Advance/retreat commissioning step");
-      Serial.println("CLEAR               - Clear recent 250k frame buffers");
-      Serial.println("RESET               - Reset bridge to passive listen");
+      Serial.println("OFF                 - Stop HELLO/HEAT sequence (manual only)");
+      Serial.println("HELLO / HEAT        - Legacy 500k wake / heat commands (TX; manual only)");
+      Serial.println("STEP_NEXT/STEP_PREV - Move commissioning step forward/back (manual only; old names NEXT/PREV still work)");
+      Serial.println("CLEAR_FRAMES        - Clear recent frame buffers (manual only; old name CLEAR still works)");
+      Serial.println("RESET_PASSIVE       - HARD reset to passive listen (manual only). Cancels a run or stop at once and sends NO OFF frames. Use PAUSE or FORCE_OFF if the heater may be running. Old name RESET still works.");
     }
     serialPrint("[SERIAL] ok=1");
     return;
@@ -3118,7 +3118,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "errclear") {
+  if (cmdWord == "errclear" || cmdWord == "errlog_clear") {
     g_errLogCount = 0;
     memset(g_errLog, 0, sizeof(g_errLog));
     memset(g_errLastCallMs, 0, sizeof(g_errLastCallMs));
@@ -3366,7 +3366,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "test" && cmdArgs.startsWith("cool")) {
+  if ((cmdWord == "test" && cmdArgs.startsWith("cool")) || cmdWord == "sim_cooling") {
     if (g_liveMode) { serialPrint("[TEST COOL] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
     if (cmdArgs.indexOf("on") >= 0) {
       g_simCoolingTest = true;
@@ -3666,7 +3666,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "next") {
+  if (cmdWord == "next" || cmdWord == "step_next") {
     if (static_cast<uint8_t>(g_phase) < static_cast<uint8_t>(BridgePhase::LIVE)) {
       g_phase = static_cast<BridgePhase>(static_cast<uint8_t>(g_phase) + 1);
     }
@@ -3675,7 +3675,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "prev") {
+  if (cmdWord == "prev" || cmdWord == "step_prev") {
     if (static_cast<uint8_t>(g_phase) > 0) {
       g_phase = static_cast<BridgePhase>(static_cast<uint8_t>(g_phase) - 1);
     }
@@ -3684,7 +3684,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "clear") {
+  if (cmdWord == "clear" || cmdWord == "clear_frames") {
     g_recent250Head = 0;
     for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) g_recent250[i] = RecentFrame{};
     serialPrint("[SERIAL] Frame buffers cleared.");
@@ -3698,7 +3698,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "reset") {
+  // RESET_PASSIVE is a manual-only hard reset (old name RESET still works).
+  // It cancels any run or stop at once and sends NO OFF frames. That is on
+  // purpose so an operator can always force the bridge silent. Use PAUSE or
+  // FORCE_OFF when the heater may be running and OFF is needed.
+  if (cmdWord == "reset" || cmdWord == "reset_passive") {
     g_liveMode = false;
     g_simCoolingTest = false;
     g_mcpTestActive = false;
@@ -3711,8 +3715,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     phase = Phase::Monitor;
     clearTxQueue();
     saveLiveState(false);
-    setActionMsg("Reset. Returned to passive listen (zero TX).");
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "RESET");
+    setActionMsg("Reset passive. Returned to passive listen (zero TX, no OFF sent).");
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "RESET_PASSIVE");
     serialPrint("[SERIAL] ok=1");
     return;
   }
