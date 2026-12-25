@@ -3593,6 +3593,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
     g_heatSetpointRaw = setpointRaw;
     g_heatTestRunning = true;
+    fan_confirmed = false;  // fresh 90 s heating check for every test
     phase = Phase::Running;
     g_phase = BridgePhase::STEP_LIVE_TEST;
     startTestHeaterTraffic(now);
@@ -3603,8 +3604,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     float roomF = static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f;
     roomF = roomF * 9.0f / 5.0f + 32.0f;
     float spF = static_cast<float>(g_heatSetpointF);
-    serialPrintf("[TEST HEAT] ok=1 queued HEAT command setpoint=%.1fF ambient=%.1fF (continuous until OFF/pause)", spF, roomF);
-    setActionMsg("Test HEAT running — continuous heat + ambient forwarding until OFF/pause.");
+    serialPrintf("[TEST HEAT] ok=1 queued HEAT command setpoint=%.1fF ambient=%.1fF (continuous until OFF/STOP_BRIDGE)", spF, roomF);
+    setActionMsg("Test HEAT running — continuous heat + ambient forwarding until OFF/STOP_BRIDGE.");
     serialPrint("[SERIAL] ok=1");
     return;
   }
