@@ -4739,8 +4739,8 @@ function showCmdResult(id, j){
   d.className = 'result ' + (j.ok ? 'ok' : 'bad');
   d.textContent = (j.ok ? 'PASS: ' : 'FAIL: ') + cleanMsg(j.msg);
 }
-let issueDismissedSig = '';
-let lastIssueSig = '';
+let issueDismissedKey = '';
+let lastIssueKey = '';
 let lastBridgeStatus = null;
 function requestGoLive(){
   if(lastBridgeStatus && lastBridgeStatus.heatTestRunning === 'true' && lastBridgeStatus.livePending !== 'true'){
@@ -4753,7 +4753,7 @@ async function goLiveTestStop(){
   await act('golive');
 }
 function dismissIssue(){
-  issueDismissedSig = lastIssueSig;
+  issueDismissedKey = lastIssueKey;
   const m = document.getElementById('issueModal');
   if(m) m.style.display = 'none';
 }
@@ -4812,15 +4812,16 @@ async function refresh(){
       issueCard.style.display = issues.length ? 'block' : 'none';
       el('issueList').innerHTML = issues.map(function(x){ return '<div class="result bad" style="margin-top:6px">' + x + '</div>'; }).join('');
     }
-    const issueSig = issues.join('|');
-    lastIssueSig = issueSig;
+    // Key on problem flags only, not the text: text contains changing seconds.
+    const issueKey = (s.issue250 === 'true' ? '1' : '0') + '|' + (s.issue500 === 'true' ? '1' : '0');
+    lastIssueKey = issueKey;
     if (issues.length) {
-      if (issueSig !== issueDismissedSig) {
+      if (issueKey !== issueDismissedKey) {
         el('issueModalList').innerHTML = issues.map(function(x){ return '<div class="result bad" style="margin-top:6px">' + x + '</div>'; }).join('');
         el('issueModal').style.display = 'flex';
       }
     } else {
-      issueDismissedSig = '';
+      issueDismissedKey = '';
       el('issueModal').style.display = 'none';
     }
 
