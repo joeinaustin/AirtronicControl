@@ -48,8 +48,10 @@ Optional switches:
 ## Built-in SELFTEST checks
 
 The firmware `SELFTEST` command sends no CAN frame and changes no state. It checks:
-- Setpoint clamp removed (2026-12-25): bridge sends the Firefly/test setpoint unchanged. OEM controller range is 41-100 F; Firefly UI range is 50-90 F.
+- Setpoint clamp removed (2026-12-25): bridge sends the Firefly setpoint unchanged. OEM controller range is 41-100 F; Firefly UI range is 50-90 F.
+- Test setpoint limit (2026-12-25): the web setpoint box is min 41 / max 100 F. `TEST_HEAT`, `OEM_HEAT`, and `OEM_HEAT_FF` reject an explicit test setpoint below 41 or above 100 F with `Test setpoint <X> F is outside the OEM controller range 41-100 F.` and `[SERIAL] ok=0` (no TX, no clamp). `SELFTEST` checks allow 41/100 and reject 40/101.
 - Raw conversion (no clamp): 40 F -> 45, 41 F -> 50, 65 F -> 184, 70 F -> 212, 75 F -> 239, 100 F -> 378, 110 F -> 434.
+- SELFTEST test-limit lines: `test setpoint limit 41-100F`, `test setpoint reject 40F`, `test setpoint allow 41F`, `test setpoint allow 100F`, `test setpoint reject 101F`.
 - Firefly Celsius clamp: -20 C -> 45 F, 50 C -> 99 F.
 - Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF gap 12 s, min change gap 15 s, setpoint settle 30 s.
 - 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.

@@ -275,7 +275,7 @@ STATUS
 
 ### Start test
 
-Pick the setpoint you want, for example 75 F. Use a value in the OEM controller range 41-100 F (Firefly UI range 50-90 F). Fake ambient is optional; set `AMBIENT 65` for fake ambient, or leave Firefly ambient fresh.
+Pick the setpoint you want, for example 75 F. Use a value in the OEM controller range 41-100 F (Firefly UI range 50-90 F). A test setpoint below 41 F or above 100 F is rejected with a plain message and `ok=0` (no TX). Fake ambient is optional; set `AMBIENT 65` for fake ambient, or leave Firefly ambient fresh.
 
 ```
 CLEAR_FRAMES

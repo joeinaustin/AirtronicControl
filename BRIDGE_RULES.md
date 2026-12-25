@@ -64,10 +64,14 @@ The Firefly sends many messages. The bridge uses three of them.
   setpoint is in whole degrees Fahrenheit. **The bridge does not clamp the
   setpoint (2026-12-25, user request).** It sends the Firefly value as
   received. The real OEM controller range is 41-100 °F (user-confirmed), and
-  the Firefly UI range is 50-90 °F, so the Firefly cannot request an
+  the Firefly UI range is 50-90 °F, so the   Firefly cannot request an
   out-of-range value for this heater. The old 57-97 °F clamp code and the
-  Firefly clamp warning were removed. The bridge does not send commands to the
-  Firefly in normal firmware. (Rule review 2026-12-24; clamp removed 2026-12-25.)
+  Firefly clamp warning were removed. **Test setpoint limit (2026-12-25):**
+  the web setpoint box is limited to 41-100 °F, and `test_heat`, `oem_heat`,
+  and `oem_heat_ff` reject an explicit test setpoint outside 41-100 °F with a
+  plain message and no TX. This is a start guard, not a clamp. The bridge does
+  not send commands to the Firefly in normal firmware. (Rule review
+  2026-12-24; clamp removed and test limit added 2026-12-25.)
 - **Room temperature** (message `1FF9C`).
   The room temperature is converted to the scale the heater uses.
   A message that says "sensor not fitted" is ignored.
@@ -901,5 +905,5 @@ Other open checks for the real heater:
   compatibility, but they will match and `ffSpOor` will be false because no
   clamp is applied. `ERR_SETPOINT_RANGE` keeps its old id 1 but is no longer
   logged.
-- Built for S3 and C3 on 2026-12-25; S3 flashed to COM5 as `cd431f2` on 2026-12-25 (upload and hash verify PASS, boot log OK); C3 not flashed; not hardware-tested yet.
+- Test setpoint limit added 2026-12-25: input `min=41 max=100`; serial test commands reject setpoints outside 41-100 F with no TX. Built S3 1094711 bytes 83%, C3 1197393 bytes 91%; NOT flashed yet (COM5 still holds `cd431f2`); not hardware-tested yet.
 

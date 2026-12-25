@@ -118,6 +118,8 @@ constexpr uint32_t CMD_STATUS_SUPPRESS_MS = 500UL;
 
 constexpr uint32_t SETPOINT_SETTLE_MS = 30000UL;
 constexpr uint32_t OFF_SETTLE_MS = 15000UL;      // Firefly OFF settle before OFF
+constexpr uint16_t TEST_SETPOINT_MIN_F = 41;     // OEM controller range (user-confirmed)
+constexpr uint16_t TEST_SETPOINT_MAX_F = 100;
 constexpr uint32_t MIN_OFF_DWELL_MS = 12000UL;
 constexpr uint32_t MIN_CONTROL_INTERVAL_MS = 15000UL;
 constexpr uint32_t RATE_WINDOW_MS = 60000UL;
@@ -579,6 +581,13 @@ uint16_t fahrenheitToHeaterSetpointRaw(uint16_t tempF) {
   const int32_t setpoint_c10 = (static_cast<int32_t>(tempF) - 32) * 50;
   int32_t raw = (setpoint_c10 + 8) / 9;
   return static_cast<uint16_t>(raw);
+}
+
+// Test inputs are limited to the real OEM controller setpoint range. This is
+// a start guard, not a clamp: an out-of-range test setpoint is rejected.
+bool testSetpointInRange(int spF) {
+  return spF >= static_cast<int>(TEST_SETPOINT_MIN_F) &&
+         spF <= static_cast<int>(TEST_SETPOINT_MAX_F);
 }
 
 uint16_t celsiusToClampedFahrenheit(float tempC) {
@@ -3800,6 +3809,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
     check("raw 110F no clamp->434", fahrenheitToHeaterSetpointRaw(110) == 434);
     check("raw 65F->184", fahrenheitToHeaterSetpointRaw(65) == 184);
     check("raw 70F->212", fahrenheitToHeaterSetpointRaw(70) == 212);
+    check("test setpoint limit 41-100F", TEST_SETPOINT_MIN_F == 41 && TEST_SETPOINT_MAX_F == 100);
+    check("test setpoint reject 40F", !testSetpointInRange(40));
+    check("test setpoint allow 41F", testSetpointInRange(41));
+    check("test setpoint allow 100F", testSetpointInRange(100));
+    check("test setpoint reject 101F", !testSetpointInRange(101));
     check("firefly clamp -20C->45F", celsiusToClampedFahrenheit(-20.0f) == 45);
     check("firefly clamp 50C->99F", celsiusToClampedFahrenheit(50.0f) == 99);
     check("room stale 20s", ROOM_STALE_MS == 20000UL);
@@ -4468,6 +4482,17 @@ void processBridgeCmd(const char* cmd, const char* source) {
     String ambArg = (argSpace >= 0) ? heatArgs.substring(argSpace + 1) : "";
     spArg.trim();
     ambArg.trim();
+    if (spArg.length() > 0) {
+      const int spF = spArg.toInt();
+      if (!testSetpointInRange(spF)) {
+        char emsg[ERR_DETAIL_MAX];
+        snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
+        setTestResult("test_heat", false, "%s", emsg);
+        serialPrintf("[TEST HEAT] Blocked: %s", emsg);
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
+    }
     if (ambArg.length() > 0) {
       int ambF = ambArg.toInt();
       if (ambF < 40) ambF = 40;
@@ -4520,6 +4545,17 @@ void processBridgeCmd(const char* cmd, const char* source) {
     String ambArg = (oemSpace >= 0) ? oemArgs.substring(oemSpace + 1) : "";
     spArg.trim();
     ambArg.trim();
+    if (spArg.length() > 0) {
+      const int spF = spArg.toInt();
+      if (!testSetpointInRange(spF)) {
+        char emsg[ERR_DETAIL_MAX];
+        snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
+        setTestResult("oem_heat", false, "%s", emsg);
+        serialPrintf("[OEM HEAT] Blocked: %s", emsg);
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
+    }
     if (ambArg.length() > 0) {
       int ambF = ambArg.toInt();
       if (ambF < 40) ambF = 40;
@@ -4561,6 +4597,17 @@ void processBridgeCmd(const char* cmd, const char* source) {
     int spSpace = spArg.indexOf(' ');
     if (spSpace >= 0) spArg = spArg.substring(0, spSpace);
     spArg.trim();
+    if (spArg.length() > 0) {
+      const int spF = spArg.toInt();
+      if (!testSetpointInRange(spF)) {
+        char emsg[ERR_DETAIL_MAX];
+        snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
+        setTestResult("oem_heat_ff", false, "%s", emsg);
+        serialPrintf("[OEM HEAT FF] Blocked: %s", emsg);
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
+    }
     g_heatSetpointF = g_fireflySetpointF;
     if (spArg.length() > 0) {
       g_heatSetpointF = static_cast<uint16_t>(spArg.toInt());
@@ -6289,7 +6336,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <button class="btn-sec" onclick="act('listen500')">Listen 500k only (10 s, no TX)</button>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <span style="font-size:13px;color:#d1d5db">Setpoint °F</span>
-    <input type="number" id="heatSetpointF" value="80" style="width:70px" title="OEM controller heater range 41-100 F">
+    <input type="number" id="heatSetpointF" min="41" max="100" value="80" style="width:70px" title="OEM controller heater range 41-100 F">
     <span style="font-size:13px;color:#d1d5db">Fake ambient °F</span>
     <input type="number" id="heatAmbientF" min="40" max="110" value="65" style="width:70px" title="Fake ambient temp for the heat test (40-110 F)">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
