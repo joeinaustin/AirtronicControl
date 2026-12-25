@@ -30,7 +30,12 @@ COM5 now holds this build, flashed on 2026-12-25 with upload and hash verify
 PASS.** The C3 is not flashed. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
 silent bus, sent the wake burst, and the heater reported HEATING 0x09 (fault
 0x00); the test was left running. **This test is the proven standard for
-starting heat (user, 2026-12-25).** Use its frames, order and timing as the
+starting heat (user, 2026-12-25).** Also added `OEM heat with FF ambient`
+(`oem_heat_ff [F]`, built, NOT flashed yet): same OEM start sequence, but it
+uses the Setpoint °F box only and reads live Firefly ambient from the 250k bus.
+It listens 2 s and fails to start with a UI popup if no Firefly ambient is
+available. The old Fake ambient box is shared by Test Live HEAT and OEM start
+heat. Use its frames, order and timing as the
 reference for the bridge and all heat tests; do not change it without a new
 real-heater test. Known deviation: the wake burst sent 6
 frames in 90 ms, not the OEM 327 flat-out frames (TWAI TX queue fed once per
