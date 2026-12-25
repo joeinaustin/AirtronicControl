@@ -1178,6 +1178,12 @@ bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut)
   if (isCoolingActive(now)) return false;
   if (!controlRoomUsable(now)) return false;
   if (!g_hasFireflySetpoint) return false;
+  // A setpoint value can stay the same for hours; its age is the last frame
+  // that carried a valid setpoint. If heat is already on, keep using the last
+  // valid setpoint until a new valid setpoint or Firefly OFF arrives (no
+  // setpoint timeout while heating). To START heat, the setpoint must be fresh
+  // (same 120 s window as the thermostat frame).
+  if (!g_liveHeatOn && (now - g_setpointRxMs) > THERMOSTAT_STALE_MS) return false;
   if (g_heatBlockUntilMs != 0 && static_cast<int32_t>(now - g_heatBlockUntilMs) < 0) return false;
   // Setpoint is in 30 s hold and HEAT is not running: stay OFF, do not start
   // heating with the old value.
