@@ -2519,6 +2519,8 @@ void serviceLiveSleep(uint32_t now) {
       g_liveSleeping = false;
       g_liveSchedInit = false;
       g_statusLeft = 0;
+      // Fresh OFF dwell after wake: send OFF traffic before any HEAT.
+      g_liveOffSinceMs = now;
       Serial.println("[LIVE] Idle sleep ended. 500k TX resumes.");
     }
     return;
