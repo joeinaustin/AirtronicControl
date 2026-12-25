@@ -711,23 +711,34 @@ void errorLogBegin() {
 
 void faultLedNote(uint16_t id);
 
-// Same error id within 60 s is ignored (rate limit). A later repeat bumps the
-// count and last timestamp on the same entry instead of adding a new one.
+// Same error id within 60 s is ignored (rate limit). A repeat in the same boot
+// bumps count and last time on that boot's entry. A repeat in a later boot
+// adds a new entry, so old entries keep their first boot number and times.
+// The log is saved only when an entry really changes.
 bool logError(uint16_t id, const char* detail) {
   const uint32_t nowMs = millis();
   if (id < 16 && g_errLastCallMs[id] != 0 &&
       (nowMs - g_errLastCallMs[id]) < ERR_RATE_LIMIT_MS) return false;
   if (id < 16) g_errLastCallMs[id] = nowMs;
-  const uint32_t nowS = nowMs / 1000UL + 1; // 1-based uptime seconds
+  const uint32_t nowS = nowMs / 1000UL + 1; // 1-based uptime seconds within this boot
+  const char* detailStr = detail != nullptr ? detail : "";
   ErrorLogEntry* found = nullptr;
+  // Only merge with an entry from this same boot.
   for (size_t i = g_errLogCount; i > 0; --i) {
-    if (g_errLog[i - 1].id == id) { found = &g_errLog[i - 1]; break; }
+    if (g_errLog[i - 1].id == id && g_errLog[i - 1].boot == g_errBoot) {
+      found = &g_errLog[i - 1];
+      break;
+    }
   }
+  uint16_t cnt = 1;
+  bool changed = false;
   if (found != nullptr) {
+    const ErrorLogEntry before = *found;
     if (found->count < 0xFFFF) found->count++;
-    found->boot = g_errBoot;
     found->lastUpS = nowS;
-    snprintf(found->detail, ERR_DETAIL_MAX, "%s", detail != nullptr ? detail : "");
+    snprintf(found->detail, ERR_DETAIL_MAX, "%s", detailStr);
+    changed = (memcmp(&before, found, sizeof(ErrorLogEntry)) != 0);
+    cnt = found->count;
   } else {
     if (g_errLogCount >= ERR_LOG_MAX) {
       memmove(&g_errLog[0], &g_errLog[1], sizeof(ErrorLogEntry) * (ERR_LOG_MAX - 1));
@@ -740,14 +751,15 @@ bool logError(uint16_t id, const char* detail) {
     e.boot = g_errBoot;
     e.firstUpS = nowS;
     e.lastUpS = nowS;
-    snprintf(e.detail, ERR_DETAIL_MAX, "%s", detail != nullptr ? detail : "");
+    snprintf(e.detail, ERR_DETAIL_MAX, "%s", detailStr);
+    cnt = 1;
+    changed = true;
   }
-  errorLogSave();
-  faultLedNote(id);  // LED stub: called after the error log write
-  const uint16_t cnt = (found != nullptr) ? found->count : 1;
+  if (changed) errorLogSave();
+  faultLedNote(id);  // LED stub: called for every logged error even if unchanged
   Serial.printf("[ERRLOG] %s x%u (boot %u +%lus): %s\n", errorLogName(id),
                 static_cast<unsigned>(cnt), static_cast<unsigned>(g_errBoot),
-                static_cast<unsigned long>(nowS - 1), detail != nullptr ? detail : "");
+                static_cast<unsigned long>(nowS - 1), detailStr);
   return true;
 }
 
@@ -1810,11 +1822,11 @@ void startTestHeaterTraffic(uint32_t now) {
   }
 }
 
-void mcpStartHello() {
+bool mcpStartHello() {
   uint32_t now = millis();
   if (phase != Phase::Monitor) {
     Serial.println("REFUSED: a run is already in progress.");
-    return;
+    return false;
   }
   Serial.println("HELLO: init burst + heartbeat + IDLE command for 20 s.");
   clearTxQueue();
@@ -1823,26 +1835,27 @@ void mcpStartHello() {
   last_command_ms = now - COMMAND_MS;
   queueInitBurst();
   phase = Phase::Hello;
+  return true;
 }
 
-void mcpStartHeat() {
+bool mcpStartHeat() {
   uint32_t now = millis();
   if (phase != Phase::Monitor && phase != Phase::Hello) {
     Serial.println("REFUSED: a run is already in progress.");
-    return;
+    return false;
   }
   if (!heaterFresh(now)) {
     Serial.println("REFUSED: no fresh 500k heater status/heartbeat from TWAI.");
-    return;
+    return false;
   }
   if (heater_state != 0x03 || heater_fault != 0 || heater_substate != 0) {
     Serial.printf("REFUSED: heater must be plain IDLE (state=0x%02X sub=0x%02X fault=0x%02X).\n",
                   heater_state, heater_substate, heater_fault);
-    return;
+    return false;
   }
   if (!controlRoomFresh(now)) {
     Serial.println("REFUSED: Firefly ambient temp not fresh on 250k bus.");
-    return;
+    return false;
   }
   Serial.printf("Starting HEAT run at %u F until OFF/STOP is sent.\n", g_fireflySetpointF);
   clearTxQueue();
@@ -1858,6 +1871,7 @@ void mcpStartHeat() {
   last_burst_ms = now - STATUS_BURST_MS + 1000;
   startTestHeaterTraffic(now);
   phase = Phase::Running;
+  return true;
 }
 
 // Drop Firefly data from before GO LIVE. The Firefly repeats thermostat and
@@ -3531,14 +3545,12 @@ void processBridgeCmd(const char* cmd, const char* source) {
   }
 
   if (cmdWord == "hello") {
-    mcpStartHello();
-    serialPrint("[SERIAL] ok=1");
+    serialPrint(mcpStartHello() ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
   }
 
   if (cmdWord == "heat") {
-    mcpStartHeat();
-    serialPrint("[SERIAL] ok=1");
+    serialPrint(mcpStartHeat() ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
   }
 
