@@ -26,7 +26,7 @@ left untouched.
 
 Latest builds on 2026-12-25 (after Rule 21, the 500k heat-test fix, and the
 setpoint clamp removal): ESP32-S3 flash 1094043 bytes (83%), RAM 63724 bytes
-(19%); ESP32-C3 flash 1196759 bytes (91%), RAM 55040 bytes (16%). Both compile
+(19%); ESP32-C3 flash 1196767 bytes (91%), RAM 55040 bytes (16%). Both compile
 PASS. **The current S3 build with the setpoint clamp removed is NOT flashed
 yet; the board still holds commit `36f2701`** (flashed to COM5 on 2026-12-25
 after user said "flash it": upload PASS, hash verify PASS 1097728 bytes at
