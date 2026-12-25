@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-25. Applies to commit after `82b3476`.
+Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied).
 
 ## How to run
 
@@ -10,15 +10,15 @@ From the project root in PowerShell:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Buffy-bridge\test_serial.ps1 -Port COM5
 ```
 
-The script saves the raw serial log to `Buffy-bridge/SERIAL_TEST_LAST_RUN.log` and exits 1 if any check fails.
+The script saves the raw serial log to `Buffy-bridge/SERIAL_TEST_LAST_RUN.log` and exits 1 if any check fails. It collects serial output continuously while it waits; lines are not discarded.
 
-Default run sends no CAN frame. It resets the board once, sets `DEBUG ON`, and restores `DEBUG ON` and passive listen at the end.
+Default run sends no CAN frame. It resets the board once, sets `DEBUG ON`, waits for passive/idle before the cleanup reset, and restores `DEBUG ON` and passive listen at the end.
 
 Optional switches:
 - `-SkipMcpTest`: skip the 15 s MCP2515 self-test.
-- `-IncludeTx`: also run 500k TX probes (`hb500`, `wake500`, `send_off`, `test_off`). Use only when a no-heater / no-ACK test is safe.
+- `-IncludeTx`: also run 500k TX probes (`hb500`, `wake500`, `send_off`, `test_off`) and check that `tx500` and `noAckSeq` rise and `[NO ACK]` lines appear. Use only when a no-heater / no-ACK test is safe.
 - `-ClearErrLog`: clear the saved error log, then check it is empty.
-- `-TestErrLogReboot`: reset the board and check the error log entry count survives.
+- `-TestErrLogReboot`: wait for idle, reset the board and check the error log entry count survives. It runs before `-ClearErrLog`, so both options can be used together.
 
 ## Default checks (no TX)
 
@@ -26,7 +26,7 @@ Optional switches:
 2. Debug gate: `DEBUG OFF` blocks `STATUS` and `SELFTEST` with `ok=0`; `KILOVER` and `HELP` still work; `DEBUG ON` restores.
 3. `HELP` lists every serial command and ends with `ok=1`.
 4. `SELFTEST` runs built-in checks and reports `fail=0`; pass line count matches summary.
-5. `STATUS` has fields `twaiMiss`, `twaiErr`, `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
+5. `STATUS` has fields `twaiMiss`, `twaiErr`, `noAckSeq`, `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
 6. `ERRLOG` reads and ends with `ok=1`; optional `ERRLOG_CLEAR` and reset survival checks.
 7. `FRAMES 250K`, `FRAMES 500` and `FRAMES 500 TX` run; bad arg gives usage and `ok=0`; `CLEAR_FRAMES` clears frame buffers.
 8. `SIM_COOLING ON/OFF` changes `coolSim` in `STATUS`.
@@ -45,7 +45,7 @@ The firmware `SELFTEST` command sends no CAN frame and changes no state. It chec
 - Setpoint range 57-97 F and heater raw range 140-360.
 - Raw conversion/clamp: 40 F -> 140, 57 F -> 140, 65 F -> 184, 70 F -> 212, 75 F -> 239, 97 F -> 360, 110 F -> 360.
 - Firefly Celsius clamp: -20 C -> 45 F, 50 C -> 99 F.
-- Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF settle 15 s, setpoint settle 30 s.
+- Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF gap 12 s, min change gap 15 s, setpoint settle 30 s.
 - 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.
 - Sleep/wake/init timing: idle sleep 10 s, init delay 2 s, wake burst 87 ms.
 - Error log cap 100, rate limit 60 s, and names for ids 1-13.

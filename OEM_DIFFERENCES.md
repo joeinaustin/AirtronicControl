@@ -1,6 +1,6 @@
 # OEM trace differences — possible problem list
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-25.
 
 This file lists every known difference between what the factory (OEM)
 EasyStart Pro controller did in the captures and what the Buffy bridge does
@@ -12,8 +12,13 @@ Sources:
 - `EsparWebController/captures/oem/*.csv` (11 OEM captures).
 - `EsparWebController/captures/shc30g/*.csv` (5 new OEM-only captures,
   2026-12-24, SH-C30G with diCAN). See `CAPTURE_ANALYSIS_ROUND1.md`.
-- `Buffy-bridge/Buffy-bridge.ino` at commit `78c41ab`.
-- `BRIDGE_RULES.md` (Rules 1 to 19 and TODO 1 / TODO 2).
+- `Buffy-bridge/Buffy-bridge.ino` at current HEAD (2026-12-25, after review
+  items 1-20).
+- `BRIDGE_RULES.md` (Rules 1 to 20 and TODO 1 to TODO 3).
+
+Status note: "Applied in code" below means the change is in the current
+source. The latest firmware after review items 1-20 is compiled but NOT
+flashed or tested on the live bus yet.
 
 "Bridge" below means the code in LIVE mode unless marked as test-only.
 "OEM" means the EasyStart Pro controller in the captures.
@@ -33,7 +38,7 @@ Sources:
   `0D 10 79 AC 0A 20 70 00`. If GO LIVE starts with a silent heater, LIVE
   first sends the OEM cold-start handshake: `10 78` 4.0 s -> `11 78` 6.1 s
   -> `11 79` 1.8 s -> `10 79`. If the heater was heard in the last 5 s,
-  it starts at `10 79`. Not flashed yet. (Applied)
+  it starts at `10 79`. Applied in code; latest firmware not flashed.
 
 ### A2. Command flag bytes (answered by round 1 captures)
 
@@ -46,8 +51,8 @@ Sources:
     at controller power-up.
 - **Bridge (after 2026-12-24 change):** HEAT `09 05`; OFF `08 00` after the
   first HEAT in the controller run, else `00 00`. The flag latch clears at
-  GO LIVE. Same helper is used in LIVE and the queued test path. Not
-  flashed yet. (Applied)
+  GO LIVE. Same helper is used in LIVE and the queued test path. Applied
+  in code; latest firmware not flashed.
 - **Left out on purpose:** fan-only `09 02` (user decision).
 
 ### A3. No fan mode
@@ -75,7 +80,7 @@ Sources:
 - **Bridge (after 2026-12-24 change):** sends the round 1 set: 0x62
   `...01 F1`, 0x63 `32 01 01`, round 1 order (`062,063,066,06D,10A,05C...`),
   4 groups 150 ms apart, starting about 2 s after GO LIVE (or restored
-  LIVE). No config set on wake attempts. Not flashed yet. (Applied)
+  LIVE). No config set on wake attempts. Applied in code; latest firmware not flashed.
 - **Risk:** 0x62 and 0x63 still vary between captures. Round 2 tests what
   setting drives them.
 
@@ -84,7 +89,7 @@ Sources:
 - **OEM old captures:** `32 00 01 ...`.
 - **OEM round 1 (both full sets, 1305 and 1324):** `32 01 01 ...`.
 - **Bridge (after 2026-12-24 change):** sends `32 01 01 00 00 00 00 00`
-  for the cold-start full set. (Applied, not flashed.) The byte may follow a
+  for the cold-start full set. (Applied in code; latest firmware not flashed.) The byte may follow a
   controller setting; see round 2 test 1.
 
 ### A6. 0x62 / 0x6D / clock values fixed
@@ -108,7 +113,7 @@ Sources:
   last 0x65 burst start and uses it in 0x54 and 0x65 until the next burst,
   like the OEM. If Firefly room is stale, it sends `FE FF` at burst time
   and while stale. The queued test path still sends the live room value.
-  (Applied, not flashed.) (OEM warning from the other project: HEAT with
+  (Applied in code; latest firmware not flashed.) (OEM warning from the other project: HEAT with
   `FE FF` and sensor mode `01` off made the heater regulate on 0 °C. The
   bridge only sends `FE FF` in OFF, and in HEAT only if the Firefly room is
   stale, which also blocks HEAT by rule.)
@@ -123,7 +128,7 @@ Sources:
 - **Bridge (after 2026-12-24 change):** same format. First burst 0.1 s
   after GO LIVE and after each wake from idle sleep; period 38.5 s; room
   word latched at burst start and used in 054 and 065 until the next burst.
-  (Applied, not flashed.)
+  (Applied in code; latest firmware not flashed.)
 
 ### A9. Off command room value uses Firefly value
 
@@ -229,19 +234,20 @@ sequences than with the EasyStart Pro. Keep them in mind when diagnosing.
 
 ### C2. Firefly conditions can turn heat off
 
-- **Bridge:** OFF when Firefly room is older than 20 s, thermostat older than
-  30 s, any zone is cooling, external cooling seen in 15 s, or setpoint is
-  still settling.
+- **Bridge:** room older than 20 s uses the last value for up to 60 s, then
+  OFF. Thermostat mode/setpoint older than 120 s turns heat off. Also OFF
+  when any zone is cooling or the setpoint is still settling.
 - **OEM:** no Firefly bus; it only knows its own panel and timers.
 - **Risk:** heater gets OFF or stays OFF in states where the OEM would heat.
   This is required by the project rules.
 
 ### C3. 250k Firefly loss, held TX and Force OFF
 
-- **Bridge:** on 250k loss it stops ALL 500k sending and shows an error. A
-  heater that is busy stops itself after about 15 s of silence. On recovery
-  it delays HEAT 30 s. Force OFF sends OFF + heartbeat until plain idle or
-  7 minutes.
+- **Bridge:** on 250k loss it waits (60 s after GO LIVE, 30 s after frames
+  worked), then runs a 12 s MCP2515 accept-all test. Any 250k frame means
+  wait longer; no frames means timeout, heat off, running heater stopped with
+  OFF. It does not hold 500k TX at once. On recovery it delays HEAT 30 s.
+  Force OFF sends OFF + heartbeat until plain idle or 7 minutes.
 - **OEM:** no such state; it sends heartbeat and commands continuously.
 - **Risk:** intended safety behavior, but it does not look like an OEM
   controller to the heater during a 250k problem.
@@ -259,6 +265,8 @@ sequences than with the EasyStart Pro. Keep them in mind when diagnosing.
 
 - **Bridge:** any fault state or fault code stops heat and sends OFF, except
   idle with fault value 4 (shown as a locked-idle issue, no fan release).
+  After a fault stop, the bridge closes and blocks tests until GO LIVE (one
+  retry), RESET_PASSIVE, or a reboot.
 - **OEM:** fault handling and fault-4 behavior are not in the captures.
 - **Risk:** the OEM might clear or handle a fault differently, and might use
   fan mode for the power-up lock. See TODO 1.
@@ -341,7 +349,7 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   config set is done, and the heater is plain idle (or silent/unknown).
   250k listening stays on. TX resumes at once when Firefly asks HEAT, then
   the normal wake and OFF gap rules apply. "Heater lost" does not fire
-  while sleeping. Status JSON has `liveSleep`. Not flashed yet. (Applied)
+  while sleeping. Status JSON has `liveSleep`. Applied in code; latest firmware not flashed.
 - **Remaining question:** whether the bridge idle timer should match the
   OEM's ~9 s screen timeout more closely (round 2 idle-timeout test).
 
@@ -356,7 +364,7 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
 - **Applied 2026-12-24 (user approved):** a wake answer needs a fresh
   0x2C4 status in the last 5 s (`heaterStatusHeard()`). A 0x625-only cold
   boot flood is ignored for wake and for the cold-start heartbeat check.
-  Not flashed yet.
+  Applied in code; latest firmware not flashed.
 - **TODO 1:** still needs the 20 A heater fuse test for fault value 4.
 
 ### F3. OEM fast 60D burst and 065 flood at wake
@@ -414,7 +422,7 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   any un-ACKed frame is dropped at 87 ms with `twai_clear_transmit_queue()`.
   Frame count is logged (`[LIVE] Wake burst done: N frames in M ms`) for
   the live test. After the burst: OFF group + first 0x65 at once, heartbeat
-  10 ms later, next group +120 ms. Not flashed, not tested on hardware.
+  10 ms later, next group +120 ms. Applied in code; not tested on hardware; latest firmware not flashed.
   Still not copied: the 065 flood; it looks like a one-off controller glitch.
 
 ### F4. Heater acts on 054, not on heartbeat alone
@@ -424,7 +432,7 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   heater stops. A silent heater wakes about 0.1 to 0.2 s after 054.
 - **Applied 2026-12-24:** the 4 init groups are removed from wake
   attempts; heartbeat + 054 OFF run; the 60 s wake issue timer is kept.
-  Not flashed yet.
+  Applied in code; latest firmware not flashed.
 
 ### F5. Room word is held between status bursts
 
@@ -433,7 +441,7 @@ Full details: `CAPTURE_ANALYSIS_ROUND1.md`.
   every 200 ms.
 - **Applied 2026-12-24:** latch the room word at each 065 burst start and
   use it for 054 and 065 until the next burst. Keep the "FE FF when Firefly
-  room is stale" safety rule. Not flashed yet.
+  room is stale" safety rule. Applied in code; latest firmware not flashed.
 
 ### F6. Other timing checked in round 1
 
@@ -460,7 +468,7 @@ If the heater behaves differently from the OEM:
 
 ## G. Summary of round 1 changes (2026-12-24)
 
-Applied in code (not flashed, not tested on the real bus):
+Applied in code (latest firmware not flashed; not tested on the real bus):
 
 1. Heartbeat identity `0D 10 79 AC 0A 20 70 00`; cold-start handshake after
    GO LIVE into a silent heater.
@@ -478,7 +486,7 @@ Left out on purpose: fan-only `09 02`.
 
 8. Quiet-bus wake burst: 0x60D flat out for 87 ms when the 500k bus was
    quiet 2 s and no fresh 0x2C4 in 2 s (GO LIVE or wake from sleep).
-   Frame count is not fixed; duration matches the OEM. (Applied, not flashed.)
+   Frame count is not fixed; duration matches the OEM. (Applied in code; latest firmware not flashed.)
 
 Not copied: the one 313-frame 065 flood (looks like a controller glitch).
 

@@ -1,7 +1,7 @@
 # Buffy-Bridge v6 — Serial Test Results (2026-12-24)
 
 - Firmware: `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode` (Buffy-bridge/Buffy-bridge.ino)
-- Port: COM18 @ 115200, 8N1, USB CDC (ESP32-S3)
+- Port: COM18 @ 115200, 8N1, USB CDC (ESP32-S3). Note: the board is now on COM5; COM18 is the old port from these 2026-12-24 tests.
 - Method: PowerShell serial capture, single driver (serial only; UI not used concurrently)
 - Note: serial commands are gated on `DEBUG ON` (default ON, saved in NVS). With DEBUG OFF, `STATUS`/tests are rejected ("Debug mode is disabled").
 

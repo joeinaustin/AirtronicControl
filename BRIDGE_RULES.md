@@ -11,7 +11,7 @@ captures, kept as a possible-problem list for fault finding. See
 `CAPTURE_PLAN.md` for how to record clean captures with the DSD SH-C30G and
 diCAN (capture list, wiring, checks, and limits).
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-25.
 
 ## Where these notes come from
 
@@ -64,8 +64,10 @@ The Firefly sends many messages. The bridge uses three of them.
   (14 to 36 °C, the EasyStart Pro air heat range). A Firefly value outside
   that range is clamped to 57 or 97 °F. The clamped value is used as a valid
   setpoint, and a warning goes to the error log (Rule 20). This keeps the
-  heater inside its allowed range. TODO later: tell the Firefly that its
-  setpoint was not accepted. (Rule review 2026-12-24.)
+  heater inside its allowed range. The Bridge page and 250k page show the
+  Firefly value and the used value when they differ (TODO 3). The bridge does
+  not send commands to the Firefly in normal firmware. (Rule review
+  2026-12-24.)
 - **Room temperature** (message `1FF9C`).
   The room temperature is converted to the scale the heater uses.
   A message that says "sensor not fitted" is ignored.
@@ -146,6 +148,8 @@ Setpoint change, while LIVE and the Firefly says HEAT:
   Do not start heat with the old setpoint.
 - If the Firefly setpoint changes again inside 30 seconds, the 30 second timer
   restarts. The old setpoint stays in use.
+- If the Firefly setpoint returns to the value already in use inside 30
+  seconds, the hold is cancelled and nothing changes. No OFF/HEAT cycle.
 - After 30 seconds with no change, use the new setpoint. If HEAT was on, turn
   HEAT off first. Send OFF for the normal 12 second OFF gap, then send HEAT
   with the new setpoint (Rule 6).
@@ -179,8 +183,7 @@ run time; the bridge's 30 second setpoint hold and OFF gap keep that shape.
 ## Rule 7 — Cooling turns the heater off
 
 If any Firefly zone is in COOL, the bridge sends OFF and does not allow heat.
-The same happens when the test "simulated cooling" switch is on, or when an
-external cooling message was seen in the last 15 seconds.
+The same happens when the test "simulated cooling" switch is on.
 
 ## Rule 8 — Do not change the heater too often
 
@@ -313,14 +316,23 @@ quiet and resets the CAN hardware.
 
 ## Rule 15 — Stopping tests
 
-- Tests that do not turn on heat: Stop, Cancel and Stop All cancel the test
-  and send no frame. Test OFF is labelled as sending: it cancels tests and
-  sends an OFF probe. Only buttons labelled as sending may send.
-- Exception: any test that turns on heat (`Test Live HEAT`, serial `HEAT`).
-  STOP and STOP ALL must send OFF like a normal OEM shutdown: stop HEAT,
-  keep sending OFF and heartbeat until the heater reports plain IDLE, or
-  7 minutes pass. No Yes/No popup is shown; the OFF shutdown always runs.
-  (User decision 2026-12-24.)
+- Tests that do not turn on heat: Stop, Cancel, `STOP_BRIDGE` and Stop All
+  cancel the test and send no frame, unless the heater may be running (next
+  bullet). Test OFF is labelled as sending: it cancels tests and sends an
+  OFF probe. Only buttons labelled as sending may send.
+- `STOP_BRIDGE` (old names `PAUSE`/`STOP`): if the heater is fresh plain IDLE
+  (`0x03`, sub-state `0`, fault `0`), it stops with no OFF. If the heater may
+  be running (heat test on, LIVE heat on, or heater not fresh plain idle), it
+  sends OFF + heartbeat until the heater reports plain IDLE, or 7 minutes
+  pass. In the web UI the STOP LIVE buttons open a popup with three choices
+  when the heater may be running: Cancel / Stop silently (NO OFF) / Stop +
+  send OFF.
+- `STOP_BRIDGE_SILENT` (manual only, no web button) stops at once and sends
+  no OFF. The heater may keep running.
+- Exception for heat tests: `STOP_ALL` while a heat test runs sends OFF like a
+  normal OEM shutdown: stop HEAT, keep sending OFF and heartbeat until the
+  heater reports plain IDLE, or 7 minutes pass. No Yes/No popup is shown; the
+  OFF shutdown always runs. (User decision 2026-12-24.)
 
 ## Rule 16 — A missing heater reply is shown, not hidden
 
@@ -420,24 +432,39 @@ When the user presses GO LIVE:
 - Each entry has: error name, detail text, count, boot number, first seen
   time, and last seen time. Times are seconds since boot plus the boot
   number (the board has no clock).
-- The same error does not add a new entry. After a rate limit of 60 seconds,
-  a repeat adds 1 to the count and updates the last seen time and boot.
-  Repeats inside 60 seconds are ignored (rate limit).
+- The same error does not add a new entry in the same boot. After a rate
+  limit of 60 seconds, a repeat adds 1 to the count and updates the last seen
+  time and detail. Repeats inside 60 seconds are ignored (rate limit). The
+  first boot number and first seen time are never overwritten.
+- The same error in a later boot adds a new entry. Old entries keep their
+  boot number. The log is saved to NVS only when an entry really changes.
 - Hooks: setpoint out of range (with Firefly value and used value), heater
   fault stop, 500k bus issue, heat test stopped because room ambient was
   lost, 250k loss stages (filter-off test started, frames but no Firefly, no
   frames/timeout, Firefly frames back), room ambient last-value grace, room
   ambient timeout, mode/setpoint timeout, and other `addError` messages.
-- Read it with serial `errlog`, `GET /api/errlog`, or clear it with serial
-  `errclear`. The log prints `[ERRLOG] ...` lines on serial when it changes.
+- Read it with serial `ERRLOG` or `GET /api/errlog`; clear it with serial
+  `ERRLOG_CLEAR` (old name `ERRCLEAR`). The log prints `[ERRLOG] ...` lines on
+  serial when an error is logged.
 
 ---
 
 ## What the code does now
 
-Checked against the rules on 2026-12-24. Both ESP32-S3 and ESP32-C3 builds pass.
-Nothing has been flashed since this check. It was checked by reading the code
-and compiling, not by running it on a real Firefly and heater.
+Checked against the rules on 2026-12-25 after review items 1-20. Both
+ESP32-S3 and ESP32-C3 builds pass. The latest firmware has not been flashed
+since this check. It was checked by reading the code and compiling, not by
+running it on a real Firefly and heater.
+
+Review items 1-20 summary: clearer serial names; `STOP_BRIDGE` / popup;
+`test_heat` needs fresh HEAT; GO LIVE clears old Firefly data; no setpoint
+timeout while heating; running-test guard and popup; MCP2515 reset on stop;
+setpoint hold cancels on return; OFF dwell resets after idle sleep;
+`CLEAR_FRAMES` clears all three lists; settings JSON/AP password hardening;
+issue popup dismiss key uses flags only; dead external cooling removed; error
+log keeps per-boot entries and skips unchanged saves; `HELLO`/`HEAT` return
+real ok result; button styles/preview text/phase badge cleanup; serial test
+runner hardened.
 
 **Matches the rules:**
 
@@ -460,9 +487,11 @@ and compiling, not by running it on a real Firefly and heater.
   period 38.5 s, room word latched at burst.
 - Rule 6: OFF repeats every 200 ms during the 12 second wait.
 - Rule 9: room ambient is used fresh for 20 s, last known value up to 60 s,
-  then heat off. Mode/setpoint is used up to 120 s, then heat off. Quiet
-  heater while off is not an issue. Heater lost while awake or heating after
-  30 s is an issue.
+  then heat off. Mode/setpoint age (120 s) only blocks starting heat; while
+  heat stays on, the last valid setpoint stays in use until a new valid
+  setpoint or Firefly OFF. All thermostat frames older than 120 s turn heat
+  off. Quiet heater while off is not an issue. Heater lost while awake or
+  heating after 30 s is an issue.
 - Rule 10: wake with heartbeat + OFF (no config set), 60 s issue timer;
   quiet-bus wake burst as in Rule 4. No wake while Firefly says OFF; bridge
   idle sleep applies instead.
@@ -492,7 +521,7 @@ and compiling, not by running it on a real Firefly and heater.
   ever seen) before a 250k issue; 30 seconds after frames worked and stopped
   (Rule 18).
 
-**Round 2 rule review (2026-12-24, applied in code, not flashed):**
+**Round 2 rule review (2026-12-24, applied in code; latest firmware not flashed):**
 
 - Rule 3: setpoint clamped to 57 to 97 °F / raw 140 to 360. Out-of-range
   Firefly values are logged and the clamped value is used as valid. Test
@@ -500,10 +529,12 @@ and compiling, not by running it on a real Firefly and heater.
 - Rule 5: 30 second setpoint hold keeps the old frames. Firefly OFF has a
   15 second settle. Setpoint changes while not LIVE + HEAT do not start a
   timer.
-- Rule 15: a heat test stopped by STOP or STOP ALL sends OFF until plain
-  IDLE (OEM shutdown). Tests that never turned on heat send no stop frame.
-  The old Stop All Yes/No popup is removed.
-- Rule 20: persistent error log (100 entries, NVS, `errlog` / `errclear`,
+- Rule 15: a heat test stopped by `STOP_BRIDGE` or `STOP_ALL` sends OFF
+  until plain IDLE (OEM shutdown). Tests that never turned on heat send no
+  stop frame. The old Stop All Yes/No popup is removed; the STOP LIVE popup
+  offers Cancel / Stop silently / Stop + send OFF when the heater may be
+  running.
+- Rule 20: persistent error log (100 entries, NVS, `ERRLOG` / `ERRLOG_CLEAR`,
   `/api/errlog`).
 - Point 5: heat test ignores Firefly mode and setpoint. Missing room ambient
   frames (3 in a row / 15 s) stop the test with OFF-until-idle and a warning
@@ -616,7 +647,7 @@ The full 18-message config set is not identical in every OEM event:
   Bridge changes 1 to 8 (heartbeat identity + cold start, flags, config set
   bytes/order/timing, no config on wake, idle sleep, wake needs 0x2C4,
   status burst timing + room latch, and the quiet-bus 87 ms 0x60D wake burst)
-  are applied in code on 2026-12-24 (not flashed, not tested on the real
+  are applied in code on 2026-12-24 (latest firmware not flashed; not tested on the real
   bus). The burst is time based, not a fixed 328-frame count. The one
   313-frame 0x65 flood is left out on purpose. Fan-only is left out on
   purpose.
@@ -666,7 +697,7 @@ Other open checks for the real heater:
 - The Firefly panel still shows its own value and does not know the bridge
   changed it. The bridge never transmits on the 250k Firefly bus, so there is
   no message path to the panel.
-- **Done (2026-12-25, not flashed):** the Bridge page and 250k page Setpoint
+- **Done in code (2026-12-25, latest firmware not flashed):** the Bridge page and 250k page Setpoint
   stat fields now show `Firefly <value> °F -> using <used> °F` when the value
   was out of range. The Firefly value is red. When the value is in range the
   field shows the single used value as before. Status JSON has new fields

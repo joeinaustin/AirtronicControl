@@ -23,11 +23,15 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Compiled for ESP32-C3 (85% flash) and ESP32-S3 (77% flash) on 2026-12-24.
-Flashed and serial-tested on ESP32-C3 (COM3, bench, no CAN traffic): filter
-config PASS, NORMAL mode, mcp_loopback PASS, "No frame ACK" print on wake500.
-The ESP32-S3 build is compiled but NOT flashed yet. Live CAN test on ESP32-S3 is
-still pending; see `COMPUTER_TRANSFER_BUFFY.md` for the S3 test plan.
+Latest builds on 2026-12-25 (after review items 1-20): ESP32-S3 flash
+1075591 bytes (82%), RAM 62516 bytes (19%); ESP32-C3 flash 1177449 bytes
+(89%), RAM 53824 bytes (16%). Both compile PASS. The latest firmware is NOT
+flashed after these changes. The ESP32-S3 on COM5 was last flashed with an
+earlier 2026-12-25 UI build; the ESP32-C3 bench was serial-tested earlier at
+commit `c6199f8` (filter PASS, NORMAL mode, loopback PASS, no-ACK print).
+Live CAN testing of the latest firmware is still pending; see
+`COMPUTER_TRANSFER_BUFFY.md` for the test plan and tomorrow's Firefly command
+test.
 
 ## Architecture
 
@@ -180,23 +184,25 @@ see the last raw EFLG byte. RX overflows are counted separately.
 - If `/test-250k` shows `none` at all speeds, check 5V at MCP2515 VCC and TXS
   VCCB, 3.3V at VCCA, common GND, OE, CS idle high, RESET, and the SPI pins.
 
-## Current verification status (2026-12-23)
+## Current verification status (2026-12-25)
 
 - Earlier bring-up (2026-12-20): B5/A5 (INT) verified; MCP2515 SPI reads
   returned `0xFF`. See `mcp2515_txs0108e_test/MCP2515_TXS0108E_BasicTest/`.
 - Kilo v4/v5 filter fixes were never confirmed on the device.
-- Buffy v6 changes: compiled for C3 and S3. On ESP32-C3 (COM3) the sketch was
-  flashed and serial-tested (latest at commit `c6199f8`): `KILOVER v6 ...`
-  marker, `listen250kf` printed `[MCP FILTER] DGNS ... PASS` and
-  `[MCP MODE] NORMAL`, `listen250k` printed `ACCEPT-ALL masks=0 PASS`,
-  `mcp_loopback` PASS, `stop_all` OK, and `wake500` printed
-  `[NO ACK] Frame 0x60D (0x60D) was sent but NOT acknowledged on the 500k bus.`
-  once. The "No frame ACK" popup was confirmed in the browser by the user.
-  The S3 build is compiled only (not flashed). Live CAN traffic, real DGN
-  decode, LIVE follow behavior, the 500k ACK-present case and the 90 s safety
-  stop are not tested yet; test them on the ESP32-S3 with the live bus. See
-  `COMPUTER_TRANSFER_BUFFY.md` for the full S3 live bus test plan and the
-  transfer steps.
+- On ESP32-C3 (COM3, bench) the sketch was flashed and serial-tested at commit
+  `c6199f8`: `KILOVER v6 ...` marker, `listen250kf` printed
+  `[MCP FILTER] DGNS ... PASS` and `[MCP MODE] NORMAL`, `listen250k` printed
+  `ACCEPT-ALL masks=0 PASS`, `mcp_loopback` PASS, `stop_all` OK, and `wake500`
+  printed `[NO ACK] Frame 0x60D ... NOT acknowledged on the 500k bus.` once.
+  The "No frame ACK" popup was confirmed in the browser by the user.
+- On ESP32-S3 (COM5) an earlier 2026-12-25 UI build was flashed; after that,
+  review items 1-20 and the Firefly test tool were added and compiled only.
+  Latest firmware is NOT flashed. Live CAN traffic, real DGN decode, LIVE
+  follow behavior, the 500k ACK-present case and the 90 s safety stop are not
+  tested yet. Tomorrow's main todo is the Firefly 250k command test
+  (`FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`); then flash latest
+  Buffy-bridge and follow the live bus test plan. See
+  `COMPUTER_TRANSFER_BUFFY.md`.
 
 ## Git
 

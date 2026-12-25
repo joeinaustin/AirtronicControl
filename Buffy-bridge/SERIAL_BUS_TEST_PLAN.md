@@ -1,12 +1,12 @@
 # Buffy-Bridge Serial Bus Test Plan
 
-Date: 2026-12-25. Applies to firmware from commit `9e86b30` plus the 500k watch additions.
+Date: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied).
 
 This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
 
 **Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET_PASSIVE` when safe, and record what happened. If the heater is running, use `STOP_BRIDGE` or `OFF` first and wait for idle.
 
-**Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `HELLO`, `HEAT` and `OFF` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `STOP_BRIDGE` or `FORCE_OFF` and wait for idle first. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
+**Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `STOP_BRIDGE_SILENT`, `HELLO`, `HEAT` and `OFF` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `STOP_BRIDGE` or `FORCE_OFF` and wait for idle first. `STOP_BRIDGE_SILENT` stops at once and sends no OFF; the heater may keep running. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
 
 ---
 
@@ -164,7 +164,7 @@ After 20 seconds the board prints `HELLO finished; monitoring only.`
 - Heater replies with `0x625` and/or `0x2C4`; `rx500` goes up.
 - `STATUS` shows heater `heaterState=0x03`, `heaterFault=0x00` (idle, no fault).
 - `FRAMES 500 TX` shows `0x60D`; `FRAMES 500 RX` shows `0x2C4` and `0x625`.
-- After 20 seconds, end test with `OFF`, then `RESET_PASSIVE`; verify idle and passive.
+- After 20 seconds `HELLO` ends by itself and stops TX. No extra OFF command is needed: its command frames were already OFF/IDLE during the 20 s. (`OFF` only stops a running HELLO early and sends no OFF at that point.) Then send `STATUS`, `FRAMES 500`, and `RESET_PASSIVE`; verify idle and passive.
 
 ### Stop 2b if
 
@@ -197,10 +197,11 @@ So the 250k bus must be connected and listening only to get ambient. The 500k bu
 
 ### Pre-check commands
 
+Optional: send `ERRLOG_CLEAR` only if the user asks to clear old errors. Do not clear the log by default.
+
 ```
 RESET_PASSIVE
 DEBUG ON
-ERRLOG_CLEAR
 STOP_ALL
 STATUS
 LISTEN250KF
@@ -422,7 +423,7 @@ FRAMES 500 RX
 - About 2 seconds after start, 4 config groups appear in `FRAMES 500 TX` (`0x62`, `0x63`, `0x66`, etc. with fresh ages).
 - If the bus was quiet, the 87 ms wake burst appears.
 - `0x60D` heartbeat frames run every about 100 ms.
-- Heater starts after the normal OFF settle (about 15 seconds). It goes `0x08` then `0x09`.
+- Heater starts after the normal 12 second OFF gap (and rate limit). It goes `0x08` then `0x09`.
 - `STATUS` shows `ffMode=HEAT`, `ffSpReq=<setpoint>`, `ffSpF=<setpoint>`, `ffSpOor=0`, `roomFresh=1`.
 - `heaterFault=0x00`, `fanConfirmed=yes`.
 - `FRAMES 500 TX` shows HEAT command frames (`0x54` flags `09 05`) for your setpoint.
@@ -433,7 +434,7 @@ FRAMES 500 RX
 1. **Firefly OFF:** prompt user to set Firefly to OFF.
    - Expected within about 15 seconds: bridge sends OFF (`0x54` flags `08 00`), heater stops and returns to idle `0x03`, `heaterFault=0x00`.
    - Then prompt user to return Firefly to HEAT at the desired setpoint.
-   - Expected: bridge waits the normal OFF settle (15 s) and starts heat again; heater reaches `0x08` then `0x09`.
+   - Expected: bridge waits the normal 12 second OFF gap (and rate limit) and starts heat again; heater reaches `0x08` then `0x09`.
 2. **Setpoint change (optional):** while heating, prompt user to change setpoint by 10 F.
    - Expected: bridge keeps the old setpoint for 30 seconds, then sends the new value and re-starts heat. `settleRemS` in status/UI can show the remaining time.
    - Do not change the setpoint while the heater is off; it should apply directly.
@@ -487,7 +488,7 @@ Run one at a time. Each test needs a fresh idle start. Stop on any failure.
 1. Go LIVE with Firefly HEAT.
 2. Stop ambient frames only (or cover/remove ambient source) while mode/setpoint remain.
 3. Expected: use last ambient value for 20 s, log warning; at 60 s log room timeout and stop heater.
-4. Restore ambient; expected: mode/setpoint timeout wait is 120 s, then control resumes.
+4. Restore ambient; expected: room data becomes fresh again and normal LIVE control resumes (subject to OFF gap and rate limits). The 120 s wait applies only to missing mode/setpoint frames, not to ambient.
 
 ### 6d. GO LIVE during a manual heat test (pending LIVE)
 
