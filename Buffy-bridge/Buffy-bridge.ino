@@ -358,6 +358,13 @@ static uint32_t g_statusFrameNextUs = 0;
 static uint8_t g_statusLeft = 0;
 static bool g_initGroupActive = false;
 static uint8_t g_initGroupIdx = 0;
+// Non-LIVE heat test: OEM quiet-bus wake burst and 4 config-set groups.
+static bool g_testWakeBurstActive = false;
+static uint32_t g_testWakeBurstEndUs = 0;
+static uint32_t g_testWakeBurstStartMs = 0;
+static uint32_t g_testWakeBurstSent = 0;
+static uint8_t g_testInitGroupIdx = 0;
+static uint32_t g_testInitNextMs = 0;
 static uint32_t g_initFrameNextUs = 0;
 
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
@@ -1225,6 +1232,37 @@ bool sendLiveWakeBurstFrame() {
   return true;
 }
 
+// Non-LIVE heat test wake burst (same shape as LIVE): 0x60D flat out for
+// 87 ms on a quiet bus, then normal test traffic. Returns true while the
+// burst is active so the normal test queue waits.
+bool serviceTestWakeBurst() {
+  if (!g_testWakeBurstActive) return false;
+  const uint32_t nowUs = micros();
+  if (static_cast<int32_t>(nowUs - g_testWakeBurstEndUs) < 0) {
+    if (!g_fireflyTwaiReady) { g_testWakeBurstActive = false; return false; }
+    for (uint8_t guard = 0; guard < 16; guard++) {
+      if (static_cast<int32_t>(micros() - g_testWakeBurstEndUs) >= 0) break;
+      if (!sendLiveWakeBurstFrame()) break;
+      g_testWakeBurstSent++;
+    }
+    return true;
+  }
+  g_testWakeBurstActive = false;
+  if (g_fireflyTwaiReady) {
+    twai_status_info_t st{};
+    if (twai_get_status_info(&st) == ESP_OK && st.msgs_to_tx > 0) {
+      twai_clear_transmit_queue();
+    }
+  }
+  Serial.printf("[TEST] Wake burst done: %lu frames in %lu ms.\n",
+                static_cast<unsigned long>(g_testWakeBurstSent),
+                static_cast<unsigned long>(millis() - g_testWakeBurstStartMs));
+  const uint32_t nowMs = millis();
+  last_heartbeat_ms = nowMs - HEARTBEAT_MS;
+  last_command_ms = nowMs - COMMAND_MS;
+  return false;
+}
+
 // OEM: the room word in 054 and 065 stays fixed between 065 bursts and
 // changes only when the next burst starts. If the Firefly room is stale,
 // send FE FF ("not available"), never a stale value as fresh.
@@ -1423,6 +1461,17 @@ void servicePeriodic(uint32_t now) {
   if (g_liveHold) return;
   if (g_forceOffActive) return;
 
+  // Non-LIVE heat test: quiet-bus wake burst first (same 87 ms shape as LIVE),
+  // then the 4 config-set groups 150 ms apart from about 2 s after start.
+  if (!g_liveMode && phase == Phase::Running && g_heatTestRunning) {
+    if (serviceTestWakeBurst()) return;
+    if (g_testInitGroupIdx < 4 && now >= g_testInitNextMs &&
+        tx_count + 5 <= TX_QUEUE_SIZE) {
+      queueTestInitGroup(g_testInitGroupIdx++);
+      g_testInitNextMs = now + WAKE_GROUP_GAP_MS;
+    }
+  }
+
   // LIVE uses the OEM-like microsecond scheduler (serviceLiveTx). This block
   // only updates the HEAT/OFF decision; it does not queue frames.
   if (g_liveMode && phase == Phase::Running && !g_heatTestRunning) {
@@ -1585,6 +1634,39 @@ bool heaterLockedIdle() {
   return heater_state == 0x03 && heater_substate == 0x00 && heater_fault == 0x04;
 }
 
+// One of the 4 config-set groups (5, 5, 4, 4 frames) for the non-LIVE
+// heat test. Groups are 150 ms apart, starting about 2 s after test start.
+void queueTestInitGroup(uint8_t group) {
+  static const uint8_t starts[4] = {0, 5, 10, 14};
+  static const uint8_t lens[4] = {5, 5, 4, 4};
+  if (group >= 4) return;
+  for (uint8_t i = 0; i < lens[group]; ++i) {
+    const InitFrame& f = kInitBurst[starts[group] + i];
+    enqueue(f.id, f.d, f.dlc, "init");
+  }
+}
+
+// Start traffic for a non-LIVE heat test. Clears the queue, arms the 4
+// config-set groups (about 2 s later), and starts the 87 ms quiet-bus wake
+// burst when the bus is quiet and no fresh 0x2C4 was heard in 2 s.
+void startTestHeaterTraffic(uint32_t now) {
+  clearTxQueue();
+  g_testInitGroupIdx = 0;
+  g_testInitNextMs = now + LIVE_INIT_DELAY_MS;
+  g_testWakeBurstActive = false;
+  const bool busQuiet = (g_500kBusLastMs == 0) ||
+                        ((now - g_500kBusLastMs) >= BUS_QUIET_MS);
+  const bool burstRecent = (g_testWakeBurstStartMs != 0) &&
+                           ((now - g_testWakeBurstStartMs) < BUS_QUIET_MS);
+  if (busQuiet && !burstRecent && !heaterStatusHeard(now, BUS_QUIET_MS)) {
+    g_testWakeBurstActive = true;
+    g_testWakeBurstEndUs = micros() + LIVE_WAKE_BURST_US;
+    g_testWakeBurstStartMs = now;
+    g_testWakeBurstSent = 0;
+    Serial.println("[TEST] Quiet bus: start 87 ms 0x60D wake burst like OEM.");
+  }
+}
+
 void mcpStartHello() {
   uint32_t now = millis();
   if (phase != Phase::Monitor) {
@@ -1631,7 +1713,7 @@ void mcpStartHeat() {
   last_heartbeat_ms = now - HEARTBEAT_MS;
   last_command_ms = now - COMMAND_MS;
   last_burst_ms = now - STATUS_BURST_MS + 1000;
-  queueInitBurst();
+  startTestHeaterTraffic(now);
   phase = Phase::Running;
 }
 
@@ -3251,7 +3333,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_heatTestRunning = true;
     phase = Phase::Running;
     g_phase = BridgePhase::STEP_LIVE_TEST;
-    queueCommandGroup(true, setpointRaw, g_fireflyRoomRaw);
+    startTestHeaterTraffic(now);
+    if (!g_testWakeBurstActive) queueCommandGroup(true, setpointRaw, g_fireflyRoomRaw);
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "test_heat");
     g_lastTestOk = true;
     g_lastTestMs = millis();

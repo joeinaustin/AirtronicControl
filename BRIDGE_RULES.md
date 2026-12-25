@@ -280,6 +280,11 @@ quiet and resets the CAN hardware.
   `LIVE PENDING` badge, and the GO LIVE button is disabled. `/api/status` has
   `livePending`. STOP LIVE, STOP ALL, Test OFF or Force OFF cancels the
   pending LIVE. (Rule review point 7, 2026-12-24.)
+- **Test Live HEAT OEM start traffic:** the heat test sends the config set in
+  4 groups 150 ms apart, starting about 2 s after the test starts. If the
+  500k bus is quiet (no frame for 2 s and no fresh 0x2C4 in 2 s), it first
+  sends the same 87 ms 0x60D wake burst as LIVE. Serial `HEAT` uses the same
+  test traffic path. (Rule review point 8, 2026-12-24.)
 - **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
 - **Heat OFF** / `send_off`: sends the OFF command group.
 - **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
@@ -458,6 +463,8 @@ and compiling, not by running it on a real Firefly and heater.
   then LIVE pending). Pending LIVE stops the test with OFF-until-idle, then
   starts LIVE automatically at idle (or at the 7 min stop limit). Bridge page
   shows `LIVE PENDING - TEST STOP`; `livePending` is in `/api/status`.
+- Point 8: Test Live HEAT (and serial `HEAT`) sends the quiet-bus 87 ms 0x60D
+  wake burst and the 4-group config set about 2 s after test start.
 
 **Decisions made on 2026-12-24 (from the rule review):**
 
