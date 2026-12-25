@@ -122,7 +122,6 @@ constexpr uint16_t OEM_MIN_SETPOINT_F = 57;      // EasyStart Pro air heat range
 constexpr uint16_t OEM_MAX_SETPOINT_F = 97;
 constexpr uint16_t MIN_HEATER_SETPOINT_RAW = 140; // 14.0 C, heater setpoint minimum
 constexpr uint16_t MAX_HEATER_SETPOINT_RAW = 360; // 36.0 C, heater setpoint maximum
-constexpr uint32_t EXTERNAL_COOLING_HOLD_MS = 15000UL;
 constexpr uint32_t MIN_OFF_DWELL_MS = 12000UL;
 constexpr uint32_t MIN_CONTROL_INTERVAL_MS = 15000UL;
 constexpr uint32_t RATE_WINDOW_MS = 60000UL;
@@ -252,8 +251,6 @@ bool g_heatTestRunning = false;   // true while test_heat is actively running
 bool g_pendingLiveAfterTestStop = false; // GO LIVE during heat test: wait for OFF stop, then LIVE
 bool g_zoneCoolingActive[FIREFLY_COOLING_INSTANCES] = {false, false, false};
 uint32_t g_zoneCoolingRxMs[FIREFLY_COOLING_INSTANCES] = {0, 0, 0};
-bool g_externalCoolingActive = false;
-uint32_t g_externalCoolingRxMs = 0;
 
 // Bridge arbitration & rate-limit state
 uint32_t g_lastOffIssuedMs = 0;
@@ -537,10 +534,6 @@ bool isCoolingActive(uint32_t now) {
   if (g_simCoolingTest) return true;
   for (uint8_t i = 0; i < FIREFLY_COOLING_INSTANCES; ++i) {
     if (g_zoneCoolingActive[i] && (now - g_zoneCoolingRxMs[i]) <= THERMOSTAT_STALE_MS) return true;
-  }
-  if (g_externalCoolingActive && (now - g_externalCoolingRxMs) <= EXTERNAL_COOLING_HOLD_MS) return true;
-  if (g_externalCoolingActive && (now - g_externalCoolingRxMs) > EXTERNAL_COOLING_HOLD_MS) {
-    g_externalCoolingActive = false;
   }
   return false;
 }
