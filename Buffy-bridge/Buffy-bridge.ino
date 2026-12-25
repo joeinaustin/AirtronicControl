@@ -4831,7 +4831,7 @@ async function refresh(){
     }
 
     const livePending = (s.livePending === 'true') && !isLive;
-    el('phaseBadge').textContent = livePending ? 'LIVE PENDING - TEST STOP' : (isLive ? (issues.length ? 'LIVE - WAITING' : 'LIVE BRIDGE') : ('TEST STEP ' + p));
+    el('phaseBadge').textContent = livePending ? 'LIVE PENDING - TEST STOP' : (isLive ? (issues.length ? 'LIVE - WAITING' : 'LIVE BRIDGE') : (p === 0 ? 'PASSIVE' : ('TEST STEP ' + p)));
     el('phaseBadge').className = 'badge ' + (livePending ? 'warn' : (isLive ? (issues.length ? 'warn' : 'live') : 'warn'));
 
     el('txBadge').textContent = livePending ? 'LIVE PENDING' : (s.liveMode === 'true' ? 'LIVE BRIDGE' : 'IDLE');
