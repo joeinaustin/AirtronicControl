@@ -41,6 +41,7 @@ Optional switches:
 14. `LISTEN250KF` sets filtered listen; `LISTEN250K` sets accept-all; `STOP_ALL` stops listening and sends no frame; `STOP_ALL` with nothing running says so.
 15. `MCP TEST` (unless skipped): starts, blocks `MCP LOOPBACK` and a second start while running, then finishes `PASS`.
 16. New `burst500` command: sends the 87 ms 0x60D wake burst and reports PASS with ACK or FAIL with no ACK (TX; use only when that bus test is safe). Not in the default script run.
+17. New `listen500` command: listens to the 500k bus for 10 s with no TX, then reports frames heard by type; Stop all cancels it early. Not in the default script run.
 
 ## Built-in SELFTEST checks
 

@@ -99,6 +99,28 @@ If this stage fails, do not run any 500k TX test. Check wiring, termination, pow
 
 ---
 
+### Test 1b - Listen-only 500k test (`listen500` / UI "Listen 500k only")
+
+This button is directly under Stop all on `/test-500k`. It listens for 10 s and sends no CAN frame.
+
+```
+listen500
+(wait 10 seconds)
+```
+
+### Pass 1b
+
+- `[TEST LISTEN500] Started: listening on the 500k bus for 10 s (no TX).`
+- After 10 s the UI Last Test Result shows plain text like: `Heard 123 500k frames in 10 s. Heater status 0x2C4: 12. Heater heartbeat 0x625: 111. Other IDs: 0.`
+- `tx500` does not change during the test.
+- If no frames are heard, the result says: `Heard no 500k frames in 10 s. Check heater power, CANH/CANL wiring, common ground and terminators.`
+
+### Stop 1b if
+
+- The test shows FAIL (no frames) or the bus counters/errors climb.
+
+---
+
 ## Stage 2 - 500k wake and keep-alive response (TX, no heat)
 
 ### Goal
@@ -158,7 +180,8 @@ FRAMES 500 TX
 
 ### Pass 2a-2
 
-- `[TEST WAKEBURST] PASS: <n> frames in <m> ms, ACK ok.` and `[SERIAL] ok=1`.
+- `[TEST WAKEBURST] PASS: Sent <n> frames of 0x60D in <m> ms. All frames were acknowledged on the 500k bus.` and `[SERIAL] ok=1`.
+- The UI Last Test Result shows the same plain sentence.
 - `tx500` jumps by about 300 frames in 87 ms.
 - No `[NO ACK]` line; `txFailed` does not go up.
 - Heater state stays idle if it sends status. No heat starts.

@@ -308,7 +308,12 @@ quiet and resets the CAN hardware.
 - **Send wake burst** / `burst500`: one-shot test (2026-12-25, compiled, not
   flashed yet) directly under the heartbeat button. Sends 0x60D flat out for
   87 ms like the OEM quiet-bus wake burst. No OFF, no config set, no heat.
-  Checks ACK at the end, resets TWAI to idle, and reports PASS or FAIL.
+  Checks ACK at the end, resets TWAI to idle, and reports PASS or FAIL with
+  a plain sentence in the UI.
+- **Listen 500k only** / `listen500`: listen-only test (2026-12-25, compiled,
+  not flashed yet) directly under Stop all. Watches the 500k bus for 10 s,
+  sends no frame, and reports frames heard by type (heater status, heartbeat,
+  other IDs) as a plain sentence in the UI. Stop all can cancel it early.
 - **Temp-Only Bridge**: sends the Firefly room temperature to the heater in a
   `0x54` message with "don't care" command bytes. It does not start heat.
 - **HELLO**: sends the 18-message config set, heartbeat and OFF for 20

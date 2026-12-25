@@ -271,6 +271,7 @@ char g_testWarnMsg[160] = "";
 uint32_t g_testWarnSeq = 0;
 bool g_lastTestOk = false;
 uint32_t g_lastTestMs = 0;
+char g_lastTestMsg[256] = "";
 
 // ============================================================================
 // Globals
@@ -386,7 +387,14 @@ static uint32_t g_testInitNextMs = 0;
 static uint32_t g_initFrameNextUs = 0;
 
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
+static constexpr uint32_t LISTEN500_TEST_MS = 10000UL;
 bool g_mcpTestActive = false;
+bool g_listen500Active = false;
+static uint32_t g_listen500EndMs = 0;
+static uint32_t g_listen500Frames = 0;
+static uint32_t g_listen500Status = 0;
+static uint32_t g_listen500Alive = 0;
+static uint32_t g_listen500Other = 0;
 uint32_t g_mcpTestStartMs = 0;
 uint32_t g_mcpTestNextTryMs = 0;
 uint32_t g_mcpTestAttempts = 0;
@@ -936,6 +944,12 @@ void receiveFireflyFrames() {
     uint32_t now = millis();
     if ((rxMsg.flags & TWAI_MSG_FLAG_RTR) != 0) continue; // skip remote frames just in case
     g_500kBusLastMs = now;                           // any 500k frame = bus not quiet
+    if (g_listen500Active) {
+      g_listen500Frames++;
+      if (id == 0x2C4) g_listen500Status++;
+      else if (id == 0x625) g_listen500Alive++;
+      else g_listen500Other++;
+    }
     if (id == 0x625) last_alive_ms = now;            // heater alive
     if (id == 0x2C4) decodeFireflyFrame(rxMsg);       // heater status
     if (id == 0x625 || id == 0x2C4) g_lastHeaterFrameMs = now;
@@ -1900,6 +1914,7 @@ void startLiveRun(bool restored) {
   g_liveOffSinceMs = now;
   g_heatTestRunning = false;
   g_heatSetpointRaw = 0;
+  g_listen500Active = false;
   run_started_ms = now;
   g_liveHold = false;
   g_issue250 = false;
@@ -2596,6 +2611,7 @@ void startForceOff() {
     g_mcpTestActive = false;
     g_mcpListening = false;
     g_mcpFiltered = false;
+    g_listen500Active = false;
     mcpResetToIdle();
     phase = Phase::Monitor;
     g_phase = BridgePhase::PASSIVE_LISTEN;
@@ -3079,6 +3095,32 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
   return ok;
 }
 
+void serviceListen500(uint32_t now) {
+  if (!g_listen500Active) return;
+  if (static_cast<int32_t>(now - g_listen500EndMs) < 0) return;
+  g_listen500Active = false;
+  const uint32_t seconds = LISTEN500_TEST_MS / 1000UL;
+  g_lastTestOk = (g_listen500Frames > 0);
+  g_lastTestMs = now;
+  snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "listen500");
+  if (g_listen500Frames == 0) {
+    snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
+             "Heard no 500k frames in %lu s. Check heater power, CANH/CANL wiring, common ground and terminators.",
+             static_cast<unsigned long>(seconds));
+    Serial.printf("[TEST LISTEN500] FAIL: %s\n", g_lastTestMsg);
+    setActionMsg("500k listen test failed: no frames heard. Check 500k wiring and power.");
+  } else {
+    snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
+             "Heard %lu 500k frames in %lu s. Heater status 0x2C4: %lu. Heater heartbeat 0x625: %lu. Other IDs: %lu.%s",
+             static_cast<unsigned long>(g_listen500Frames), static_cast<unsigned long>(seconds),
+             static_cast<unsigned long>(g_listen500Status), static_cast<unsigned long>(g_listen500Alive),
+             static_cast<unsigned long>(g_listen500Other),
+             (g_listen500Status == 0 && g_listen500Alive == 0) ? " No heater frames seen." : "");
+    Serial.printf("[TEST LISTEN500] PASS: %s\n", g_lastTestMsg);
+    setActionMsg("500k listen test done: frames heard. See Last Test Result.");
+  }
+}
+
 void processBridgeCmd(const char* cmd, const char* source) {
   const uint32_t now = millis();
   String cmdStr(cmd);
@@ -3122,7 +3164,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   // command may start. Wait for the heater to report IDLE.
   if (phase == Phase::Stopping &&
       (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" || cmdWord == "listen250k" || cmdWord == "listen250kf" ||
-       cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "send_off" || cmdWord == "test_off" ||
+       cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" || cmdWord == "send_off" || cmdWord == "test_off" ||
        cmdWord == "test_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
        cmdWord == "hello" || cmdWord == "off" || cmdWord == "force_off" || cmdWord == "force_off_stop" ||
        cmdWord == "golive" || cmdWord == "stop_all" || cmdWord == "stop_all_and_off")) {
@@ -3144,10 +3186,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
   {
     const bool heatRunning = (phase == Phase::Running && g_heatTestRunning);
     const bool stopping = (phase == Phase::Stopping);
-    const bool testActive = (phase != Phase::Monitor) || g_mcpTestActive || g_mcpListening || g_forceOffActive;
+    const bool testActive = (phase != Phase::Monitor) || g_mcpTestActive || g_mcpListening || g_forceOffActive || g_listen500Active;
     const bool startCmd = (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" ||
                            cmdWord == "listen250k" || cmdWord == "listen250kf" ||
-                           cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" ||
+                           cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" ||
                            cmdWord == "test_heat" || cmdWord == "temp-only-bridge" ||
                            cmdWord == "hello" || cmdWord == "heat" ||
                            (cmdWord == "send_off" && !heatRunning));
@@ -3163,6 +3205,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
                        : g_liveMode ? "the bridge is LIVE"
                        : g_mcpTestActive ? "the MCP2515 test is running"
                        : g_mcpListening ? "a 250k listen test is running"
+                       : g_listen500Active ? "a 500k listen test is running"
                        : g_forceOffActive ? "FORCE OFF is running"
                        : "another test is running";
       char msg[180];
@@ -3208,6 +3251,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX; manual only)");
       Serial.println("HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX; HB500 is manual only)");
       Serial.println("BURST500            - Send one 87 ms 0x60D wake burst like OEM LIVE wake (TX)");
+      Serial.println("LISTEN500           - Listen to the 500k bus for 10 s, no TX, then show what was heard");
       Serial.println("TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX; manual only)");
       Serial.println("SEND_OFF            - Queue 500k OFF command group (TX)");
       Serial.println("FORCE_OFF           - Start OFF-until-idle sequence (TX)");
@@ -3460,6 +3504,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_mcpFiltered = false;
     g_heatTestRunning = false;
     g_heatSetpointRaw = 0;
+    g_listen500Active = false;
     if (phase == Phase::Monitor || phase == Phase::Hello) {
       startLiveRun(false);
       setActionMsg("GO LIVE active. Bridge page open; tests are disabled.");
@@ -3510,6 +3555,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_mcpFiltered = false;
     g_simCoolingTest = false;
     g_mcpTestActive = false;
+    g_listen500Active = false;
     mcpResetToIdle();
     if (phase == Phase::Running) {
       if (silent || knownIdle) {
@@ -3670,20 +3716,43 @@ void processBridgeCmd(const char* cmd, const char* source) {
         g_noAckSeq++;
         Serial.println("[NO ACK] Wake burst frames were sent but NOT acknowledged on the 500k bus.");
       }
+      snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
+               "Sent %lu frames of 0x60D in %lu ms. No ACK on the 500k bus. Check 500k TX wiring, common ground, transceiver and heater power.",
+               static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
       setActionMsg("87 ms wake burst finished: no ACK on the 500k bus.");
-      serialPrintf("[TEST WAKEBURST] FAIL: %lu frames in %lu ms, NO ACK on the 500k bus.",
-                   static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
+      serialPrintf("[TEST WAKEBURST] FAIL: %s", g_lastTestMsg);
       serialPrint("[SERIAL] ok=0 Wake burst got no ACK on the 500k bus.");
     } else if (sent == 0) {
+      snprintf(g_lastTestMsg, sizeof(g_lastTestMsg), "Sent no frames of 0x60D in %lu ms. Check the 500k TWAI interface.",
+               static_cast<unsigned long>(elapsedMs));
       setActionMsg("87 ms wake burst sent no frames.");
-      serialPrint("[TEST WAKEBURST] FAIL: no frames sent.");
+      serialPrintf("[TEST WAKEBURST] FAIL: %s", g_lastTestMsg);
       serialPrint("[SERIAL] ok=0 Wake burst sent no frames.");
     } else {
+      snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
+               "Sent %lu frames of 0x60D in %lu ms. All frames were acknowledged on the 500k bus.",
+               static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
       setActionMsg("87 ms wake burst finished and was acknowledged on the 500k bus.");
-      serialPrintf("[TEST WAKEBURST] PASS: %lu frames in %lu ms, ACK ok.",
-                   static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
+      serialPrintf("[TEST WAKEBURST] PASS: %s", g_lastTestMsg);
       serialPrint("[SERIAL] ok=1");
     }
+    return;
+  }
+
+  if (cmdWord == "listen500") {
+    if (g_liveMode) { serialPrint("[TEST LISTEN500] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
+    // Listen-only test: watch the 500k bus for 10 s and count every frame.
+    // This test sends no CAN frame.
+    clearTxQueue();
+    g_listen500Active = true;
+    g_listen500EndMs = millis() + LISTEN500_TEST_MS;
+    g_listen500Frames = 0;
+    g_listen500Status = 0;
+    g_listen500Alive = 0;
+    g_listen500Other = 0;
+    setActionMsg("Listening on the 500k bus for 10 s (no TX).");
+    serialPrint("[TEST LISTEN500] Started: listening on the 500k bus for 10 s (no TX).");
+    serialPrint("[SERIAL] ok=1");
     return;
   }
 
@@ -3694,9 +3763,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // OFF + heartbeat until the heater reports plain IDLE (7 min limit).
     // Tests that did not turn on heat send no stop frame.
     const bool heatRunning = (phase == Phase::Running && g_heatTestRunning);
-    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || heatRunning || (phase == Phase::Hello);
+    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || g_listen500Active || heatRunning || (phase == Phase::Hello);
     g_pendingLiveAfterTestStop = false;
     g_simCoolingTest = false;
+    g_listen500Active = false;
     if (g_mcpTestActive) {
       g_mcpTestActive = false;
       g_mcpTestOk = false;
@@ -3763,6 +3833,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // Cancels all tests: simulated cooling, any running MCP test, and listen mode.
     g_pendingLiveAfterTestStop = false;
     g_simCoolingTest = false;
+    g_listen500Active = false;
     if (g_mcpTestActive) {
       g_mcpTestActive = false;
       g_mcpTestOk = false;
@@ -3961,6 +4032,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_mcpTestActive = false;
     g_mcpListening = false;
     g_mcpFiltered = false;
+    g_listen500Active = false;
     mcpResetToIdle();
     twaiResetToIdle();
     g_phase = BridgePhase::PASSIVE_LISTEN;
@@ -4280,7 +4352,7 @@ void handleStatus() {
   const long age500TxMs = ageOf(true, g_500kLastTxMs);
   const long ageTestMs = ageOf(g_lastTestMs != 0, g_lastTestMs);
 
-  static char json[4800];
+  static char json[5600];
   snprintf(json, sizeof(json),
            "{\"phase\":%u,\"phaseName\":\"%s\",\"bussesOk\":\"%s\",\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
@@ -4292,7 +4364,7 @@ void handleStatus() {
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
            "\"mcpTestCanStat\":%u,\"mcpTestEflg\":%u,"
            "\"mcpErrEvents\":%lu,\"mcpLastEflg\":%u,"
-           "\"lastTestCmd\":\"%s\",\"lastTestOk\":\"%s\",\"ageTestMs\":%ld,\"testWarnSeq\":%lu,\"testWarn\":\"%s\","
+           "\"lastTestCmd\":\"%s\",\"lastTestOk\":\"%s\",\"ageTestMs\":%ld,\"lastTestMsg\":\"%s\",\"listen500\":\"%s\",\"testWarnSeq\":%lu,\"testWarn\":\"%s\","
            "\"settleRemS\":%lu,\"cool\":\"%s\",\"coolSim\":\"%s\",\"msg\":\"%s\","
            "\"corePhase\":\"%s\","
            "\"hasHeaterStatus\":\"%s\",\"ageHeaterStatusMs\":%ld,\"ageHeaterAliveMs\":%ld,\"age500RxMs\":%ld,\"age500TxMs\":%ld,"
@@ -4327,7 +4399,8 @@ void handleStatus() {
            static_cast<unsigned long>(g_mcpTestRecovery),
            g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg,
            static_cast<unsigned long>(g_mcpErrEvents), g_mcpLastErrFlags,
-           g_lastTestCmd, g_lastTestOk ? "true" : "false", ageTestMs,
+           g_lastTestCmd, g_lastTestOk ? "true" : "false", ageTestMs, g_lastTestMsg,
+           g_listen500Active ? "true" : "false",
            static_cast<unsigned long>(g_testWarnSeq), g_testWarnMsg,
            static_cast<unsigned long>(settleRemS),
            isCoolingActive(now) ? "true" : "false",
@@ -5148,6 +5221,7 @@ function showRunningTestModal(s){
   if(s.heatTestRunning === 'true') parts.push('A heat test is running.');
   if(s.mcpTestActive === 'true') parts.push('The MCP2515 self-test is running.');
   if(s.mcpListening === 'true') parts.push('A 250k listen test is running.');
+  if(s.listen500 === 'true') parts.push('A 500k listen-only test is running (10 s, no TX).');
   if(s.stopping === 'true') parts.push('A stop (OFF) sequence is in progress. Wait for the heater to report idle.');
   const sig = parts.join('|');
   const m = document.getElementById('runningTestModal');
@@ -5309,7 +5383,8 @@ async function runMcpTest(){
     const listening = (s.mcpListening === 'true');
     const heat = (s.heatTestRunning === 'true');
     const stopping = (s.stopping === 'true');
-    const running = testActive || listening || heat || stopping;
+    const listen500 = (s.listen500 === 'true');
+    const running = testActive || listening || heat || stopping || listen500;
     ['stopAllBtn','mcpTestBtn','mcpLoopbackBtn','listen250kfBtn','listen250kBtn'].forEach(function(id){
       const b = el(id);
       if(!b) return;
@@ -5500,6 +5575,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
   <button id="stopAllBtn500k" class="btn-warn" onclick="stopAll()">Stop all (no TX)</button>
+  <button class="btn-sec" onclick="act('listen500')">Listen 500k only (10 s, no TX)</button>
   <div style="display:flex;gap:8px;align-items:center">
     <input type="number" id="heatSetpointF" min="57" max="97" value="80" style="width:70px" title="Heater range 57-97 F">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
@@ -5532,6 +5608,7 @@ function showRunningTestModal(s){
   if(s.heatTestRunning === 'true') parts.push('A heat test is running.');
   if(s.mcpTestActive === 'true') parts.push('The MCP2515 self-test is running.');
   if(s.mcpListening === 'true') parts.push('A 250k listen test is running.');
+  if(s.listen500 === 'true') parts.push('A 500k listen-only test is running (10 s, no TX).');
   if(s.stopping === 'true') parts.push('A stop (OFF) sequence is in progress. Wait for the heater to report idle.');
   const sig = parts.join('|');
   const m = document.getElementById('runningTestModal');
@@ -5689,14 +5766,18 @@ async function refresh(){
     el('h500NoAck').textContent = s.noAckSeq;
 
     const resDiv = el('testResult500k');
-    if(hasAge(s.ageTestMs)){
+    if(s.listen500 === 'true'){
+      resDiv.className = 'result';
+      resDiv.textContent = 'Listen 500k test running: listening for 10 s, no TX...';
+    } else if(hasAge(s.ageTestMs)){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','burst500':'Wake burst (87 ms 0x60D)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (10 s, no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
+      const detail = (s.lastTestCmd === 'burst500' || s.lastTestCmd === 'listen500') ? (s.lastTestMsg || '') : '';
       let suffix;
       if(s.lastTestCmd === 'stop_all') suffix = ' — PASS: all tests stopped (heat tests send OFF until idle).';
       else if(s.lastTestCmd === 'stop_all_and_off') suffix = ' — PASS: all tests stopped and the 500k OFF stop frame was queued.';
-      else if(s.lastTestCmd === 'burst500') suffix = ok ? ' — PASS: 87 ms wake burst was acknowledged on the 500k bus.' : ' — FAIL: wake burst got no ACK on the 500k bus.';
+      else if(detail) suffix = ' — ' + (ok ? 'PASS: ' : 'FAIL: ') + detail;
       else suffix = ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.';
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
       resDiv.textContent = nm + suffix;
@@ -5707,10 +5788,11 @@ async function refresh(){
 
     const heatRunning = s.heatTestRunning === 'true';
     const stopping = s.stopping === 'true';
-    const testRunning = (s.mcpTestActive === 'true') || (s.mcpListening === 'true') || heatRunning || stopping;
+    const listening500 = s.listen500 === 'true';
+    const testRunning = (s.mcpTestActive === 'true') || (s.mcpListening === 'true') || listening500 || heatRunning || stopping;
     el('testButtonsDesc500k').textContent = liveMode
       ? 'LIVE BRIDGE is active. Test buttons are disabled until STOP LIVE.'
-      : (stopping ? 'Stop (OFF) sequence in progress. Wait for the heater to report IDLE.' : (testRunning ? (heatRunning ? 'Live HEAT is running. Only Stop all and Heat OFF are available.' : 'A test is in progress. Only Stop all is available until it completes.') : 'Bridge is IDLE. Test buttons are enabled.'));
+      : (stopping ? 'Stop (OFF) sequence in progress. Wait for the heater to report IDLE.' : (testRunning ? (heatRunning ? 'Live HEAT is running. Only Stop all and Heat OFF are available.' : (listening500 ? '500k listen-only test is running for 10 s (no TX). Only Stop all is available.' : 'A test is in progress. Only Stop all is available until it completes.')) : 'Bridge is IDLE. Test buttons are enabled.'));
 
     const btns = document.querySelectorAll('#testControls500k button');
     btns.forEach(b => {
@@ -6166,6 +6248,7 @@ void loop() {
   serviceForceOff(now);
   serviceLiveTx(micros());
   pumpTx(now);
+  serviceListen500(now);
   faultLedService(millis());
 
   // Drain any TWAI frames that arrived during the HTTP handler.
