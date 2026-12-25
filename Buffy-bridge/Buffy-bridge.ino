@@ -118,10 +118,6 @@ constexpr uint32_t CMD_STATUS_SUPPRESS_MS = 500UL;
 
 constexpr uint32_t SETPOINT_SETTLE_MS = 30000UL;
 constexpr uint32_t OFF_SETTLE_MS = 15000UL;      // Firefly OFF settle before OFF
-constexpr uint16_t OEM_MIN_SETPOINT_F = 57;      // EasyStart Pro air heat range
-constexpr uint16_t OEM_MAX_SETPOINT_F = 97;
-constexpr uint16_t MIN_HEATER_SETPOINT_RAW = 140; // 14.0 C, heater setpoint minimum
-constexpr uint16_t MAX_HEATER_SETPOINT_RAW = 360; // 36.0 C, heater setpoint maximum
 constexpr uint32_t MIN_OFF_DWELL_MS = 12000UL;
 constexpr uint32_t MIN_CONTROL_INTERVAL_MS = 15000UL;
 constexpr uint32_t RATE_WINDOW_MS = 60000UL;
@@ -242,7 +238,7 @@ uint8_t g_fireflyDesiredMode = RVC_MODE_OFF;
 uint16_t g_fireflySetpointF = 70;
 bool g_hasFireflySetpoint = false;
 uint32_t g_setpointLastChangedMs = 0;
-static uint16_t g_fireflyRequestedSetpointF = 0; // raw Firefly value before range clamp
+static uint16_t g_fireflyRequestedSetpointF = 0; // raw Firefly setpoint value
 static bool g_fireflyRequestedSetpointValid = false;
 static uint16_t g_activeSetpointF = 0;   // setpoint applied to LIVE HEAT frames
 static uint16_t g_pendingSetpointF = 0;  // new Firefly setpoint in 30 s hold
@@ -582,10 +578,6 @@ uint16_t fahrenheitToHeaterSetpointRaw(uint16_t tempF) {
   // OEM captures match ceiling to the next 0.1 C (65 F -> 184, 70 F -> 212).
   const int32_t setpoint_c10 = (static_cast<int32_t>(tempF) - 32) * 50;
   int32_t raw = (setpoint_c10 + 8) / 9;
-  // EasyStart Pro air heat range is 14.0-36.0 C (57-97 F). Never send a value
-  // outside the heater range; use the nearest limit instead.
-  if (raw < MIN_HEATER_SETPOINT_RAW) raw = MIN_HEATER_SETPOINT_RAW;
-  if (raw > MAX_HEATER_SETPOINT_RAW) raw = MAX_HEATER_SETPOINT_RAW;
   return static_cast<uint16_t>(raw);
 }
 
@@ -3372,15 +3364,7 @@ void updateFireflySetpoint(uint16_t newTempF, uint32_t now) {
   if (!g_fireflyRequestedSetpointValid || newTempF != g_fireflyRequestedSetpointF) {
     g_fireflyRequestedSetpointValid = true;
     g_fireflyRequestedSetpointF = newTempF;
-    uint16_t usedF = newTempF;
-    if (newTempF < OEM_MIN_SETPOINT_F || newTempF > OEM_MAX_SETPOINT_F) {
-      usedF = (newTempF < OEM_MIN_SETPOINT_F) ? OEM_MIN_SETPOINT_F : OEM_MAX_SETPOINT_F;
-      char detail[ERR_DETAIL_MAX];
-      snprintf(detail, sizeof(detail), "Firefly %uF, using %uF", newTempF, usedF);
-      logError(ERR_SETPOINT_RANGE, detail);
-      Serial.printf("[FIREFLY] %s\n", detail);
-    }
-    g_fireflySetpointF = usedF;
+    g_fireflySetpointF = newTempF;
     g_hasFireflySetpoint = true;
     g_setpointLastChangedMs = now;
     Serial.printf("[FIREFLY] Setpoint -> %u F\n", g_fireflySetpointF);
@@ -3758,7 +3742,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("KILOVER             - Show firmware version");
       Serial.println("DEBUG ON/OFF        - Show or set serial debug mode (default ON, saved in NVS)");
       Serial.println("STATUS              - Full bridge status (includes ffSpReq, ffSpOor, livePending)");
-      Serial.println("SELFTEST            - Built-in checks of clamp limits and rule timers (no TX)");
+      Serial.println("SELFTEST            - Built-in checks of setpoint conversion and rule timers (no TX)");
       Serial.println("ERRLOG              - Show persistent error log (100 entries max)");
       Serial.println("ERRLOG_CLEAR        - Clear persistent error log (manual only; old name ERRCLEAR still works)");
       Serial.println("FRAMES 250K / RX    - Dump recent 250k MCP2515 Firefly frames");
@@ -3809,13 +3793,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
       if (ok) pass++; else fail++;
       Serial.printf("[SELFTEST] %s %s\n", ok ? "PASS" : "FAIL", name);
     };
-    check("setpoint range 57-97F", OEM_MIN_SETPOINT_F == 57 && OEM_MAX_SETPOINT_F == 97);
-    check("heater raw range 140-360", MIN_HEATER_SETPOINT_RAW == 140 && MAX_HEATER_SETPOINT_RAW == 360);
-    check("raw clamp low 40F->140", fahrenheitToHeaterSetpointRaw(40) == 140);
-    check("raw 57F->140", fahrenheitToHeaterSetpointRaw(57) == 140);
+    check("raw 41F->50", fahrenheitToHeaterSetpointRaw(41) == 50);
     check("raw 75F->239", fahrenheitToHeaterSetpointRaw(75) == 239);
-    check("raw 97F->360", fahrenheitToHeaterSetpointRaw(97) == 360);
-    check("raw clamp high 110F->360", fahrenheitToHeaterSetpointRaw(110) == 360);
+    check("raw 100F->378", fahrenheitToHeaterSetpointRaw(100) == 378);
+    check("raw 40F no clamp->45", fahrenheitToHeaterSetpointRaw(40) == 45);
+    check("raw 110F no clamp->434", fahrenheitToHeaterSetpointRaw(110) == 434);
     check("raw 65F->184", fahrenheitToHeaterSetpointRaw(65) == 184);
     check("raw 70F->212", fahrenheitToHeaterSetpointRaw(70) == 212);
     check("firefly clamp -20C->45F", celsiusToClampedFahrenheit(-20.0f) == 45);
@@ -4507,15 +4489,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // Use UI setpoint if provided, else Firefly setpoint; convert F->C->heater raw.
     g_heatSetpointF = g_fireflySetpointF;
     if (spArg.length() > 0) {
-      int spF = spArg.toInt();
-      if (spF < (int)OEM_MIN_SETPOINT_F || spF > (int)OEM_MAX_SETPOINT_F) {
-        const int clampedF = spF < (int)OEM_MIN_SETPOINT_F ? (int)OEM_MIN_SETPOINT_F : (int)OEM_MAX_SETPOINT_F;
-        char detail[ERR_DETAIL_MAX];
-        snprintf(detail, sizeof(detail), "Test %dF, using %dF", spF, clampedF);
-        logError(ERR_SETPOINT_RANGE, detail);
-        spF = clampedF;
-      }
-      g_heatSetpointF = static_cast<uint16_t>(spF);
+      g_heatSetpointF = static_cast<uint16_t>(spArg.toInt());
     }
     const bool useFfAmbient = !g_fakeAmbientActive;
     beginOemHeatRun("test_heat", g_heatSetpointF, useFfAmbient);
@@ -4561,15 +4535,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_heatSetpointF = g_fireflySetpointF;
     if (spArg.length() > 0) {
-      int spF = spArg.toInt();
-      if (spF < (int)OEM_MIN_SETPOINT_F || spF > (int)OEM_MAX_SETPOINT_F) {
-        const int clampedF = spF < (int)OEM_MIN_SETPOINT_F ? (int)OEM_MIN_SETPOINT_F : (int)OEM_MAX_SETPOINT_F;
-        char detail[ERR_DETAIL_MAX];
-        snprintf(detail, sizeof(detail), "Test %dF, using %dF", spF, clampedF);
-        logError(ERR_SETPOINT_RANGE, detail);
-        spF = clampedF;
-      }
-      g_heatSetpointF = static_cast<uint16_t>(spF);
+      g_heatSetpointF = static_cast<uint16_t>(spArg.toInt());
     }
     beginOemHeatRun("oem_heat", g_heatSetpointF, !g_fakeAmbientActive);
     const float roomF = g_fakeAmbientActive ? static_cast<float>(g_fakeAmbientF)
@@ -4597,15 +4563,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     spArg.trim();
     g_heatSetpointF = g_fireflySetpointF;
     if (spArg.length() > 0) {
-      int spF = spArg.toInt();
-      if (spF < (int)OEM_MIN_SETPOINT_F || spF > (int)OEM_MAX_SETPOINT_F) {
-        const int clampedF = spF < (int)OEM_MIN_SETPOINT_F ? (int)OEM_MIN_SETPOINT_F : (int)OEM_MAX_SETPOINT_F;
-        char detail[ERR_DETAIL_MAX];
-        snprintf(detail, sizeof(detail), "Test %dF, using %dF", spF, clampedF);
-        logError(ERR_SETPOINT_RANGE, detail);
-        spF = clampedF;
-      }
-      g_heatSetpointF = static_cast<uint16_t>(spF);
+      g_heatSetpointF = static_cast<uint16_t>(spArg.toInt());
     }
     // Init MCP2515 so Firefly ambient frames can be received and checked.
     pinMode(CAN_CS_PIN, OUTPUT);
@@ -6331,7 +6289,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <button class="btn-sec" onclick="act('listen500')">Listen 500k only (10 s, no TX)</button>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <span style="font-size:13px;color:#d1d5db">Setpoint °F</span>
-    <input type="number" id="heatSetpointF" min="57" max="97" value="80" style="width:70px" title="Heater range 57-97 F">
+    <input type="number" id="heatSetpointF" value="80" style="width:70px" title="OEM controller heater range 41-100 F">
     <span style="font-size:13px;color:#d1d5db">Fake ambient °F</span>
     <input type="number" id="heatAmbientF" min="40" max="110" value="65" style="width:70px" title="Fake ambient temp for the heat test (40-110 F)">
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>

@@ -61,17 +61,13 @@ The Firefly sends many messages. The bridge uses three of them.
 - **Thermostat mode and setpoint** (message `1FFE2`).
   The mode is a small number: 0 = OFF, 1 = COOL, 2 = HEAT. Other values
   (AUTO, FAN ONLY, AUX HEAT) are treated as "not heater heat". The heat
-  setpoint is in whole degrees Fahrenheit. The heater range is 57 to 97 °F
-  (14 to 36 °C, the EasyStart Pro air heat range). **User note, 2026-12-25:**
-  the OEM controller allows min 41 °F and max 100 °F on the controller, and
-  the Firefly UI allows 50-90 °F. The 57-97 °F clamp below is the earlier code
-  value; confirm the right range before changing code. A Firefly value outside
-  that range is clamped to 57 or 97 °F. The clamped value is used as a valid
-  setpoint, and a warning goes to the error log (Rule 20). This keeps the
-  heater inside its allowed range. The Bridge page and 250k page show the
-  Firefly value and the used value when they differ (TODO 3). The bridge does
-  not send commands to the Firefly in normal firmware. (Rule review
-  2026-12-24.)
+  setpoint is in whole degrees Fahrenheit. **The bridge does not clamp the
+  setpoint (2026-12-25, user request).** It sends the Firefly value as
+  received. The real OEM controller range is 41-100 °F (user-confirmed), and
+  the Firefly UI range is 50-90 °F, so the Firefly cannot request an
+  out-of-range value for this heater. The old 57-97 °F clamp code and the
+  Firefly clamp warning were removed. The bridge does not send commands to the
+  Firefly in normal firmware. (Rule review 2026-12-24; clamp removed 2026-12-25.)
 - **Room temperature** (message `1FF9C`).
   The room temperature is converted to the scale the heater uses.
   A message that says "sensor not fitted" is ignored.
@@ -717,9 +713,11 @@ runner hardened.
 
 **Round 2 rule review (2026-12-24, applied in code; included in the 2026-12-25 S3 flash):**
 
-- Rule 3: setpoint clamped to 57 to 97 °F / raw 140 to 360. Out-of-range
-  Firefly values are logged and the clamped value is used as valid. Test
-  window min/max is now 57/97 °F.
+- Rule 3: setpoint clamp REMOVED (2026-12-25, user request). The bridge sends
+  the Firefly/test setpoint unchanged. OEM controller range is 41-100 °F;
+  Firefly UI range is 50-90 °F, so no out-of-range request is expected.
+  `ERR_SETPOINT_RANGE` keeps id 1 but is no longer logged; `ffSpOor` stays
+  false. This replaces the earlier 57-97 °F clamp note under this review.
 - Rule 5: 30 second setpoint hold keeps the old frames. Firefly OFF has a
   15 second settle. Setpoint changes while not LIVE + HEAT do not start a
   timer.
@@ -887,26 +885,21 @@ Other open checks for the real heater:
   time. Check the heater replies with heartbeat and status and then takes
   OFF/HEAT normally. Stop if anything looks wrong.
 
-### TODO 3: Tell the user when a setpoint was clamped
+### TODO 3: Setpoint clamp — REMOVED (2026-12-25)
 
-- Firefly values outside 57-97 F are clamped to 57 or 97 F. The clamped value
-  is used as valid and a warning goes to the error log.
-- The Firefly panel still shows its own value and does not know the bridge
-  changed it. The bridge never transmits on the 250k Firefly bus, so there is
-  no message path to the panel.
-- **Done in code (2026-12-25, in the S3 flash; not tested live):** the Bridge page and 250k page Setpoint
-  stat fields now show `Firefly <value> °F -> using <used> °F` when the value
-  was out of range. The Firefly value is red. When the value is in range the
-  field shows the single used value as before. Status JSON has new fields
-  `ffSpFireflyF` (Firefly value before clamp) and `ffSpOor` (`true` when the
-  Firefly value differs from the used value). `ffSpF` stays the used value.
-- **TODO: check MY OEM controller.** The user thought my own EasyStart Pro
-  goes below 57 F. Check the real panel: find the lowest and highest setpoint
-  it allows (try below 57 F, for example 50 or 55 F). If my panel allows a
-  value below 57 F, capture the 0x54 frame and check what word it sends and
-  whether the heater accepts it. The 57-97 F limit comes from the EasyStart
-  Pro manual range of 14.0-36.0 C. Do not change the clamp until this test is
-  done and the real bus behavior is known.
-- Not a safety issue now: the heater always receives a valid in-range
-  setpoint.
+- **Clamp removed by user request (2026-12-25):** the bridge no longer clamps
+  the Firefly setpoint or the test setpoint to 57-97 F or any other range.
+  The Firefly UI range is 50-90 F, inside the real OEM controller range of
+  41-100 F, so the Firefly cannot request an out-of-range value for this
+  heater.
+- Removed: `OEM_MIN_SETPOINT_F`/`OEM_MAX_SETPOINT_F`, the raw clamp
+  (`MIN_HEATER_SETPOINT_RAW`/`MAX_HEATER_SETPOINT_RAW`), the clamp blocks in
+  `updateFireflySetpoint`, `test_heat`, `oem_heat`, and `oem_heat_ff`, and the
+  setpoint input min/max attributes. The `0x54` setpoint conversion formula is
+  unchanged; only the limit clamp is gone.
+- The bridge still keeps `ffSpFireflyF`/`ffSpOor` status fields for
+  compatibility, but they will match and `ffSpOor` will be false because no
+  clamp is applied. `ERR_SETPOINT_RANGE` keeps its old id 1 but is no longer
+  logged.
+- Built for S3 and C3 on 2026-12-25; not flashed yet.
 

@@ -268,7 +268,7 @@ above. It is the manual setpoint adjustment command.
 
 - **OEM controller:** min 41 °F, max 100 °F on the controller (user report).
 - **Firefly UI:** min 50 °F, max 90 °F (user report and serial status changes).
-- **Buffy-bridge code currently clamps heater setpoint to 57-97 °F** (earlier EasyStart Pro figure). This differs from both ranges. Confirm the correct clamp before changing code.
+- **Buffy-bridge setpoint clamp removed (2026-12-25, user request).** The bridge now passes the Firefly/test setpoint unchanged. The Firefly UI range (50-90 °F) is inside the OEM controller range (41-100 °F), so the Firefly cannot request an out-of-range value for this heater. The old 57-97 °F clamp is gone.
 
 ## 6. Results table
 

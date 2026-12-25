@@ -24,13 +24,14 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after Rule 21 plus 500k heat-test fix): ESP32-S3
-flash 1094459 bytes (83%), RAM 63724 bytes (19%); ESP32-C3 flash 1197361 bytes
-(91%), RAM 55040 bytes (16%). Both compile PASS. **The S3 build at commit
-`36f2701` was flashed to COM5 on 2026-12-25 after user said "flash it": upload
-PASS, hash verify PASS (1097728 bytes at 0x10000), hard reset, boot log OK
-(`KILOVER v6 ...`, TWAI ready, AP URL `http://192.168.4.1/`).** Not heat-tested
-on hardware yet. The C3 is not flashed. The previous Buffy-bridge S3 build
+Latest builds on 2026-12-25 (after Rule 21, the 500k heat-test fix, and the
+setpoint clamp removal): ESP32-S3 flash 1094043 bytes (83%), RAM 63724 bytes
+(19%); ESP32-C3 flash 1196759 bytes (91%), RAM 55040 bytes (16%). Both compile
+PASS. **The current S3 build with the setpoint clamp removed is NOT flashed
+yet; the board still holds commit `36f2701`** (flashed to COM5 on 2026-12-25
+after user said "flash it": upload PASS, hash verify PASS 1097728 bytes at
+0x10000, hard reset, boot log OK `KILOVER v6 ...`/TWAI ready/AP URL). The
+clamp-removal build is not heat-tested on hardware yet. The C3 is not flashed. The previous Buffy-bridge S3 build
 (OEM start heat test) was 1089799 bytes (83%), RAM 63700 bytes (19%) and was
 flashed on 2026-12-25. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
 silent bus, sent the wake burst, and the heater reported HEATING 0x09 (fault

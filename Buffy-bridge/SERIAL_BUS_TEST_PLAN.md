@@ -263,7 +263,7 @@ STATUS
 
 - `LISTEN250KF` says `[LISTEN250KF] OK` and `[SERIAL] ok=1`.
 - `STATUS` shows `roomFresh=1`, `roomF=<a real temperature>`, `agesMs room` under 20000, `heaterState=0x03`, `heaterFault=0x00`, ages `heaterStatus`/`heaterAlive` small.
-- `ffSpF` is a value inside 57-97 F.
+- `ffSpF` is the Firefly setpoint value (Firefly UI range 50-90 F; OEM controller range 41-100 F). The bridge does not clamp it.
 - `tx500` is still at baseline before the heat command.
 
 ### Stop before heat if
@@ -275,7 +275,7 @@ STATUS
 
 ### Start test
 
-Pick the setpoint you want, for example 75 F. Use a value in 57-97 F. Fake ambient is optional; set `AMBIENT 65` for fake ambient, or leave Firefly ambient fresh.
+Pick the setpoint you want, for example 75 F. Use a value in the OEM controller range 41-100 F (Firefly UI range 50-90 F). Fake ambient is optional; set `AMBIENT 65` for fake ambient, or leave Firefly ambient fresh.
 
 ```
 CLEAR_FRAMES
@@ -415,16 +415,15 @@ FRAMES 250K
 - `roomFresh=1`, `cool=0`, `coolSim=0`.
 - `live=0`, `mcpPhase=MONITOR`, `tx500` still unchanged.
 
-### Optional clamp check (do this only if your EasyStart Pro allows it)
+### Setpoint pass-through check (no clamp)
 
-> If your Firefly panel allows a setpoint below 57 F, set it to 55 F for 5 seconds, then tell me.
+> Set the Firefly panel to a value near a limit of its UI range (for example 50 F or 90 F) for 5 seconds, then tell me. Do not use a value outside the OEM controller range 41-100 F.
 
 Expected:
-- `ffSpReq=55`, `ffSpOor=1`, `ffSpF=57`.
-- `ERRLOG` shows a `Setpoint out of range` entry.
-- Then set the panel back to the desired value; expect `ffSpOor=0`.
-
-If your panel will not go below 57 F, skip this check and note it for TODO 3.
+- `ffSpReq=<panel value>`, `ffSpF=<same value>`, `ffSpOor=0`.
+- No `Setpoint out of range` entry in `ERRLOG`.
+- The bridge sends the same setpoint value to the heater (check `FRAMES 500 TX` `0x54` if needed).
+- Then set the panel back to the desired value.
 
 ### Stop before LIVE if
 
