@@ -25,11 +25,11 @@ left untouched.
 
 Latest builds on 2026-12-25 (after review items 1-20): ESP32-S3 flash
 1075591 bytes (82%), RAM 62516 bytes (19%); ESP32-C3 flash 1177449 bytes
-(89%), RAM 53824 bytes (16%). Both compile PASS. The latest firmware is NOT
-flashed after these changes. The ESP32-S3 on COM5 was last flashed with an
-earlier 2026-12-25 UI build; the ESP32-C3 bench was serial-tested earlier at
-commit `c6199f8` (filter PASS, NORMAL mode, loopback PASS, no-ACK print).
-Live CAN testing of the latest firmware is still pending; see
+(89%), RAM 53824 bytes (16%). Both compile PASS. **The ESP32-S3 on COM5 was
+flashed with the latest S3 build on 2026-12-25** (user approved; upload and
+hash verify PASS). Live CAN testing of the latest firmware is still pending.
+The ESP32-C3 bench was serial-tested earlier at commit `c6199f8` (filter PASS,
+NORMAL mode, loopback PASS, no-ACK print); see
 `COMPUTER_TRANSFER_BUFFY.md` for the test plan. The 2026-12-26 plan is: test
 the 500k bus and heat test button with latest Buffy-bridge first, then run
 the Firefly command test, then evaluate all results.
@@ -221,11 +221,11 @@ see the last raw EFLG byte. RX overflows are counted separately.
   `ACCEPT-ALL masks=0 PASS`, `mcp_loopback` PASS, `stop_all` OK, and `wake500`
   printed `[NO ACK] Frame 0x60D ... NOT acknowledged on the 500k bus.` once.
   The "No frame ACK" popup was confirmed in the browser by the user.
-- On ESP32-S3 (COM5) an earlier 2026-12-25 UI build was flashed; after that,
-  review items 1-20 and the Firefly test tool were added and compiled only.
-  Latest firmware is NOT flashed. Live CAN traffic, real DGN decode, LIVE
-  follow behavior, the 500k ACK-present case and the 90 s safety stop are not
-  tested yet. The 2026-12-26 plan: flash latest Buffy-bridge, test the 500k
+- On ESP32-S3 (COM5) the latest firmware (after review items 1-20) was
+  flashed on 2026-12-25 with user approval. Upload and hash verify passed.
+  The Firefly test tool is compiled only and not flashed. Live CAN traffic,
+  real DGN decode, LIVE follow behavior, the 500k ACK-present case and the
+  90 s safety stop are not tested yet. The 2026-12-26 plan: flash latest Buffy-bridge, test the 500k
   bus and a good heat test button result (`SERIAL_BUS_TEST_PLAN.md` Stages
   0-3), then flash and run the Firefly 250k command test
   (`FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`), then evaluate all

@@ -26,6 +26,8 @@
 ### Done and in this branch
 
 1. `Buffy-bridge/` is a copy of `Kilo-bridge-2ndtry/` with all v5 and v6 changes.
+
+**Flash status (2026-12-25):** The latest `Buffy-bridge` firmware (after review items 1-20, S3 build 1075591 bytes 82%, RAM 62516 19%) is now **flashed to the ESP32-S3 on COM5**. Upload and hash verify passed. The 500k bus and heat test button test has not been run yet. The Firefly test tool and the C3 board are not flashed with this build. The ESP32-C3 bench was last tested at `c6199f8`.
 2. **Filter root cause fixed.** MCP2515 Listen-Only mode receives all valid and invalid frames **regardless of filters and masks** (datasheet DS20001801K, section 10.3). Old code always called `setListenOnlyMode()` after writing filters, so filters never had an effect. v6 uses **Normal mode** for all RX paths. Filters only work in Normal mode.
 3. **Filter config is verified by readback.** `setMcpFilterConfig()` enters Configuration mode, writes both masks and all 6 filters, reads every byte back, prints `[MCP FILTER] PASS` or `FAIL`. `mcpInitOn()` then calls `setNormalMode()` and checks CANSTAT opmode `0x00`.
 4. **Filter values corrected against the real capture** (`EsparWebController/captures/firefly250kheat70heat75offheat.asc`, same bus as the user's device):
@@ -66,7 +68,8 @@
 ### Changes and reasons — 2026-12-25 review (items 1-22)
 
 Short notes on what changed in code and docs, and why. Firmware items 1-13 and
-15-20 were built for S3 and C3; the latest firmware is not flashed yet.
+15-20 were built for S3 and C3. The S3 on COM5 was flashed with this build on
+2026-12-25; live tests have not been run yet.
 
 1. **Clear serial names.** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`,
    `STEP_PREV`, `SIM_COOLING`, `ERRLOG_CLEAR` replace old hidden names; old
@@ -152,9 +155,12 @@ heat test button before replacing firmware with `FireflyControlTest`. That
 checks the current bridge side first, then the Firefly tests, then all results
 are judged together before changing any safety logic.
 
+**Flash log:**
+- 2026-12-25: user said "Flash the bridge, we will run the 500k test 1st". Compiled and flashed `Buffy-bridge` review-items-1-20 build to ESP32-S3 on COM5 via Arduino CLI. S3 flash 1075591 bytes (82%), RAM 62516 bytes (19%). Upload PASS, hash verify PASS, hard reset done. Next: run 500k bus baseline/watch and heat test button test, then FireflyControlTest.
+
 ### Compile and bench results (local PC)
 
-Latest builds (2026-12-25, after review items 1-20): S3 PASS 1075591 bytes (82%), RAM 62516 (19%); C3 PASS 1177449 bytes (89%), RAM 53824 (16%). NOT flashed after these changes. The S3 on COM5 was last flashed with an earlier 2026-12-25 UI build (1056379 bytes); the C3 bench was tested earlier at `c6199f8`. FireflyControlTest tool builds for S3 (321796 bytes, 24%; RAM 22704, 6%) and is not flashed. Old sizes from earlier commits are kept below.
+Latest builds (2026-12-25, after review items 1-20): S3 PASS 1075591 bytes (82%), RAM 62516 (19%); C3 PASS 1177449 bytes (89%), RAM 53824 (16%). **FLASHED:** the S3 on COM5 was flashed with the S3 build on 2026-12-25 (compile PASS, upload + hash verify PASS). The C3 bench was tested earlier at `c6199f8` and was not reflashed. FireflyControlTest tool builds for S3 (321796 bytes, 24%; RAM 22704, 6%) and is not flashed. Old sizes from earlier commits are kept below.
 
 **Rule review changes in `Buffy-bridge.ino` (2026-12-24, user decisions from rule review; not flashed, not tested on hardware):**
 - Persistent error log: NVS namespace `elog`, one blob key `log`, up to 100 entries (`ErrorLogEntry`: id, count, boot, firstUpS, lastUpS, 24-byte detail). `errorLogBegin()` runs in `setup()` after `loadLiveState()`, loads the old log, increments the persisted boot number, saves. `logError(id, detail)` rate-limits each id to 60 s; same id in the same boot bumps count + last timestamp/detail (later boot adds a new entry; old entries keep their first boot); FIFO drops oldest when full; NVS save only when an entry changes. Serial `ERRLOG`, `ERRLOG_CLEAR` (old names `errlog`, `errclear`); HTTP `GET /api/errlog`. Hooks: setpoint out of range (`ERR_SETPOINT_RANGE`), heater fault stop (`ERR_HEATER_FAULT`), 250k loss (`ERR_250K_LOST`), 500k issue (`ERR_500K_ISSUE`), `addError()` (`ERR_OTHER`). Boot line `[ERRLOG] Ready: ...`.

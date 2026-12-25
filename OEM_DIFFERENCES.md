@@ -17,8 +17,9 @@ Sources:
 - `BRIDGE_RULES.md` (Rules 1 to 20 and TODO 1 to TODO 3).
 
 Status note: "Applied in code" below means the change is in the current
-source. The latest firmware after review items 1-20 is compiled but NOT
-flashed or tested on the live bus yet.
+source. The latest firmware after review items 1-20 was flashed to the
+ESP32-S3 on COM5 on 2026-12-25 (upload and hash verify passed). It is not
+tested on the live bus yet.
 
 Why this file changed on 2026-12-25: C2 removed the external-cooling check
 because that dead code was removed from the firmware; real Firefly zone
@@ -29,6 +30,9 @@ hold. C5 adds the fault lockout (bridge closes until GO LIVE, RESET_PASSIVE,
 or reboot). The old "not flashed yet" notes became a clear "applied in code;
 latest firmware not flashed" status so nobody assumes these changes are on the
 board. Build/flash state lives in `COMPUTER_TRANSFER_BUFFY.md` and README.
+The S3 flash on 2026-12-25 now includes these changes; per-change lines below
+that say "not flashed" were true when the change was written and mean "not
+tested on the live bus yet".
 
 "Bridge" below means the code in LIVE mode unless marked as test-only.
 "OEM" means the EasyStart Pro controller in the captures.

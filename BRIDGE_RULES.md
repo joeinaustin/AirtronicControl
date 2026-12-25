@@ -452,9 +452,9 @@ When the user presses GO LIVE:
 ## What the code does now
 
 Checked against the rules on 2026-12-25 after review items 1-20. Both
-ESP32-S3 and ESP32-C3 builds pass. The latest firmware has not been flashed
-since this check. It was checked by reading the code and compiling, not by
-running it on a real Firefly and heater.
+ESP32-S3 and ESP32-C3 builds pass. The latest firmware was flashed to the
+ESP32-S3 on COM5 on 2026-12-25 (upload and hash verify passed). It has not
+been run on a real Firefly and heater yet. Live bus tests are the next step.
 
 Review items 1-20 summary: clearer serial names; `STOP_BRIDGE` / popup;
 `test_heat` needs fresh HEAT; GO LIVE clears old Firefly data; no setpoint
@@ -552,7 +552,7 @@ runner hardened.
   ever seen) before a 250k issue; 30 seconds after frames worked and stopped
   (Rule 18).
 
-**Round 2 rule review (2026-12-24, applied in code; latest firmware not flashed):**
+**Round 2 rule review (2026-12-24, applied in code; included in the 2026-12-25 S3 flash):**
 
 - Rule 3: setpoint clamped to 57 to 97 °F / raw 140 to 360. Out-of-range
   Firefly values are logged and the clamped value is used as valid. Test
@@ -678,7 +678,7 @@ The full 18-message config set is not identical in every OEM event:
   Bridge changes 1 to 8 (heartbeat identity + cold start, flags, config set
   bytes/order/timing, no config on wake, idle sleep, wake needs 0x2C4,
   status burst timing + room latch, and the quiet-bus 87 ms 0x60D wake burst)
-  are applied in code on 2026-12-24 (latest firmware not flashed; not tested on the real
+  are applied in code on 2026-12-24 (in the 2026-12-25 S3 flash; not tested on the real
   bus). The burst is time based, not a fixed 328-frame count. The one
   313-frame 0x65 flood is left out on purpose. Fan-only is left out on
   purpose.
@@ -728,7 +728,7 @@ Other open checks for the real heater:
 - The Firefly panel still shows its own value and does not know the bridge
   changed it. The bridge never transmits on the 250k Firefly bus, so there is
   no message path to the panel.
-- **Done in code (2026-12-25, latest firmware not flashed):** the Bridge page and 250k page Setpoint
+- **Done in code (2026-12-25, in the S3 flash; not tested live):** the Bridge page and 250k page Setpoint
   stat fields now show `Firefly <value> °F -> using <used> °F` when the value
   was out of range. The Firefly value is red. When the value is in range the
   field shows the single used value as before. Status JSON has new fields
