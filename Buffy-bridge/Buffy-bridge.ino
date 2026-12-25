@@ -2891,6 +2891,10 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
     snprintf(detail, detailSize, "[MCP LOOPBACK] Blocked: MCP test is running. Wait for it to finish.");
     return false;
   }
+  if (phase != Phase::Monitor || g_mcpListening || g_forceOffActive) {
+    snprintf(detail, detailSize, "[MCP LOOPBACK] Blocked: a test or run is in progress. Stop it first.");
+    return false;
+  }
   if (!g_mcpConfigured) {
     if (!mcpInitAny(true)) {
       mcpResetToIdle();
@@ -3020,6 +3024,36 @@ void processBridgeCmd(const char* cmd, const char* source) {
     serialPrint("[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.");
     serialPrint("[SERIAL] ok=0");
     return;
+  }
+
+  // Shared running-test guard (serial and web): block a new test or test TX
+  // while another test, run, stop or FORCE OFF is in progress. Stop, status
+  // and manual reset commands stay allowed.
+  {
+    const bool heatRunning = (phase == Phase::Running && g_heatTestRunning);
+    const bool stopping = (phase == Phase::Stopping);
+    const bool testActive = (phase != Phase::Monitor) || g_mcpTestActive || g_mcpListening || g_forceOffActive;
+    const bool startCmd = (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" ||
+                           cmdWord == "listen250k" || cmdWord == "listen250kf" ||
+                           cmdWord == "hb500" || cmdWord == "wake500" ||
+                           cmdWord == "test_heat" || cmdWord == "temp-only-bridge" ||
+                           cmdWord == "hello" || cmdWord == "heat" ||
+                           (cmdWord == "send_off" && !heatRunning));
+    if (testActive && startCmd) {
+      const char* what = stopping ? "a stop (OFF) sequence is in progress"
+                       : heatRunning ? "a heat test is running"
+                       : (phase == Phase::Hello) ? "HELLO is running"
+                       : g_liveMode ? "the bridge is LIVE"
+                       : g_mcpTestActive ? "the MCP2515 test is running"
+                       : g_mcpListening ? "a 250k listen test is running"
+                       : g_forceOffActive ? "FORCE OFF is running"
+                       : "another test is running";
+      char msg[180];
+      snprintf(msg, sizeof(msg), "[TEST] Blocked: %s. Stop it first (STOP_ALL or STOP_BRIDGE).", what);
+      serialPrint(msg);
+      serialPrint("[SERIAL] ok=0");
+      return;
+    }
   }
 
   if (cmdWord == "debug") {
@@ -4891,6 +4925,38 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <pre id="recent250250k">Waiting for frames...</pre>
 </div>
 
+<div id="runningTestModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:85;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f59e0b;border-radius:12px;padding:16px;max-width:460px;width:100%">
+    <h3 style="color:#fde68a;margin-top:0">Test in progress</h3>
+    <p id="runningTestText" style="color:#f3f4f6;font-size:14px"></p>
+    <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#2563eb;color:#fff" onclick="ackRunningTest()">OK, I understand</button>
+  </div>
+</div>
+<script>
+let runningTestAckedSig = '';
+let runningTestCurSig = '';
+function showRunningTestModal(s){
+  const parts = [];
+  if(s.liveMode === 'true') parts.push('The bridge is LIVE. Tests are disabled until STOP LIVE.');
+  if(s.heatTestRunning === 'true') parts.push('A heat test is running.');
+  if(s.mcpTestActive === 'true') parts.push('The MCP2515 self-test is running.');
+  if(s.mcpListening === 'true') parts.push('A 250k listen test is running.');
+  if(s.stopping === 'true') parts.push('A stop (OFF) sequence is in progress. Wait for the heater to report idle.');
+  const sig = parts.join('|');
+  const m = document.getElementById('runningTestModal');
+  if(!m) return;
+  if(!sig){ runningTestAckedSig = ''; runningTestCurSig = ''; m.style.display = 'none'; return; }
+  runningTestCurSig = sig;
+  if(sig === runningTestAckedSig) return;
+  document.getElementById('runningTestText').textContent = parts.join(' ') + ' Wait for it to finish, or use Stop all.';
+  m.style.display = 'flex';
+}
+function ackRunningTest(){
+  runningTestAckedSig = runningTestCurSig;
+  const m = document.getElementById('runningTestModal'); if(m) m.style.display = 'none';
+}
+</script>
+
 <div id="stopBridgeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;align-items:center;justify-content:center;padding:12px">
   <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
     <h2 style="color:#fecaca;margin-top:0">Stop bridge - heater may be running</h2>
@@ -5064,6 +5130,7 @@ async function runMcpTest(){
     const liveMode = s.liveMode === 'true';
     lastStatus = s;
     updateTestButtons(s);
+    showRunningTestModal(s);
 
     const liveBtn = el('liveBtn250k');
     const liveLabel = el('liveLabel250k');
@@ -5241,6 +5308,38 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <pre id="txFrames500k">No frames sent yet...</pre>
 </div>
 
+<div id="runningTestModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:85;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f59e0b;border-radius:12px;padding:16px;max-width:460px;width:100%">
+    <h3 style="color:#fde68a;margin-top:0">Test in progress</h3>
+    <p id="runningTestText" style="color:#f3f4f6;font-size:14px"></p>
+    <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#2563eb;color:#fff" onclick="ackRunningTest()">OK, I understand</button>
+  </div>
+</div>
+<script>
+let runningTestAckedSig = '';
+let runningTestCurSig = '';
+function showRunningTestModal(s){
+  const parts = [];
+  if(s.liveMode === 'true') parts.push('The bridge is LIVE. Tests are disabled until STOP LIVE.');
+  if(s.heatTestRunning === 'true') parts.push('A heat test is running.');
+  if(s.mcpTestActive === 'true') parts.push('The MCP2515 self-test is running.');
+  if(s.mcpListening === 'true') parts.push('A 250k listen test is running.');
+  if(s.stopping === 'true') parts.push('A stop (OFF) sequence is in progress. Wait for the heater to report idle.');
+  const sig = parts.join('|');
+  const m = document.getElementById('runningTestModal');
+  if(!m) return;
+  if(!sig){ runningTestAckedSig = ''; runningTestCurSig = ''; m.style.display = 'none'; return; }
+  runningTestCurSig = sig;
+  if(sig === runningTestAckedSig) return;
+  document.getElementById('runningTestText').textContent = parts.join(' ') + ' Wait for it to finish, or use Stop all.';
+  m.style.display = 'flex';
+}
+function ackRunningTest(){
+  runningTestAckedSig = runningTestCurSig;
+  const m = document.getElementById('runningTestModal'); if(m) m.style.display = 'none';
+}
+</script>
+
 <div id="stopBridgeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;align-items:center;justify-content:center;padding:12px">
   <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
     <h2 style="color:#fecaca;margin-top:0">Stop bridge - heater may be running</h2>
@@ -5338,6 +5437,7 @@ async function refresh(){
     const s = await r.json();
     const liveMode = s.liveMode === 'true';
     lastStatus = s;
+    showRunningTestModal(s);
     if(lastNoAckSeq === null) lastNoAckSeq = s.noAckSeq;
     else if(s.noAckSeq !== lastNoAckSeq){
       lastNoAckSeq = s.noAckSeq;
