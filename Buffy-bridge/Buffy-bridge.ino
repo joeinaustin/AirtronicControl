@@ -350,6 +350,10 @@ static uint32_t g_wakeBurstStartMs = 0;
 static uint32_t g_500kBusLastMs = 0;     // last frame seen or sent on the 500k bus
 static bool g_forceOffActive = false;
 static uint32_t g_forceOffStartMs = 0;
+// Set when a fresh heater fault forces a stop. The bridge stays closed (passive
+// listen, no auto LIVE) until the operator sends GO LIVE again, a reset event
+// happens, or the board reboots.
+static bool g_heaterFaultLockout = false;
 static uint8_t g_bootBurstLeft = 0;      // GO LIVE init: 4 groups, 150 ms apart
 static uint32_t g_bootBurstNextMs = 0;
 static bool g_liveSleeping = false;      // OEM-like idle sleep: no 500k TX
@@ -708,6 +712,8 @@ void errorLogBegin() {
                 static_cast<unsigned>(g_errLogCount), static_cast<unsigned>(g_errBoot));
 }
 
+void faultLedNote(uint16_t id);
+
 // Same error id within 60 s is ignored (rate limit). A later repeat bumps the
 // count and last timestamp on the same entry instead of adding a new one.
 bool logError(uint16_t id, const char* detail) {
@@ -740,11 +746,68 @@ bool logError(uint16_t id, const char* detail) {
     snprintf(e.detail, ERR_DETAIL_MAX, "%s", detail != nullptr ? detail : "");
   }
   errorLogSave();
+  faultLedNote(id);  // LED stub: called after the error log write
   const uint16_t cnt = (found != nullptr) ? found->count : 1;
   Serial.printf("[ERRLOG] %s x%u (boot %u +%lus): %s\n", errorLogName(id),
                 static_cast<unsigned>(cnt), static_cast<unsigned>(g_errBoot),
                 static_cast<unsigned long>(nowS - 1), detail != nullptr ? detail : "");
   return true;
+}
+
+// Fault LED stub. The user will add an LED on a GPIO later. Each error type
+// has a blink count. The pattern repeats until the error log is cleared
+// (ERRLOG_CLEAR) or the board reboots. TODO: set FAULT_LED_PIN to the real GPIO.
+constexpr int8_t FAULT_LED_PIN = -1;  // TODO: set the GPIO for the fault LED
+static uint8_t g_faultLedErrorId = 0;
+static uint8_t g_faultLedBlinks = 0;
+static uint8_t g_faultLedStep = 0;
+static uint32_t g_faultLedStepMs = 0;
+static bool g_faultLedState = false;
+
+uint8_t errorBlinkCount(uint16_t id) {
+  switch (id) {
+    case ERR_SETPOINT_RANGE: return 1;
+    case ERR_OTHER: return 2;
+    case ERR_HEATER_FAULT: return 3;
+    case ERR_250K_LOST: return 4;
+    case ERR_500K_ISSUE: return 5;
+    case ERR_TEST_ROOM_LOST: return 6;
+    case ERR_250K_NO_FRAMES: return 7;
+    case ERR_ROOM_TIMEOUT: return 8;
+    case ERR_THERMOSTAT_TIMEOUT: return 9;
+    default: return 0;  // info/recovery entries do not blink
+  }
+}
+
+void faultLedNote(uint16_t id) {
+  const uint8_t n = errorBlinkCount(id);
+  if (n == 0) return;
+  g_faultLedErrorId = static_cast<uint8_t>(id);
+  g_faultLedBlinks = n;
+  g_faultLedStep = 0;
+  g_faultLedStepMs = millis();
+  g_faultLedState = false;
+  if (FAULT_LED_PIN >= 0) { pinMode(FAULT_LED_PIN, OUTPUT); digitalWrite(FAULT_LED_PIN, LOW); }
+}
+
+void faultLedClear() {
+  g_faultLedErrorId = 0;
+  g_faultLedBlinks = 0;
+  g_faultLedStep = 0;
+  g_faultLedState = false;
+  if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, LOW);
+}
+
+void faultLedService(uint32_t now) {
+  if (g_faultLedBlinks == 0) return;
+  if (now - g_faultLedStepMs < 250) return;
+  g_faultLedStepMs = now;
+  const uint8_t onOffSteps = static_cast<uint8_t>(g_faultLedBlinks * 2);
+  const uint8_t totalSteps = static_cast<uint8_t>(onOffSteps + 4);  // 4 x 250 ms gap
+  if (g_faultLedStep >= totalSteps) g_faultLedStep = 0;
+  g_faultLedState = (g_faultLedStep < onOffSteps) && ((g_faultLedStep & 1) == 0);
+  g_faultLedStep++;
+  if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, g_faultLedState ? HIGH : LOW);
 }
 
 void applyApSettings() {
@@ -1064,6 +1127,8 @@ void beginStopping(const char* reason) {
   Serial.printf("Stopping: %s. Sending OFF until heater reports IDLE.\n", reason);
   if (reason != nullptr && strstr(reason, "fault") != nullptr) {
     logError(ERR_HEATER_FAULT, reason);
+    g_heaterFaultLockout = true;
+    setActionMsg("Heater fault: bridge stopped and closed. GO LIVE retries after the stop.");
   }
   g_liveMode = false;
   g_phase = BridgePhase::PASSIVE_LISTEN;
@@ -1644,12 +1709,14 @@ void serviceSafety(uint32_t now) {
       phase = Phase::Monitor;
       twaiResetToIdle();
       if (g_pendingLiveAfterTestStop) startPendingLive();
+      else if (g_heaterFaultLockout) setActionMsg("Heater fault stop done. Bridge closed. GO LIVE to retry, or reset.");
     } else if (now - stop_started_ms >= OFF_WAIT_MAX_MS) {
       Serial.println("WARN: heater did not return to IDLE in 420 s (7 min); monitoring only.");
       clearTxQueue();
       phase = Phase::Monitor;
       twaiResetToIdle();
       if (g_pendingLiveAfterTestStop) startPendingLive();
+      else if (g_heaterFaultLockout) setActionMsg("Heater fault stop timeout. Bridge closed. GO LIVE to retry, or reset.");
     }
   }
 }
@@ -1910,8 +1977,9 @@ void printStatus() {
                 isCoolingActive(now) ? 1 : 0, g_simCoolingTest ? 1 : 0,
                 static_cast<unsigned long>(g_totalErrorCount),
                 static_cast<unsigned long>(g_lastErrRepeatCount));
-  Serial.printf("STATUS heaterState=0x%02X heaterFault=0x%02X fanConfirmed=%s\n",
-                heater_state, heater_fault, fan_confirmed ? "yes" : "no");
+  Serial.printf("STATUS heaterState=0x%02X heaterFault=0x%02X fanConfirmed=%s faultLockout=%d faultLedBlinks=%u\n",
+                heater_state, heater_fault, fan_confirmed ? "yes" : "no",
+                g_heaterFaultLockout ? 1 : 0, static_cast<unsigned>(g_faultLedBlinks));
   auto ageText = [&](bool valid, uint32_t ts) -> long {
     if (!valid || ts == 0) return -1;
     return static_cast<long>(now - ts);
@@ -3039,6 +3107,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
                            cmdWord == "test_heat" || cmdWord == "temp-only-bridge" ||
                            cmdWord == "hello" || cmdWord == "heat" ||
                            (cmdWord == "send_off" && !heatRunning));
+    if (g_heaterFaultLockout && startCmd && cmdWord != "send_off") {
+      serialPrint("[TEST] Blocked: bridge is closed after a heater fault. Send GO LIVE to retry, or RESET_PASSIVE to clear.");
+      serialPrint("[SERIAL] ok=0");
+      return;
+    }
     if (testActive && startCmd) {
       const char* what = stopping ? "a stop (OFF) sequence is in progress"
                        : heatRunning ? "a heat test is running"
@@ -3186,6 +3259,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     memset(g_errLog, 0, sizeof(g_errLog));
     memset(g_errLastCallMs, 0, sizeof(g_errLastCallMs));
     errorLogSave();
+    faultLedClear();
     serialPrint("[ERRLOG] Cleared.");
     serialPrint("[SERIAL] ok=1");
     return;
@@ -3334,6 +3408,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       twaiResetToIdle();
     }
     // GO LIVE disables all tests and clears any test or blocking state.
+    g_heaterFaultLockout = false;  // operator retry after a heater fault stop
     g_simCoolingTest = false;
     g_mcpTestActive = false;
     g_mcpListening = false;
@@ -3791,6 +3866,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     twaiResetToIdle();
     g_phase = BridgePhase::PASSIVE_LISTEN;
     g_bussesConfirmed = false;
+    g_heaterFaultLockout = false;
     phase = Phase::Monitor;
     clearTxQueue();
     saveLiveState(false);
@@ -4093,7 +4169,7 @@ void handleStatus() {
            "\"hasHeaterStatus\":\"%s\",\"ageHeaterStatusMs\":%ld,\"ageHeaterAliveMs\":%ld,\"age500RxMs\":%ld,\"age500TxMs\":%ld,"
            "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
            "\"last500\":\"%03lX\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s,\"noAckSeq\":%lu,"
-           "\"liveWait\":\"%s\",\"issue250\":\"%s\",\"issue250Msg\":\"%s\",\"issue500\":\"%s\",\"issue500Msg\":\"%s\",\"forceOff\":\"%s\",\"livePending\":\"%s\",\"liveSleep\":\"%s\"}",
+           "\"liveWait\":\"%s\",\"issue250\":\"%s\",\"issue250Msg\":\"%s\",\"issue500\":\"%s\",\"issue500Msg\":\"%s\",\"forceOff\":\"%s\",\"livePending\":\"%s\",\"liveSleep\":\"%s\",\"faultLockout\":\"%s\"}",
            static_cast<unsigned>(g_phase), phaseText(g_phase),
            g_bussesConfirmed ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount),
@@ -4139,7 +4215,8 @@ void handleStatus() {
            g_issue500 ? "true" : "false", g_issue500Msg,
            g_forceOffActive ? "true" : "false",
            g_pendingLiveAfterTestStop ? "true" : "false",
-           g_liveSleeping ? "true" : "false");
+           g_liveSleeping ? "true" : "false",
+           g_heaterFaultLockout ? "true" : "false");
 
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -5959,6 +6036,7 @@ void loop() {
   serviceForceOff(now);
   serviceLiveTx(micros());
   pumpTx(now);
+  faultLedService(millis());
 
   // Drain any TWAI frames that arrived during the HTTP handler.
   receiveFireflyFrames();
