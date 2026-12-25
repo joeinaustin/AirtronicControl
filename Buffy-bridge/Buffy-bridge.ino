@@ -2965,20 +2965,23 @@ void processBridgeCmd(const char* cmd, const char* source) {
   String cmdArgs = (sp >= 0) ? cmdStr.substring(sp + 1) : "";
   cmdArgs.trim();
 
-  // While the safe stop (OFF) sequence is in progress, no test or stop command
-  // may start. Wait for the heater to report IDLE.
+  // While the safe stop (OFF) sequence is in progress, no TX or test-start
+  // command may start. Wait for the heater to report IDLE.
   if (phase == Phase::Stopping &&
       (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" || cmdWord == "listen250k" || cmdWord == "listen250kf" ||
        cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "send_off" || cmdWord == "test_off" ||
        cmdWord == "test_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
-       cmdWord == "hello" || cmdWord == "stop_all" || cmdWord == "stop_all_and_off")) {
+       cmdWord == "hello" || cmdWord == "off" || cmdWord == "force_off" || cmdWord == "force_off_stop" ||
+       cmdWord == "golive" || cmdWord == "stop_all" || cmdWord == "stop_all_and_off")) {
     serialPrint("[TEST] Blocked: a stop (OFF) sequence is in progress. Wait for the heater to report IDLE.");
     serialPrint("[SERIAL] ok=0");
     return;
   }
 
+  // Serial debug gate: only DEBUG, HELP and KILOVER work when DEBUG is OFF.
   if (serialSource && !g_debugMode && cmdWord != "debug" && cmdWord != "help" && cmdWord != "kilover") {
     serialPrint("[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.");
+    serialPrint("[SERIAL] ok=0");
     return;
   }
 
@@ -2994,6 +2997,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     } else {
       serialPrintf("[DEBUG] Debug mode is %s", g_debugMode ? "ON" : "OFF");
     }
+    serialPrint("[SERIAL] ok=1");
     return;
   }
 
@@ -3029,16 +3033,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("CLEAR               - Clear recent 250k frame buffers");
       Serial.println("RESET               - Reset bridge to passive listen");
     }
+    serialPrint("[SERIAL] ok=1");
     return;
   }
 
-  if (serialSource && !g_debugMode) {
-    serialPrint("[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.");
-    return;
-  }
-
+  // --- Diagnostics and logs ---
   if (cmdWord == "status") {
     printStatus();
+    serialPrint("[SERIAL] ok=1");
     return;
   }
 
@@ -3056,12 +3058,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
     check("raw 75F->239", fahrenheitToHeaterSetpointRaw(75) == 239);
     check("raw 97F->360", fahrenheitToHeaterSetpointRaw(97) == 360);
     check("raw clamp high 110F->360", fahrenheitToHeaterSetpointRaw(110) == 360);
+    check("raw 65F->184", fahrenheitToHeaterSetpointRaw(65) == 184);
+    check("raw 70F->212", fahrenheitToHeaterSetpointRaw(70) == 212);
     check("firefly clamp -20C->45F", celsiusToClampedFahrenheit(-20.0f) == 45);
     check("firefly clamp 50C->99F", celsiusToClampedFahrenheit(50.0f) == 99);
     check("room stale 20s", ROOM_STALE_MS == 20000UL);
     check("room timeout 60s", ROOM_TIMEOUT_MS == 60000UL);
     check("thermostat stale 120s", THERMOSTAT_STALE_MS == 120000UL);
-    check("test room lost 15s", TEST_HEAT_ROOM_LOST_MS == 15000UL);
+    check("test room lost 15s <= room stale", TEST_HEAT_ROOM_LOST_MS == 15000UL && TEST_HEAT_ROOM_LOST_MS <= ROOM_STALE_MS);
     check("OFF settle 15s", OFF_SETTLE_MS == 15000UL);
     check("setpoint settle 30s", SETPOINT_SETTLE_MS == 30000UL);
     check("250k start wait 60s", LIVE_250K_START_WAIT_MS == 60000UL);
@@ -3069,14 +3073,17 @@ void processBridgeCmd(const char* cmd, const char* source) {
     check("250k accept-all 12s", LIVE_250K_ACCEPT_ALL_MS == 12000UL);
     check("250k any wait 60s", LIVE_250K_ANY_WAIT_MS == 60000UL);
     check("250k retest 60s", LIVE_250K_RETEST_MS == 60000UL);
+    check("250k wait order ok", LIVE_250K_LOSS_WAIT_MS >= LIVE_250K_ACCEPT_ALL_MS && LIVE_250K_ANY_WAIT_MS >= LIVE_250K_START_WAIT_MS && THERMOSTAT_STALE_MS >= LIVE_250K_START_WAIT_MS);
     check("idle sleep 10s", LIVE_IDLE_SLEEP_MS == 10000UL);
     check("init delay 2s", LIVE_INIT_DELAY_MS == 2000UL);
     check("wake burst 87ms", LIVE_WAKE_BURST_US == 87000UL);
     check("error log cap 100", ERR_LOG_MAX == 100);
     check("error rate limit 60s", ERR_RATE_LIMIT_MS == 60000UL);
-    check("error names set", strcmp(errorLogName(ERR_SETPOINT_RANGE), "Setpoint out of range") == 0 &&
-                              strcmp(errorLogName(ERR_ROOM_TIMEOUT), "Room ambient timeout, heat off") == 0 &&
-                              strcmp(errorLogName(ERR_THERMOSTAT_TIMEOUT), "Mode/setpoint timeout, heat off") == 0);
+    bool allErrNames = true;
+    for (uint16_t id = 1; id <= 13; ++id) {
+      if (strcmp(errorLogName(id), "Unknown") == 0) allErrNames = false;
+    }
+    check("error names set 1-13", allErrNames);
     Serial.printf("[SELFTEST] SUMMARY pass=%u fail=%u\n", static_cast<unsigned>(pass), static_cast<unsigned>(fail));
     serialPrint(fail == 0 ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
@@ -3132,8 +3139,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
                      static_cast<unsigned long>((rf.id >> 8) & 0x3FFFFUL), hex);
       }
       if (!any) serialPrint("[FRAMES] No 250k frames yet.");
+      serialPrint("[SERIAL] ok=1");
     } else {
       serialPrint("[FRAMES] Usage: FRAMES 250K | RX");
+      serialPrint("[SERIAL] ok=0");
     }
     return;
   }
@@ -3304,7 +3313,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "off" || cmdWord == "stop") {
+  if (cmdWord == "off") {
     mcpStop();
     serialPrint("[SERIAL] ok=1");
     return;

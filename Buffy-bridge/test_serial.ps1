@@ -1,17 +1,22 @@
 param(
     [string]$Port = "COM5",
     [int]$Baud = 115200,
-    [switch]$IncludeMcpTest,
+    [switch]$SkipMcpTest,
     [switch]$IncludeTx,
     [switch]$ClearErrLog,
+    [switch]$TestErrLogReboot,
     [string]$LogPath = ""
 )
 
-# Buffy-Bridge v6 serial test runner.
-# Default tests do not send any CAN frame and do not heat.
-# -IncludeTx adds the 500k heartbeat / wake / OFF probe commands (TX only).
-# -IncludeMcpTest adds the 15 second MCP2515 self-test.
-# -ClearErrLog clears the saved error log before checking it is empty.
+# Buffy-Bridge v6 serial test runner (refactored 2026-12-25).
+#
+# Default run: no CAN TX. Safe with no bus connected.
+#   -IncludeTx       : also run the 500k TX probe commands (no heater needed).
+#   -SkipMcpTest     : skip the 15 s MCP2515 self-test.
+#   -ClearErrLog     : clear the saved error log, then check it is empty.
+#   -TestErrLogReboot: reset the board and check the error log count survives.
+#
+# All commands now answer with a final "[SERIAL] ok=1" or "[SERIAL] ok=0" line.
 
 $ErrorActionPreference = "Stop"
 if ([string]::IsNullOrWhiteSpace($LogPath)) {
@@ -35,6 +40,11 @@ function Add-Result([string]$name, [bool]$ok, [string]$detail = "") {
     if ($detail) { Write-Host "[$tag] $name -- $detail" } else { Write-Host "[$tag] $name" }
 }
 
+function Add-Section([string]$title) {
+    Write-Host ""
+    Write-Host "== $title =="
+}
+
 $sp = New-Object System.IO.Ports.SerialPort $Port, $Baud, ([System.IO.Ports.Parity]::None), 8, ([System.IO.Ports.StopBits]::One)
 $sp.Handshake = [System.IO.Ports.Handshake]::None
 $sp.DtrEnable = $false
@@ -43,38 +53,91 @@ $sp.ReadTimeout = 100
 $sp.WriteTimeout = 1000
 $sp.Open()
 
-function Invoke-Cmd {
+function Send-Cmd {
     param(
         [string]$Cmd,
-        [string]$Pattern = "\[SERIAL\] ok=",
-        [int]$TimeoutMs = 3000,
-        [switch]$NoWait
+        [int]$TimeoutMs = 2500
     )
     try { $sp.DiscardInBuffer() } catch {}
     $sp.WriteLine($Cmd)
     $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
     $text = ""
-    if (-not $NoWait) {
-        while ((Get-Date) -lt $deadline) {
-            if ($sp.BytesToRead -gt 0) {
-                $text += $sp.ReadExisting()
-                if ($Pattern -and ($text -match $Pattern)) { break }
-            }
-            Start-Sleep -Milliseconds 25
+    while ((Get-Date) -lt $deadline) {
+        if ($sp.BytesToRead -gt 0) {
+            $text += $sp.ReadExisting()
+            if ($text -match "\[SERIAL\] ok=[01]") { break }
         }
+        Start-Sleep -Milliseconds 25
     }
-    Start-Sleep -Milliseconds 120
+    Start-Sleep -Milliseconds 100
     if ($sp.BytesToRead -gt 0) { $text += $sp.ReadExisting() }
     Write-Raw $text
     return $text
 }
 
+function Wait-ForPattern {
+    param(
+        [string]$Pattern,
+        [int]$TimeoutMs = 18000
+    )
+    $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
+    $text = ""
+    while ((Get-Date) -lt $deadline) {
+        if ($sp.BytesToRead -gt 0) {
+            $text += $sp.ReadExisting()
+            if ($text -match $Pattern) { break }
+        }
+        Start-Sleep -Milliseconds 50
+    }
+    Start-Sleep -Milliseconds 100
+    if ($sp.BytesToRead -gt 0) { $text += $sp.ReadExisting() }
+    Write-Raw $text
+    return $text
+}
+
+function Get-Line {
+    param([string]$Text, [string]$Pattern)
+    $line = ($Text -split "`r?`n" | Where-Object { $_ -match $Pattern } | Select-Object -First 1)
+    if ($null -eq $line) {
+        $line = ($Text -replace "`r?`n", " ").Trim()
+        if ($line.Length -gt 140) { $line = $line.Substring(0, 140) }
+    }
+    return $line.Trim()
+}
+
+function Test-Cmd {
+    param(
+        [string]$Name,
+        [string]$Cmd,
+        [string]$Pattern,
+        [bool]$ExpectOk = $true,
+        [int]$TimeoutMs = 2500
+    )
+    $t = Send-Cmd -Cmd $Cmd -TimeoutMs $TimeoutMs
+    $okWord = if ($ExpectOk) { "\[SERIAL\] ok=1" } else { "\[SERIAL\] ok=0" }
+    $ok = ($t -match $Pattern) -and ($t -match $okWord)
+    $detail = Get-Line -Text $t -Pattern $Pattern
+    Add-Result $Name $ok $detail
+    return $t
+}
+
 function Get-Status {
-    return Invoke-Cmd -Cmd "status" -Pattern "STATUS lastAction=" -TimeoutMs 1500
+    return Send-Cmd -Cmd "status" -TimeoutMs 1500
+}
+
+function Test-Status {
+    param(
+        [string]$Name,
+        [string]$Pattern,
+        [string]$StatusText = ""
+    )
+    if ([string]::IsNullOrEmpty($StatusText)) { $StatusText = Get-Status }
+    $ok = ($StatusText -match $Pattern) -and ($StatusText -match "\[SERIAL\] ok=1")
+    Add-Result $Name $ok (Get-Line -Text $StatusText -Pattern $Pattern)
 }
 
 try {
-    # Reset the board once, then restore a known serial state (debug ON).
+    # Reset the board once and restore a known serial state (debug ON).
     try {
         $sp.DtrEnable = $true
         Start-Sleep -Milliseconds 150
@@ -82,121 +145,121 @@ try {
         Start-Sleep -Milliseconds 1800
         $sp.DiscardInBuffer()
     } catch {}
-    $boot = Invoke-Cmd -Cmd "DEBUG ON" -Pattern "Debug mode ON" -TimeoutMs 2000
-    Add-Result "debug on accepted" ($boot -match "Debug mode ON") ($boot.Trim())
+    [void](Test-Cmd "DEBUG ON accepted" "DEBUG ON" "Debug mode ON" $true 2000)
 
-    # 1. Version.
-    $t = Invoke-Cmd -Cmd "kilover" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1500
-    Add-Result "KILOVER version" (($t -match "KILOVER v6") -and ($t -match "\[SERIAL\] ok=1")) ($t.Trim())
+    Add-Section "Version and debug gate"
+    [void](Test-Cmd "KILOVER version" "kilover" "KILOVER v6" $true 1500)
+    [void](Test-Cmd "DEBUG OFF accepted" "debug off" "Debug mode OFF" $true 1000)
+    [void](Test-Cmd "DEBUG OFF blocks STATUS" "status" "Debug mode is disabled" $false 1000)
+    [void](Test-Cmd "DEBUG OFF blocks SELFTEST" "selftest" "Debug mode is disabled" $false 1000)
+    [void](Test-Cmd "KILOVER works with DEBUG OFF" "kilover" "KILOVER v6" $true 1000)
+    [void](Test-Cmd "HELP works with DEBUG OFF" "help" "Serial Commands" $true 1200)
+    [void](Test-Cmd "DEBUG ON accepted again" "debug on" "Debug mode ON" $true 1000)
+    [void](Test-Cmd "DEBUG shows ON" "debug" "Debug mode is ON" $true 1000)
 
-    # 2. Debug gating still works and debug mode ends ON.
-    $t = Invoke-Cmd -Cmd "debug off" -Pattern "Debug mode OFF" -TimeoutMs 1000
-    Add-Result "DEBUG OFF accepted" ($t -match "Debug mode OFF") ""
-    $t = Invoke-Cmd -Cmd "status" -Pattern "Debug mode is disabled" -TimeoutMs 1000
-    Add-Result "DEBUG OFF blocks STATUS" ($t -match "Debug mode is disabled") ""
-    $t = Invoke-Cmd -Cmd "kilover" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1000
-    Add-Result "KILOVER allowed with DEBUG OFF" ($t -match "KILOVER v6") ""
-    $t = Invoke-Cmd -Cmd "debug on" -Pattern "Debug mode ON" -TimeoutMs 1000
-    Add-Result "DEBUG ON accepted again" ($t -match "Debug mode ON") ""
-    $t = Invoke-Cmd -Cmd "debug" -Pattern "Debug mode is" -TimeoutMs 1000
-    Add-Result "DEBUG shows ON" ($t -match "Debug mode is ON") $t.Trim()
-
-    # 3. Help lists the current serial commands.
-    $t = Invoke-Cmd -Cmd "help" -Pattern "RESET" -TimeoutMs 1200
-    $helpWords = @("KILOVER","SELFTEST","ERRLOG","ERRCLEAR","LISTEN250KF","LISTEN250K","MCP LOOPBACK","STOP_ALL","STOP_ALL_AND_OFF","HB500","WAKE500","TEST_OFF","SEND_OFF","FORCE_OFF","FORCE_OFF_STOP","TEST_HEAT","TEMP-ONLY-BRIDGE","TEST COOL","GO LIVE","PAUSE","HELLO / HEAT","NEXT / PREV","CLEAR","RESET")
+    Add-Section "Help and built-in self-test"
+    $help = Send-Cmd -Cmd "help" -TimeoutMs 1500
+    $helpWords = @(
+        "KILOVER", "DEBUG ON/OFF", "STATUS", "SELFTEST", "ERRLOG", "ERRCLEAR", "FRAMES 250K",
+        "LISTEN250KF", "LISTEN250K", "MCP TEST", "MCP LOOPBACK", "STOP_ALL", "STOP_ALL_AND_OFF",
+        "HB500", "WAKE500", "TEST_OFF", "SEND_OFF", "FORCE_OFF", "FORCE_OFF_STOP", "TEST_HEAT",
+        "TEMP-ONLY-BRIDGE", "TEST COOL", "GO LIVE", "PAUSE", "OFF", "HELLO / HEAT", "NEXT / PREV",
+        "CLEAR", "RESET"
+    )
     $missing = @()
-    foreach ($w in $helpWords) { if ($t -notmatch [regex]::Escape($w)) { $missing += $w } }
+    foreach ($w in $helpWords) { if ($help -notmatch [regex]::Escape($w)) { $missing += $w } }
     $helpDetail = if ($missing.Count -gt 0) { "missing: " + ($missing -join ", ") } else { "all present" }
-    Add-Result "HELP lists all commands" ($missing.Count -eq 0) $helpDetail
+    Add-Result "HELP lists all commands" (($missing.Count -eq 0) -and ($help -match "\[SERIAL\] ok=1")) $helpDetail
 
-    # 4. Built-in rule self-test.
-    $t = Invoke-Cmd -Cmd "selftest" -Pattern "\[SERIAL\] ok=" -TimeoutMs 2500
-    $stMatch = [regex]::Match($t, "\[SELFTEST\] SUMMARY pass=(\d+) fail=(\d+)")
-    $stOk = ($stMatch.Success -and $stMatch.Groups[2].Value -eq "0" -and ($t -match "\[SERIAL\] ok=1"))
-    $stDetail = if ($stMatch.Success) { $stMatch.Value } else { $t.Trim() }
-    Add-Result "SELFTEST rule checks" $stOk $stDetail
+    $st = Send-Cmd -Cmd "selftest" -TimeoutMs 2500
+    $stMatch = [regex]::Match($st, "\[SELFTEST\] SUMMARY pass=(\d+) fail=(\d+)")
+    $passLines = @($st -split "`r?`n" | Where-Object { $_ -match "\[SELFTEST\] PASS " }).Count
+    $failLines = @($st -split "`r?`n" | Where-Object { $_ -match "\[SELFTEST\] FAIL " }).Count
+    $stOk = $stMatch.Success -and $stMatch.Groups[2].Value -eq "0" -and
+            $stMatch.Groups[1].Value -eq "$passLines" -and $failLines -eq 0 -and
+            ($st -match "\[SERIAL\] ok=1")
+    Add-Result "SELFTEST all rule checks" $stOk (if ($stMatch.Success) { $stMatch.Value + " lines=" + $passLines } else { Get-Line $st "SELFTEST" })
 
-    # 5. Status has the new fields.
-    $t = Get-Status
-    $statusOk = ($t -match "ffSpF=\d+") -and ($t -match "ffSpReq=\d+") -and ($t -match "ffSpOor=[01]") -and
-                ($t -match "livePending=[01]") -and ($t -match "liveSleep=[01]") -and
-                ($t -match "testWarnSeq=\d+") -and ($t -match "mcpListening=[01]") -and ($t -match "mcpFiltered=[01]")
-    Add-Result "STATUS new fields" $statusOk ""
+    Add-Section "Status fields"
+    $status = Get-Status
+    $statusPattern = "ffSpF=\d+ ffSpReq=\d+ ffSpOor=[01] livePending=[01] liveSleep=[01] testWarnSeq=\d+ mcpListening=[01] mcpFiltered=[01]"
+    Test-Status "STATUS new fields present" $statusPattern $status
+    Test-Status "STATUS idle state" "(?s)phase=Passive Listen mcpPhase=MONITOR live=0.*coolSim=0" $status
 
-    # 6. Error log read (and optional clear).
-    $t = Invoke-Cmd -Cmd "errlog" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1500
-    Add-Result "ERRLOG read" (($t -match "\[ERRLOG\] \d+ entries") -and ($t -match "\[SERIAL\] ok=1")) ""
+    Add-Section "Error log and frame buffers"
+    $err = Send-Cmd -Cmd "errlog" -TimeoutMs 1500
+    $errCountBefore = 0
+    $m = [regex]::Match($err, "\[ERRLOG\] (\d+) entries")
+    if ($m.Success) { $errCountBefore = [int]$m.Groups[1].Value }
+    Add-Result "ERRLOG read" (($err -match "\[ERRLOG\] \d+ entries") -and ($err -match "\[SERIAL\] ok=1")) (Get-Line $err "\[ERRLOG\]")
+
     if ($ClearErrLog) {
-        $t = Invoke-Cmd -Cmd "errclear" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1500
-        $cleared = ($t -match "\[ERRLOG\] Cleared") -and ($t -match "\[SERIAL\] ok=1")
-        $t2 = Invoke-Cmd -Cmd "errlog" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1500
-        $empty = $t2 -match "\[ERRLOG\] Log is empty"
-        Add-Result "ERRCLEAR clears saved log" ($cleared -and $empty) ""
+        $c = Send-Cmd -Cmd "errclear" -TimeoutMs 1500
+        $e = Send-Cmd -Cmd "errlog" -TimeoutMs 1500
+        Add-Result "ERRCLEAR clears saved log" (($c -match "\[ERRLOG\] Cleared") -and ($c -match "\[SERIAL\] ok=1") -and ($e -match "\[ERRLOG\] Log is empty") -and ($e -match "\[SERIAL\] ok=1")) ""
     }
 
-    # 7. Frame buffer commands (no TX).
-    $t = Invoke-Cmd -Cmd "frames 250k" -Pattern "\[FRAMES\]" -TimeoutMs 1200
-    Add-Result "FRAMES 250K runs" ($t -match "\[FRAMES\]") ""
-    $t = Invoke-Cmd -Cmd "clear" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    Add-Result "CLEAR buffers" (($t -match "Frame buffers cleared") -and ($t -match "\[SERIAL\] ok=1")) ""
-
-    # 8. Simulated cooling toggle and status.
-    $t = Invoke-Cmd -Cmd "test cool on" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    $sOn = Get-Status
-    Add-Result "TEST COOL ON" (($t -match "Simulated cooling is ON") -and ($t -match "\[SERIAL\] ok=1") -and ($sOn -match "coolSim=1")) ""
-    $t = Invoke-Cmd -Cmd "test cool off" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    $sOff = Get-Status
-    Add-Result "TEST COOL OFF" (($t -match "Simulated cooling is OFF") -and ($t -match "\[SERIAL\] ok=1") -and ($sOff -match "coolSim=0")) ""
-
-    # 9. STEP next/prev changes phase; RESET restores passive listen.
-    $t = Invoke-Cmd -Cmd "next" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    Add-Result "NEXT accepted" ($t -match "\[SERIAL\] ok=1") ""
-    $t = Invoke-Cmd -Cmd "prev" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    Add-Result "PREV accepted" ($t -match "\[SERIAL\] ok=1") ""
-    $t = Invoke-Cmd -Cmd "reset" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    $s = Get-Status
-    Add-Result "RESET returns to passive" (($t -match "\[SERIAL\] ok=1") -and ($s -match "live=0") -and ($s -match "mcpListening=0")) ""
-
-    # 10. Unknown command gives ok=0.
-    $t = Invoke-Cmd -Cmd "boguscommand" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    Add-Result "Unknown command rejected" (($t -match "Unknown command") -and ($t -match "\[SERIAL\] ok=0")) ""
-
-    # 11. TEST HEAT is blocked with no fresh heater status.
-    $t = Invoke-Cmd -Cmd "test_heat" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-    Add-Result "TEST HEAT blocked without heater" (($t -match "\[TEST HEAT\] Blocked: no fresh 500k") -and ($t -match "\[SERIAL\] ok=0")) ""
-
-    # 12. MCP loopback (internal, no external bus).
-    $t = Invoke-Cmd -Cmd "mcp_loopback" -Pattern "\[SERIAL\] ok=" -TimeoutMs 3000
-    Add-Result "MCP LOOPBACK" (($t -match "\[MCP LOOPBACK\] PASS") -and ($t -match "\[SERIAL\] ok=1")) ""
-
-    # 13. Filtered listen, accept-all listen, then stop with no stop frame.
-    $t = Invoke-Cmd -Cmd "listen250kf" -Pattern "\[SERIAL\] ok=" -TimeoutMs 3000
-    $s = Get-Status
-    Add-Result "LISTEN250KF filter active" (($t -match "\[LISTEN250KF\] OK") -and ($t -match "\[SERIAL\] ok=1") -and ($s -match "mcpListening=1") -and ($s -match "mcpFiltered=1")) ""
-    $t = Invoke-Cmd -Cmd "listen250k" -Pattern "\[SERIAL\] ok=" -TimeoutMs 3000
-    $s = Get-Status
-    Add-Result "LISTEN250K accept-all active" (($t -match "\[LISTEN250K\] OK") -and ($t -match "\[SERIAL\] ok=1") -and ($s -match "mcpListening=1") -and ($s -match "mcpFiltered=0")) ""
-    $t = Invoke-Cmd -Cmd "stop_all" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1500
-    $s = Get-Status
-    Add-Result "STOP_ALL no frame, listening off" (($t -match "\[STOP ALL\] OK") -and ($t -match "No frame sent") -and ($t -match "\[SERIAL\] ok=1") -and ($s -match "mcpListening=0") -and ($s -match "mcpFiltered=0")) ""
-
-    # 14. Optional MCP 15 s self-test.
-    if ($IncludeMcpTest) {
-        $t = Invoke-Cmd -Cmd "mcp_test" -Pattern "\[MCP TEST\] (PASS|FAIL)" -TimeoutMs 18000
-        $mcpLine = ($t -split "`r?`n" | Where-Object { $_ -match "\[MCP TEST\] (PASS|FAIL)" } | Select-Object -Last 1)
-        Add-Result "MCP TEST 15s" ($t -match "\[MCP TEST\] PASS") $mcpLine
+    if ($TestErrLogReboot) {
+        try {
+            $sp.DtrEnable = $true; Start-Sleep -Milliseconds 150; $sp.DtrEnable = $false
+            Start-Sleep -Milliseconds 1800
+            $sp.DiscardInBuffer()
+        } catch {}
+        [void](Send-Cmd -Cmd "DEBUG ON" -TimeoutMs 2000)
+        $err2 = Send-Cmd -Cmd "errlog" -TimeoutMs 1500
+        $m2 = [regex]::Match($err2, "\[ERRLOG\] (\d+) entries")
+        $after = if ($m2.Success) { [int]$m2.Groups[1].Value } else { -1 }
+        Add-Result "ERRLOG survives reset" ($after -eq $errCountBefore) ("before=$errCountBefore after=$after")
     }
 
-    # 15. Optional 500k TX probes (no heater needed; expect no ACK if no bus).
+    [void](Test-Cmd "FRAMES 250K runs" "frames 250k" "\[FRAMES\]" $true 1200)
+    [void](Test-Cmd "FRAMES bad arg rejected" "frames bogus" "Usage: FRAMES 250K \| RX" $false 1200)
+    [void](Test-Cmd "CLEAR buffers" "clear" "Frame buffers cleared" $true 1200)
+
+    Add-Section "Simulation and commissioning state"
+    [void](Test-Cmd "TEST COOL ON" "test cool on" "Simulated cooling is ON" $true 1200)
+    Test-Status "STATUS coolSim=1" "coolSim=1"
+    [void](Test-Cmd "TEST COOL OFF" "test cool off" "Simulated cooling is OFF" $true 1200)
+    Test-Status "STATUS coolSim=0" "coolSim=0"
+    [void](Test-Cmd "NEXT accepted" "next" "\[SERIAL\] ok=1" $true 1200)
+    $nextStatus = Get-Status
+    Test-Status "STATUS phase moved by NEXT" "phase=Wake Verify" $nextStatus
+    [void](Test-Cmd "PREV accepted" "prev" "\[SERIAL\] ok=1" $true 1200)
+    [void](Test-Cmd "RESET accepted" "reset" "\[SERIAL\] ok=1" $true 1200)
+    Test-Status "STATUS passive after RESET" "(?s)phase=Passive Listen.*live=0.*mcpListening=0.*coolSim=0"
+    [void](Test-Cmd "Unknown command rejected" "boguscommand" "Unknown command" $false 1200)
+
+    Add-Section "Blocked test guards"
+    [void](Test-Cmd "TEST HEAT blocked without heater" "test_heat" "\[TEST HEAT\] Blocked: no fresh 500k" $false 1200)
+    [void](Test-Cmd "TEMP-ONLY blocked without ambient" "temp-only-bridge" "\[TEMP-ONLY-BRIDGE\] Blocked" $false 1200)
+
+    Add-Section "MCP2515 tests"
+    [void](Test-Cmd "MCP LOOPBACK" "mcp_loopback" "\[MCP LOOPBACK\] PASS" $true 3000)
+    [void](Test-Cmd "LISTEN250KF starts filtered" "listen250kf" "\[LISTEN250KF\] OK" $true 3000)
+    Test-Status "STATUS filtered listen active" "mcpListening=1 mcpFiltered=1"
+    [void](Test-Cmd "LISTEN250K accept-all starts" "listen250k" "\[LISTEN250K\] OK" $true 3000)
+    Test-Status "STATUS accept-all active" "mcpListening=1 mcpFiltered=0"
+    [void](Test-Cmd "STOP_ALL stops listening, no frame" "stop_all" "No frame sent" $true 1500)
+    Test-Status "STATUS listening off after STOP_ALL" "mcpListening=0 mcpFiltered=0"
+    [void](Test-Cmd "STOP_ALL with nothing running" "stop_all" "nothing was running" $true 1500)
+
+    if (-not $SkipMcpTest) {
+        $start = Send-Cmd -Cmd "mcp_test" -TimeoutMs 1500
+        Add-Result "MCP TEST starts" (($start -match "\[MCP TEST\] Started") -and ($start -match "\[SERIAL\] ok=1")) (Get-Line $start "\[MCP TEST\]")
+        [void](Test-Cmd "MCP LOOPBACK blocked during MCP TEST" "mcp_loopback" "Blocked: MCP test is running" $false 1500)
+        [void](Test-Cmd "MCP TEST second start rejected" "mcp_test" "Already running" $false 1500)
+        $done = Wait-ForPattern -Pattern "\[MCP TEST\] (PASS|FAIL)" -TimeoutMs 18000
+        Add-Result "MCP TEST 15s finishes PASS" ($done -match "\[MCP TEST\] PASS") (Get-Line $done "\[MCP TEST\] (PASS|FAIL)")
+    }
+
     if ($IncludeTx) {
-        $t = Invoke-Cmd -Cmd "hb500" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-        Add-Result "HB500 queued" (($t -match "\[TEST HB500\] ok=1") -and ($t -match "\[SERIAL\] ok=1")) ""
-        $t = Invoke-Cmd -Cmd "wake500" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200
-        Add-Result "WAKE500 queued" (($t -match "\[TEST WAKE500\] OK") -and ($t -match "\[SERIAL\] ok=1")) ""
-        $t = Invoke-Cmd -Cmd "test_off" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1500
-        Add-Result "TEST_OFF queued" (($t -match "\[TEST OFF\] OK") -and ($t -match "\[SERIAL\] ok=1")) ""
+        Add-Section "500k TX probes (no heater; expect no ACK)"
+        [void](Test-Cmd "HB500 queued" "hb500" "\[TEST HB500\] ok=1" $true 1200)
+        [void](Test-Cmd "WAKE500 queued" "wake500" "\[TEST WAKE500\] OK" $true 1200)
+        [void](Test-Cmd "SEND_OFF queued" "send_off" "\[SEND OFF\] OK" $true 1500)
+        [void](Test-Cmd "TEST_OFF queued" "test_off" "\[TEST OFF\] OK" $true 1500)
         Start-Sleep -Milliseconds 800
-        [void](Invoke-Cmd -Cmd "stop_all" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200)
+        [void](Test-Cmd "STOP_ALL after TX probes" "stop_all" "\[STOP ALL\] OK" $true 1500)
     }
 }
 catch {
@@ -204,11 +267,14 @@ catch {
 }
 finally {
     try {
-        [void](Invoke-Cmd -Cmd "stop_all" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200)
-        [void](Invoke-Cmd -Cmd "reset" -Pattern "\[SERIAL\] ok=" -TimeoutMs 1200)
-        [void](Invoke-Cmd -Cmd "debug on" -Pattern "Debug mode ON" -TimeoutMs 1000)
-        [void](Get-Status)
-    } catch {}
+        [void](Send-Cmd -Cmd "stop_all" -TimeoutMs 1200)
+        [void](Send-Cmd -Cmd "reset" -TimeoutMs 1200)
+        [void](Send-Cmd -Cmd "debug on" -TimeoutMs 1000)
+        $final = Get-Status
+        Add-Result "Final state passive and debug ON" (($final -match "(?s)phase=Passive Listen.*live=0") -and ($final -match "\[SERIAL\] ok=1"))
+    } catch {
+        Add-Result "Final cleanup failed" $false $_.Exception.Message
+    }
     try { $sp.Close() } catch {}
 }
 
@@ -216,5 +282,6 @@ $passed = @($script:results | Where-Object { $_.Ok }).Count
 $failed = @($script:results | Where-Object { -not $_.Ok }).Count
 Write-Host ""
 Write-Host "SUMMARY: $passed passed, $failed failed. Log: $LogPath"
+Add-Content -LiteralPath $LogPath -Value "`r`nSUMMARY: $passed passed, $failed failed"
 if ($failed -gt 0) { exit 1 }
 exit 0

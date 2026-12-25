@@ -1,0 +1,54 @@
+# Buffy-Bridge Serial Testing
+
+Updated: 2026-12-25. Applies to commit after `82b3476`.
+
+## How to run
+
+From the project root in PowerShell:
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Buffy-bridge\test_serial.ps1 -Port COM5
+```
+
+The script saves the raw serial log to `Buffy-bridge/SERIAL_TEST_LAST_RUN.log` and exits 1 if any check fails.
+
+Default run sends no CAN frame. It resets the board once, sets `DEBUG ON`, and restores `DEBUG ON` and passive listen at the end.
+
+Optional switches:
+- `-SkipMcpTest`: skip the 15 s MCP2515 self-test.
+- `-IncludeTx`: also run 500k TX probes (`hb500`, `wake500`, `send_off`, `test_off`). Use only when a no-heater / no-ACK test is safe.
+- `-ClearErrLog`: clear the saved error log, then check it is empty.
+- `-TestErrLogReboot`: reset the board and check the error log entry count survives.
+
+## Default checks (no TX)
+
+1. Version: `KILOVER v6`.
+2. Debug gate: `DEBUG OFF` blocks `STATUS` and `SELFTEST` with `ok=0`; `KILOVER` and `HELP` still work; `DEBUG ON` restores.
+3. `HELP` lists every serial command and ends with `ok=1`.
+4. `SELFTEST` runs built-in checks and reports `fail=0`; pass line count matches summary.
+5. `STATUS` has fields `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
+6. `ERRLOG` reads and ends with `ok=1`; optional `ERRCLEAR` and reset survival checks.
+7. `FRAMES 250K` runs; bad arg gives usage and `ok=0`; `CLEAR` clears frame buffers.
+8. `TEST COOL ON/OFF` changes `coolSim` in `STATUS`.
+9. `NEXT` moves phase to `Wake Verify`; `PREV` and `RESET` work; `RESET` returns to passive listen.
+10. Unknown command returns `ok=0`.
+11. `TEST HEAT` is blocked with no fresh 500k heater status (`ok=0`).
+12. `TEMP-ONLY-BRIDGE` is blocked with no fresh Firefly ambient (`ok=0`).
+13. `MCP LOOPBACK` passes.
+14. `LISTEN250KF` sets filtered listen; `LISTEN250K` sets accept-all; `STOP_ALL` stops listening and sends no frame; `STOP_ALL` with nothing running says so.
+15. `MCP TEST` (unless skipped): starts, blocks `MCP LOOPBACK` and a second start while running, then finishes `PASS`.
+
+## Built-in SELFTEST checks
+
+The firmware `SELFTEST` command sends no CAN frame and changes no state. It checks:
+- Setpoint range 57-97 F and heater raw range 140-360.
+- Raw conversion/clamp: 40 F -> 140, 57 F -> 140, 65 F -> 184, 70 F -> 212, 75 F -> 239, 97 F -> 360, 110 F -> 360.
+- Firefly Celsius clamp: -20 C -> 45 F, 50 C -> 99 F.
+- Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF settle 15 s, setpoint settle 30 s.
+- 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.
+- Sleep/wake/init timing: idle sleep 10 s, init delay 2 s, wake burst 87 ms.
+- Error log cap 100, rate limit 60 s, and names for ids 1-13.
+
+## Still needs real hardware or a bus
+
+Serial tests cannot verify CAN bus frame exchange, heater response, Firefly decode, live 250k loss behavior, heat test room loss, wake burst timing, or the new red setpoint display. Those need the board on the buses and the hardware test plan in `BRIDGE_RULES.md`.
