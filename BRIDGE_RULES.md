@@ -906,10 +906,13 @@ Other open checks for the real heater:
   Test out-of-range: reject with plain message and no TX. Web setpoint box
   has `min=41 max=100`. `ffSpFireflyF`/`ffSpOor` now show a rejected Firefly
   value (red on Bridge/250k pages) when a valid previous setpoint exists.
-- **Test page step buttons (2026-12-25, user request):** up/down (▲/▼) buttons
-  next to the Setpoint °F and Fake ambient °F boxes change the value by 1 °F
-  inside each input's min/max (Setpoint 41-100 F, Fake ambient 40-110 F).
-  The Setpoint button text updates at once. Built S3 1096127 bytes 83%, C3
-  1198887 bytes 91%; NOT flashed yet (COM5 still holds `cd431f2`); not
-  hardware-tested yet.
+- **Test page step buttons and OOR reset (2026-12-25, user request):** up/down
+  (▲/▼) buttons next to the Setpoint °F and Fake ambient °F boxes change the
+  value by 1 °F inside each input's min/max (Setpoint 41-100 F, Fake ambient
+  40-110 F). The Setpoint button text updates at once. If the user types an
+  out-of-range value, it is reset to the min or max and a `Temperature
+  adjusted` popup says the old value and the reset value. Server test guards
+  still reject OOR serial values with no TX. Built S3 1097615 bytes 83%, C3
+  1200375 bytes 91%; NOT flashed yet (COM5 still holds `cd431f2`); not
+  hardware-tested or UI-viewed yet.
 

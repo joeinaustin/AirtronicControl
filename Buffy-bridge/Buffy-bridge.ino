@@ -6328,6 +6328,14 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   </div>
 </div>
 
+<div id="tempOorModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:65;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f59e0b;border-radius:10px;padding:16px;max-width:380px">
+    <h3 style="color:#fde68a;margin-top:0">Temperature adjusted</h3>
+    <p id="tempOorText" style="color:#f3f4f6;font-size:14px"></p>
+    <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="document.getElementById('tempOorModal').style.display='none'">OK</button>
+  </div>
+</div>
+
 <div class="card">
   <h3>Last Test Result</h3>
   <div id="testResult500k" class="result none">No test run yet.</div>
@@ -6517,6 +6525,26 @@ function stepTemp(id, delta){
   inp.value = v;
   inp.dispatchEvent(new Event('input', {bubbles:true}));
 }
+function checkTempInput(inp, label){
+  if(!inp || inp.value === '') return;
+  const min = parseInt(inp.min, 10);
+  const max = parseInt(inp.max, 10);
+  const v = Number(inp.value);
+  if(!isFinite(v) || isNaN(min) || isNaN(max)) return;
+  let out = v;
+  if(out < min) out = min;
+  else if(out > max) out = max;
+  if(out !== v){
+    inp.value = out;
+    inp.dispatchEvent(new Event('input', {bubbles:true}));
+    const t = document.getElementById('tempOorText');
+    if(t) t.textContent = label + ' ' + v + ' °F is outside the ' + min + '-' + max + ' °F range. Reset to ' + out + ' °F.';
+    const m = document.getElementById('tempOorModal');
+    if(m) m.style.display = 'flex';
+  }
+}
+el('heatSetpointF').addEventListener('change', function(){ checkTempInput(this, 'Setpoint'); });
+el('heatAmbientF').addEventListener('change', function(){ checkTempInput(this, 'Fake ambient'); });
 async function refresh(){
   try{
     const r = await fetch('/api/status', {cache:'no-store'});

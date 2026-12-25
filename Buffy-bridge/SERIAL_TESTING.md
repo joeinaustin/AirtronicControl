@@ -52,7 +52,7 @@ The firmware `SELFTEST` command sends no CAN frame and changes no state. It chec
 - All setpoints checked (2026-12-25): `setpointInRange()` accepts 41-100 F. Firefly out-of-range is rejected, logs `Firefly <X>F out of range 41-100F; keeping <Y>F` (or `...; ignored` if none), and is not sent. Test commands reject explicit setpoints outside 41-100 F with `Test setpoint <X> F is outside the OEM controller range 41-100 F.` and `[SERIAL] ok=0` (no TX, no clamp). Web setpoint box is min 41 / max 100 F.
 - Raw conversion (no clamp): 40 F -> 45, 41 F -> 50, 65 F -> 184, 70 F -> 212, 75 F -> 239, 100 F -> 378, 110 F -> 434.
 - SELFTEST setpoint lines: `test setpoint limit 41-100F`, `setpoint reject 40F`, `setpoint allow 41F`, `setpoint allow 100F`, `setpoint reject 101F`.
-- Test page step buttons (2026-12-25): ▲/▼ beside Setpoint °F step within 41-100 F; ▲/▼ beside Fake ambient °F step within 40-110 F. They are disabled with other test buttons while LIVE or a test runs.
+- Test page step buttons (2026-12-25): ▲/▼ beside Setpoint °F step within 41-100 F; ▲/▼ beside Fake ambient °F step within 40-110 F. They are disabled with other test buttons while LIVE or a test runs. If the user types a value outside the range, it is reset to min or max and a `Temperature adjusted` popup gives a plain note. Serial test values still reject OOR with no TX.
 - Firefly Celsius clamp: -20 C -> 45 F, 50 C -> 99 F.
 - Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF gap 12 s, min change gap 15 s, setpoint settle 30 s.
 - 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.
