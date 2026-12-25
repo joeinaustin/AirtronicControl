@@ -187,16 +187,22 @@ A "change" means the heater going from OFF to HEAT.
 
 ## Rule 9 — Old or missing data turns the heat off
 
-- Room temperature from the Firefly older than 20 seconds: heat goes off.
-- Thermostat mode or setpoint older than 30 seconds: heat goes off.
+- Room temperature from the Firefly: fresh for 20 seconds. From 20 to 60
+  seconds the bridge keeps using the last known room value and logs a
+  warning. After 60 seconds without room data, heat goes off and a running
+  heater is stopped with OFF (logged).
+- Thermostat mode or setpoint: wait longer. It is fresh for 120 seconds
+  (2 minutes). After 120 seconds without mode/setpoint data, heat goes off
+  and a running heater is stopped with OFF (logged).
 - A quiet heater while it is off is normal. The heater often sends nothing for
   long periods when off. That is not an issue.
 - If the heater was awake or heating and sends no frames for 30 seconds: stop
   HEAT, show a 500k issue, and try to wake it (see Rule 18).
-- Firefly 250k bus lost in LIVE: stop sending on 500k and show a 250k issue
-  (see Rule 18).
-- After the 250k Firefly bus comes back: wait 30 seconds of steady Firefly data
-  before the bridge sends HEAT again.
+- Firefly 250k frames missing in LIVE: wait, then test accept-all, then stop
+  the heater on timeout (see Rule 18). A 250k loss no longer holds 500k TX at
+  once. The bridge keeps using last known values until a timeout stops heat.
+- After Firefly 250k frames come back: wait 30 seconds (HEAT blocked) before
+  the bridge sends HEAT again.
 
 ## Rule 10 — How the heater is started and woken
 
@@ -329,12 +335,27 @@ When the user presses GO LIVE:
   bus problems.
 - A ready 500k controller, Firefly frames, and a silent heater that is off are
   all OK. LIVE starts. A silent heater is not a 500k issue.
-- **250k Firefly lost** (no Firefly frames for 5 seconds, or the Firefly CAN
-  chip is not ready): stop sending on the 500k bus. Show a 250k error on the
-  Bridge page. Do not send OFF by itself.
+- **250k Firefly frames missing:** the bridge waits first, and logs the
+  stages. If no Firefly frame has arrived since GO LIVE, it waits 60 seconds
+  (nothing is heating yet, so nothing needs to be turned off). If Firefly
+  frames worked and then stopped, it waits 30 seconds. During this wait it
+  keeps normal 500k traffic with last known room, mode, and setpoint values.
+- **Accept-all test:** after the wait, the 250k issue shows on the Bridge page
+  and the bridge re-inits the MCP2515 with filters off (accept-all) for 12
+  seconds to see if ANY 250k frames arrive. Then filters are restored. If at
+  least one frame arrived (for example other bus traffic), the bridge logs it
+  and waits longer (60 seconds before another test). If no frames arrived at
+  all, it logs a timeout and sets heat off, which stops a running heater with
+  OFF. While missing, the test repeats every 60 seconds. Any Firefly DGN frame
+  ends the loss, restores the filter, logs it, and blocks HEAT for 30 seconds.
+- **MCP2515 not ready:** retry every 5 seconds. Show the 250k issue only after
+  the same 60/30 second wait; then set heat off (stops a running heater).
 - **250k comes back:** the bridge resumes. If Firefly says HEAT, wait 30
   seconds of steady Firefly data before sending HEAT. Normal rules still
   apply: OFF gap, 15 seconds between changes, rate limit.
+- **Room/mode timeouts stop heat:** see Rule 9. The last room value is used
+  for up to 60 seconds; mode/setpoint is used for up to 120 seconds. After
+  that, heat goes off and OFF is sent to stop a running heater.
 - **500k controller not ready**, or **another controller is heard on the 500k
   bus** (the factory EasyStart Pro must be off or disconnected during LIVE;
   two controllers cause fault P000342): hold TX and show a 500k issue.
@@ -465,6 +486,13 @@ and compiling, not by running it on a real Firefly and heater.
   shows `LIVE PENDING - TEST STOP`; `livePending` is in `/api/status`.
 - Point 8: Test Live HEAT (and serial `HEAT`) sends the quiet-bus 87 ms 0x60D
   wake burst and the 4-group config set about 2 s after test start.
+- Point 9 / 250k loss (user decision 2026-12-24): whole 250k Firefly loss
+  waits 60 s after GO LIVE (nothing to turn off yet) or 30 s after frames
+  worked, then runs a 12 s MCP accept-all test to look for ANY 250k frames.
+  Any frames = wait longer (60 s, log it). No frames = timeout, stop heater,
+  log it. A 250k loss no longer holds 500k TX at once. Mode/setpoint waits
+  120 s. Room ambient uses last known value from 20 s to 60 s, then stops
+  heat. Every stage logs an error-log entry.
 
 **Decisions made on 2026-12-24 (from the rule review):**
 

@@ -93,10 +93,19 @@ constexpr uint8_t FIREFLY_COOLING_INSTANCES = 3;
 static constexpr bool BRIDGE_FIREFLY_FAN_TO_HEATER_FAN = false;
 
 constexpr uint32_t ROOM_STALE_MS = 20000UL;
+// LIVE room ambient: use the last known value from 20 s up to 60 s, then
+// turn heat off (stops a running heater).
+constexpr uint32_t ROOM_TIMEOUT_MS = 60000UL;
 // Firefly ambient status arrives about every 5 s. Missing about 3 in a row
 // (15 s) during a heat test stops the test with a warning popup.
 constexpr uint32_t TEST_HEAT_ROOM_LOST_MS = 15000UL;
-constexpr uint32_t THERMOSTAT_STALE_MS = 30000UL;
+// LIVE 250k Firefly loss: wait, then test accept-all, then decide.
+constexpr uint32_t LIVE_250K_START_WAIT_MS = 60000UL; // just went LIVE, no Firefly yet
+constexpr uint32_t LIVE_250K_LOSS_WAIT_MS = 30000UL;  // had Firefly frames, now missing
+constexpr uint32_t LIVE_250K_ACCEPT_ALL_MS = 12000UL; // filter-off test window
+constexpr uint32_t LIVE_250K_ANY_WAIT_MS = 60000UL;   // any frames seen: wait longer
+constexpr uint32_t LIVE_250K_RETEST_MS = 60000UL;     // retest while Firefly still missing
+constexpr uint32_t THERMOSTAT_STALE_MS = 120000UL;   // wait longer for mode/setpoint
 constexpr uint32_t CMD_STATUS_SUPPRESS_MS = 500UL;
 
 constexpr uint32_t SETPOINT_SETTLE_MS = 30000UL;
@@ -395,6 +404,13 @@ static bool g_debugMode = true;
 bool g_fireflyTwaiReady = false;   // TWAI driver ready
 uint32_t g_250kRxCount = 0;        // MCP2515 Firefly RX count
 uint32_t g_250kLastRxMs = 0;
+uint32_t g_fireflyDgnLastMs = 0;   // last Firefly DGN frame (any of the 6 DGNs)
+uint32_t g_any250LastMs = 0;       // last 250k frame read in any mode (even standard)
+static bool g_live250AcceptAllActive = false;
+static uint32_t g_live250AcceptAllStartMs = 0;
+static uint32_t g_live250NextTestMs = 0;
+static bool g_live250AnySeen = false;
+static bool g_250StopHeat = false;  // 250k timeout: turn/stay heat off
 uint32_t g_250kLastId = 0;
 RecentFrame g_recent250[RECENT_250K_SLOTS];
 uint8_t g_recent250Head = 0;
@@ -500,6 +516,11 @@ bool controlRoomFresh(uint32_t now) {
   return g_fireflyRoomValid && (now - g_fireflyRoomRxMs) <= ROOM_STALE_MS;
 }
 
+// LIVE may use the last known Firefly ambient value during the grace period.
+bool controlRoomUsable(uint32_t now) {
+  return g_fireflyRoomValid && (now - g_fireflyRoomRxMs) <= ROOM_TIMEOUT_MS;
+}
+
 bool isCoolingActive(uint32_t now) {
   if (g_simCoolingTest) return true;
   for (uint8_t i = 0; i < FIREFLY_COOLING_INSTANCES; ++i) {
@@ -600,6 +621,13 @@ enum ErrorLogId : uint16_t {
   ERR_500K_ISSUE = 4,
   ERR_OTHER = 5,
   ERR_TEST_ROOM_LOST = 6,
+  ERR_250K_FILTER_TEST = 7,
+  ERR_250K_ANY_FRAMES = 8,
+  ERR_250K_NO_FRAMES = 9,
+  ERR_250K_RESTORED = 10,
+  ERR_ROOM_GRACE = 11,
+  ERR_ROOM_TIMEOUT = 12,
+  ERR_THERMOSTAT_TIMEOUT = 13,
 };
 constexpr size_t ERR_LOG_MAX = 100;
 constexpr size_t ERR_DETAIL_MAX = 24;
@@ -636,6 +664,13 @@ const char* errorLogName(uint16_t id) {
     case ERR_500K_ISSUE:     return "500k bus issue";
     case ERR_OTHER:          return "Other error";
     case ERR_TEST_ROOM_LOST: return "Test room ambient lost";
+    case ERR_250K_FILTER_TEST: return "250k filter-off test";
+    case ERR_250K_ANY_FRAMES:  return "250k frames but no Firefly";
+    case ERR_250K_NO_FRAMES:   return "250k bus silent/timeout";
+    case ERR_250K_RESTORED:    return "250k Firefly frames back";
+    case ERR_ROOM_GRACE:       return "Room ambient old, last value";
+    case ERR_ROOM_TIMEOUT:     return "Room ambient timeout, heat off";
+    case ERR_THERMOSTAT_TIMEOUT: return "Mode/setpoint timeout, heat off";
   }
   return "Unknown";
 }
@@ -1130,10 +1165,11 @@ bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut)
   const bool thermostatFresh = g_thermostatValid &&
                                (now - g_lastThermostatRxMs) <= THERMOSTAT_STALE_MS;
   if (!thermostatFresh) return false;
+  if (g_250StopHeat) return false;
   const uint8_t effMode = g_offHoldActive ? RVC_MODE_HEAT : g_fireflyDesiredMode;
   if (effMode != RVC_MODE_HEAT) return false;
   if (isCoolingActive(now)) return false;
-  if (!controlRoomFresh(now)) return false;
+  if (!controlRoomUsable(now)) return false;
   if (!g_hasFireflySetpoint) return false;
   if (g_heatBlockUntilMs != 0 && static_cast<int32_t>(now - g_heatBlockUntilMs) < 0) return false;
   // Setpoint is in 30 s hold and HEAT is not running: stay OFF, do not start
@@ -1267,7 +1303,7 @@ bool serviceTestWakeBurst() {
 // changes only when the next burst starts. If the Firefly room is stale,
 // send FE FF ("not available"), never a stale value as fresh.
 uint16_t liveRoomWord(uint32_t nowMs) {
-  if (!controlRoomFresh(nowMs)) return 0xFFFE;
+  if (!controlRoomUsable(nowMs)) return 0xFFFE;
   if (g_latchedRoomRaw == 0 || g_latchedRoomRaw == 0xFFFE) return g_fireflyRoomRaw;
   return g_latchedRoomRaw;
 }
@@ -1742,6 +1778,11 @@ void startLiveRun(bool restored) {
   g_liveIdleSinceMs = now;
   g_liveColdStart = !heaterStatusHeard(now, HEATER_STALE_MS);
   g_cmdRunLatch = false;
+  g_live250AcceptAllActive = false;
+  g_live250AcceptAllStartMs = 0;
+  g_live250NextTestMs = 0;
+  g_live250AnySeen = false;
+  g_250StopHeat = false;
   g_activeSetpointF = g_fireflySetpointF;
   g_pendingSetpointF = g_fireflySetpointF;
   g_setpointHoldActive = false;
@@ -2028,7 +2069,8 @@ bool mcpInitOn(MCP2515& dev, bool filtered) {
                   clock, mcpErrorName(r), afterMode);
     return false;
   }
-  Serial.printf("[MCP MODE] NORMAL (RX-only, filters active) at %lu Hz SPI\n", clock);
+  Serial.printf("[MCP MODE] NORMAL (RX-only, %s) at %lu Hz SPI\n",
+                filtered ? "filters active" : "accept-all", clock);
   mcpLogLive(clock, "init-OK");
   g_mcpConfigured = true;
   return true;
@@ -2101,6 +2143,10 @@ void serviceLiveIssues(uint32_t now) {
     g_issue500 = false;
     g_issue250Msg[0] = '\0';
     g_issue500Msg[0] = '\0';
+    g_live250AcceptAllActive = false;
+    g_live250NextTestMs = 0;
+    g_live250AnySeen = false;
+    g_250StopHeat = false;
     return;
   }
   if (g_forceOffActive) {
@@ -2122,18 +2168,87 @@ void serviceLiveIssues(uint32_t now) {
     SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
     mcpInitAny(true);
   }
+  // Firefly DGN frames are what LIVE needs. If none arrived since GO LIVE,
+  // wait START_WAIT; if they worked and stopped, wait LOSS_WAIT. After that
+  // show the issue and switch the MCP2515 to accept-all for a short test to
+  // see if ANY 250k frames exist. Log every stage.
+  const bool hadFireflySinceLive = (g_fireflyDgnLastMs != 0) &&
+                                   (static_cast<int32_t>(g_fireflyDgnLastMs - g_liveStartMs) >= 0);
+  const uint32_t lastFfMs = hadFireflySinceLive ? g_fireflyDgnLastMs : g_liveStartMs;
+  const uint32_t ffMissingMs = now - lastFfMs;
+  const uint32_t ffWaitMs = hadFireflySinceLive ? LIVE_250K_LOSS_WAIT_MS : LIVE_250K_START_WAIT_MS;
   if (!g_mcpConfigured) {
-    i250 = true;
-    snprintf(m250, sizeof(m250), "MCP2515 not ready (250k bus)");
-  } else if (g_250kRxCount == 0) {
-    // Give the 250k side 5 s after GO LIVE / boot for its first frames.
-    if (now - g_liveStartMs >= HEATER_STALE_MS) {
+    if (ffMissingMs >= ffWaitMs) {
       i250 = true;
-      snprintf(m250, sizeof(m250), "No 250k Firefly frames for 5 s or more");
+      snprintf(m250, sizeof(m250), "MCP2515 not ready (250k bus) for %lu s",
+               static_cast<unsigned long>(ffMissingMs / 1000));
+      if (!g_250StopHeat) {
+        g_250StopHeat = true;
+        logError(ERR_250K_NO_FRAMES, "MCP not ready; stop heater");
+      }
     }
-  } else if ((now - g_250kLastRxMs) > HEATER_STALE_MS) {
+  } else if (ffMissingMs < ffWaitMs) {
+    // Firefly frames arrived or still inside the wait. Restore filter if an
+    // accept-all test was running.
+    if (g_live250AcceptAllActive) {
+      mcpInitOn(*can, true);
+      g_live250AcceptAllActive = false;
+      logError(ERR_250K_RESTORED, "Firefly frames back; filter restored");
+    }
+    g_live250NextTestMs = 0;
+    g_live250AnySeen = false;
+    g_250StopHeat = false;
+  } else {
     i250 = true;
-    snprintf(m250, sizeof(m250), "No 250k Firefly frames for 5 s or more");
+    if (g_live250AcceptAllActive) {
+      if (now - g_live250AcceptAllStartMs >= LIVE_250K_ACCEPT_ALL_MS) {
+        const bool anyFrame = (g_any250LastMs >= g_live250AcceptAllStartMs);
+        if (!mcpInitOn(*can, true)) g_mcpConfigured = false;
+        g_live250AcceptAllActive = false;
+        if (anyFrame) {
+          g_live250AnySeen = true;
+          g_live250NextTestMs = now + LIVE_250K_ANY_WAIT_MS;
+          logError(ERR_250K_ANY_FRAMES, "250k bus has frames, no Firefly");
+          snprintf(m250, sizeof(m250), "250k bus has frames but no Firefly frames for %lu s",
+                   static_cast<unsigned long>(ffMissingMs / 1000));
+        } else {
+          g_live250NextTestMs = now + LIVE_250K_RETEST_MS;
+          logError(ERR_250K_NO_FRAMES, "250k bus silent in accept-all; stop heater");
+          g_250StopHeat = true;
+          snprintf(m250, sizeof(m250), "250k bus has no frames (accept-all) for %lu s; heater stop",
+                   static_cast<unsigned long>(ffMissingMs / 1000));
+        }
+      } else {
+        snprintf(m250, sizeof(m250), "No Firefly frames for %lu s; accept-all test running",
+                 static_cast<unsigned long>(ffMissingMs / 1000));
+      }
+    } else if (g_live250NextTestMs == 0 || now >= g_live250NextTestMs) {
+      if (mcpInitOn(*can, false)) {
+        g_live250AcceptAllActive = true;
+        g_live250AcceptAllStartMs = now;
+        logError(ERR_250K_FILTER_TEST, "No Firefly frames; accept-all test 12 s");
+        snprintf(m250, sizeof(m250), "No Firefly frames for %lu s; accept-all test running",
+                 static_cast<unsigned long>(ffMissingMs / 1000));
+      } else {
+        g_mcpConfigured = false;
+        snprintf(m250, sizeof(m250), "MCP2515 filter switch failed (250k bus)");
+      }
+    } else {
+      snprintf(m250, sizeof(m250), "No Firefly frames for %lu s",
+               static_cast<unsigned long>(ffMissingMs / 1000));
+    }
+  }
+  // Last known room ambient value is used up to ROOM_TIMEOUT_MS, then heat off.
+  if (g_fireflyRoomValid) {
+    const uint32_t roomAge = now - g_fireflyRoomRxMs;
+    if (roomAge > ROOM_STALE_MS && roomAge <= ROOM_TIMEOUT_MS) {
+      logError(ERR_ROOM_GRACE, "Room ambient old; using last value");
+    } else if (roomAge > ROOM_TIMEOUT_MS) {
+      logError(ERR_ROOM_TIMEOUT, "Room ambient missing 60 s; heat off");
+    }
+  }
+  if (g_thermostatValid && (now - g_lastThermostatRxMs) > THERMOSTAT_STALE_MS) {
+    logError(ERR_THERMOSTAT_TIMEOUT, "Mode/setpoint missing 120 s; heat off");
   }
   // 500k side: retry TWAI install every 5 s if the driver is not ready.
   if (!g_fireflyTwaiReady && now - g_lastTwaiRetryMs >= 5000) {
@@ -2153,7 +2268,9 @@ void serviceLiveIssues(uint32_t now) {
     snprintf(m500, sizeof(m500), "Another controller is sending on the 500k heater bus. Turn off the EasyStart Pro.");
   }
   // A silent heater while off is normal. Only wake it when it is needed.
-  const bool canTx = !i250 && !hold500;
+  // A 250k loss does not hold 500k TX: keep sending OFF/HEAT with last known
+  // values until the room/thermostat/bus timeout stops the heater.
+  const bool canTx = !hold500;
   // Wake answer needs a fresh 0x2C4 heater status, not 0x625 alone.
   const bool resp = heaterStatusHeard(now, HEATER_STALE_MS);
   bool wantHeat = false;
@@ -2201,7 +2318,7 @@ void serviceLiveIssues(uint32_t now) {
     g_liveOffSinceMs = now;
     Serial.println("[LIVE] 250k Firefly frames are back. HEAT delayed 30 s.");
   }
-  const bool holdNow = i250 || hold500;
+  const bool holdNow = hold500;
   if (holdNow && !g_liveHold) {
     // Enter wait: send nothing. Drop queued frames and clear the TWAI driver so
     // no frame keeps retrying. Both controllers still listen in NORMAL mode.
@@ -2250,7 +2367,7 @@ void serviceLiveSleep(uint32_t now) {
   const bool wantHeat = liveBridgeWantsHeat(now, &spRaw, &roomRaw);
   const bool thermostatFresh = g_thermostatValid &&
                                (now - g_lastThermostatRxMs) <= THERMOSTAT_STALE_MS;
-  const bool fireflyAsksHeat = thermostatFresh && g_fireflyDesiredMode == RVC_MODE_HEAT;
+  const bool fireflyAsksHeat = thermostatFresh && g_fireflyDesiredMode == RVC_MODE_HEAT && !g_250StopHeat;
   const bool sleepOk = !g_forceOffActive && !g_liveHold && !g_wakeActive &&
                        !g_liveHeatOn && !wantHeat && !fireflyAsksHeat &&
                        !g_initGroupActive && g_bootBurstLeft == 0 &&
@@ -2640,6 +2757,9 @@ void processFireflyMcpMessage(const can_frame& f, uint32_t now) {
   g_lastCanRxMs = now;
   recordRecent250(canId, f.can_dlc, f.data, now);
   const uint32_t dgn = (canId >> 8) & 0x3FFFFUL;
+  for (uint8_t i = 0; i < 6; ++i) {
+    if (dgn == FIREFLY_FILTER_DGNS[i]) { g_fireflyDgnLastMs = now; break; }
+  }
 
   if (dgn == DGN_THERMOSTAT_AMBIENT_STATUS) {
     // Real capture: DGN 0x1FF9C, data[0]=instance (1=zone, 2=unused sensor),
@@ -2673,6 +2793,7 @@ void pollFireflyMcp2515(uint32_t now) {
   uint8_t drained = 0;
   while (drained < 32 && can->checkReceive()) {
     if (can->readMessage(&f) != MCP2515::ERROR_OK) break;
+    g_any250LastMs = now; // any frame on 250k, even standard or foreign ID
     processFireflyMcpMessage(f, now);
     drained++;
     if (g_debugMode && g_mcpListening) {
@@ -3051,6 +3172,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
       g_liveHeatOn = false;
       g_liveSleeping = false;
       g_liveSchedInit = false;
+      g_live250AcceptAllActive = false;
+      g_live250AcceptAllStartMs = 0;
+      g_live250NextTestMs = 0;
+      g_live250AnySeen = false;
+      g_250StopHeat = false;
       g_activeSetpointF = g_fireflySetpointF;
       g_pendingSetpointF = g_fireflySetpointF;
       g_setpointHoldActive = false;
