@@ -23,9 +23,9 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after common test-page controls and LIVE test-button lockout):
-ESP32-S3 flash 1082359 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
-1184073 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
+Latest builds on 2026-12-25 (after excluding FORCE HEATER OFF from test rules):
+ESP32-S3 flash 1082343 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
+1184037 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
 COM5 holds the earlier review-items-1-20 build (1075591 bytes), flashed on
 2026-12-25.** The new build with both 500k tests is NOT flashed yet. Live CAN
 testing is still pending.
@@ -75,6 +75,7 @@ the Firefly command test, then evaluate all results.
 - `/test-500k` — 500k heater test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Listen 500k only (10 s, no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge** (a test too). Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`).
 - Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `listen500`, `heatTestRunning`, `stopping`), only Stop all tests stays enabled (plus Heat OFF while live heat runs on the 500k page). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out. When the bridge is stopped, they are enabled and back to normal color.
 - Bridge ON/OFF: Home, Bridge and both test pages use the same button labels and states: **GO LIVE** (green) when stopped, **STOP LIVE BRIDGE** (red) when LIVE, with the same STOP LIVE popup. Stop all tests is common on both test pages and sends no frame for non-heat tests.
+- **FORCE HEATER OFF** is an emergency button on the Bridge page, not a test. It is excluded from all test rules: it stays enabled while LIVE and during tests, and test gating never blocks it.
 - Two stop versions: **Stop all tests** stops any test, and **STOP LIVE** stops the LIVE bridge. Other stop-like choices (silent choice in the STOP LIVE popup, FORCE HEATER OFF, GO LIVE's stop-heat-test choice, Heat OFF command, old serial names) are explained in Rule 15 of `BRIDGE_RULES.md`.
 - Stop behavior: Stop all works on every test (old, new, and later ones). For a heat test it sends OFF + heartbeat until the heater reports plain IDLE (7 min limit); other tests stop with no frame, including `listen500`. If an OFF shutdown or FORCE OFF is already running, Stop all keeps that safety shutdown running and says so; `STOP_BRIDGE_SILENT` stops at once with no frame. The old Yes/No popup is removed. The four pages' STOP LIVE buttons open a 3-choice popup (Cancel / Stop silently (NO OFF) / Stop + send OFF) when the heater may be running; `STOP_BRIDGE` is the command and `STOP_BRIDGE_SILENT` is manual-only.
 - "No frame ACK": every 500k test frame sent outside LIVE is ACK-checked in `pumpTx()` (4 ms wait). A missing ACK shows the common popup titled "No frame ACK" on `/test-500k` and prints `[NO ACK] ...` on serial, but the frame is still sent. Status JSON field `noAckSeq`. LIVE traffic is not checked; `mcp_loopback` is internal loopback (no ACK). The `burst500` test sends 0x60D flat out for 87 ms with no OFF/config/heat, then checks the TWAI counters for the whole burst; no ACK raises `noAckSeq` and shows FAIL.

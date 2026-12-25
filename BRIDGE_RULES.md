@@ -329,7 +329,7 @@ quiet and resets the CAN hardware.
 
 Every test must give a plain result sentence in the UI (Last Test Result on both test pages, via `lastTestMsg`) and print a plain result on serial when DEBUG is ON. This covers old tests, new tests, and later tests.
 
-Test pages must share the same top controls: **Stop all tests** and the Bridge ON/OFF button (**GO LIVE** green when stopped, **STOP LIVE BRIDGE** red when LIVE, same popup on Home, Bridge and both test pages). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out; when stopped, they are enabled and back to normal color; during a running test, Stop all tests stays enabled. **temp-only-bridge is a test**: it is blocked while LIVE, disabled on the 500k page while LIVE, and Stop all tests clears its queued frame.
+Test pages must share the same top controls: **Stop all tests** and the Bridge ON/OFF button (**GO LIVE** green when stopped, **STOP LIVE BRIDGE** red when LIVE, same popup on Home, Bridge and both test pages). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out; when stopped, they are enabled and back to normal color; during a running test, Stop all tests stays enabled. **temp-only-bridge is a test**: it is blocked while LIVE, disabled on the 500k page while LIVE, and Stop all tests clears its queued frame. **FORCE HEATER OFF is an emergency button, not a test**: it is excluded from every test rule. It stays enabled while LIVE, during tests, and during a stop sequence; test gating never blocks it; it does not write Last Test Result. Its own behavior is Rule 19.
 
 There are only two stop versions:
 1. **Stop all tests / `stop_all`** stops any test: old tests, new tests (`burst500`,
@@ -455,6 +455,9 @@ When the user presses GO LIVE:
 
 ## Rule 19 — Force OFF button
 
+- **FORCE HEATER OFF is an emergency button, not a test.** It is excluded
+  from all test rules (not disabled by LIVE, tests, or a stop sequence; not
+  part of test gating; no Last Test Result).
 - The Bridge page always shows **FORCE HEATER OFF**, whether LIVE is on or
   not. Use it when the heater was left running and you do not know why.
 - When the bridge is LIVE, the button opens a popup with three choices:

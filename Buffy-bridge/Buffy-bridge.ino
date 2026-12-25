@@ -3181,8 +3181,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
       (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" || cmdWord == "listen250k" || cmdWord == "listen250kf" ||
        cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" || cmdWord == "send_off" || cmdWord == "test_off" ||
        cmdWord == "test_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
-       cmdWord == "hello" || cmdWord == "off" || cmdWord == "force_off" || cmdWord == "force_off_stop" ||
+       cmdWord == "hello" || cmdWord == "off" ||
        cmdWord == "golive")) {
+    // FORCE HEATER OFF (force_off / force_off_stop) is an emergency button,
+    // not a test. It is excluded from test rules and is never blocked here.
     serialPrint("[TEST] Blocked: a stop (OFF) sequence is in progress. Wait for the heater to report IDLE.");
     serialPrint("[SERIAL] ok=0");
     return;
