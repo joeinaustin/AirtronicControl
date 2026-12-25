@@ -1859,8 +1859,14 @@ void printStatus() {
                 static_cast<unsigned long>(g_500kTxCount),
                 static_cast<unsigned long>(g_txFailedCount),
                 static_cast<unsigned long>(rx_overflows));
-  Serial.printf("STATUS ffMode=%s ffSpF=%u roomFresh=%d roomF=%.1f last250kId=0x%05X cool=%d coolSim=%d errTotal=%lu errRep=%lu\n",
-                modeText(g_fireflyDesiredMode), g_fireflySetpointF,
+  const uint16_t ffSpReq = g_fireflyRequestedSetpointValid ? g_fireflyRequestedSetpointF : g_fireflySetpointF;
+  const int ffSpOor = (g_hasFireflySetpoint && g_fireflyRequestedSetpointValid &&
+                       g_fireflyRequestedSetpointF != g_fireflySetpointF) ? 1 : 0;
+  Serial.printf("STATUS ffMode=%s ffSpF=%u ffSpReq=%u ffSpOor=%d livePending=%d liveSleep=%d testWarnSeq=%lu mcpListening=%d mcpFiltered=%d roomFresh=%d roomF=%.1f last250kId=0x%05X cool=%d coolSim=%d errTotal=%lu errRep=%lu\n",
+                modeText(g_fireflyDesiredMode), g_fireflySetpointF, ffSpReq, ffSpOor,
+                g_pendingLiveAfterTestStop ? 1 : 0, g_liveSleeping ? 1 : 0,
+                static_cast<unsigned long>(g_testWarnSeq),
+                g_mcpListening ? 1 : 0, g_mcpFiltered ? 1 : 0,
                 controlRoomFresh(now) ? 1 : 0,
                 g_fireflyRoomValid ? (static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f : -1.0f,
                 g_250kLastId,
@@ -2994,19 +3000,33 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "help") {
     if (serialSource) {
       Serial.println("=== Kilo-Bridge Serial Commands ===");
-      Serial.println("DEBUG ON/OFF        - Toggle serial debug mode");
-      Serial.println("STATUS              - Full bridge status");
-      Serial.println("FRAMES 250K         - Dump recent 250k MCP2515 Firefly frames");
-      Serial.println("FRAMES RX           - Dump recent 250k RX frames");
-      Serial.println("GO LIVE / GOLIVE    - Activate continuous bridge TX (500k heater)");
-      Serial.println("PAUSE / STOP        - Return to passive listen (zero TX)");
-      Serial.println("MCP TEST            - 15s MCP2515 init/recovery test (web: /test-250k)");
-      Serial.println("HELLO               - TWAI wake/init burst (500k heater)");
-      Serial.println("HEAT                - Start 500k heat run at 80 F (needs fresh Firefly ambient)");
-      Serial.println("OFF / STOP          - Stop heater (500k OFF)");
+      Serial.println("KILOVER             - Show firmware version");
+      Serial.println("DEBUG ON/OFF        - Show or set serial debug mode (default ON, saved in NVS)");
+      Serial.println("STATUS              - Full bridge status (includes ffSpReq, ffSpOor, livePending)");
+      Serial.println("SELFTEST            - Built-in checks of clamp limits and rule timers (no TX)");
+      Serial.println("ERRLOG              - Show persistent error log (100 entries max)");
+      Serial.println("ERRCLEAR            - Clear persistent error log");
+      Serial.println("FRAMES 250K / RX    - Dump recent 250k MCP2515 Firefly frames");
+      Serial.println("LISTEN250KF         - Listen 250k Firefly IDs only (filter active, no TX)");
+      Serial.println("LISTEN250K          - Listen 250k all IDs (accept-all test, no TX)");
+      Serial.println("MCP TEST            - 15 s MCP2515 init/recovery test (no bus TX)");
+      Serial.println("MCP LOOPBACK        - MCP2515 internal loopback test (no bus TX)");
+      Serial.println("STOP_ALL            - Stop tests/listening, no stop frame sent");
+      Serial.println("STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX)");
+      Serial.println("HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX)");
+      Serial.println("TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX)");
+      Serial.println("SEND_OFF            - Queue 500k OFF command group (TX)");
+      Serial.println("FORCE_OFF           - Start OFF-until-idle sequence (TX)");
+      Serial.println("FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)");
+      Serial.println("TEST_HEAT [F]       - Start 500k heat test at F (TX; needs heater IDLE + fresh ambient)");
+      Serial.println("TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)");
       Serial.println("TEST COOL ON/OFF    - Toggle simulated AC cooling");
+      Serial.println("GO LIVE / GOLIVE    - Start LIVE bridge (500k TX; tests disabled)");
+      Serial.println("PAUSE               - Stop LIVE/tests and return to passive listen (zero TX)");
+      Serial.println("OFF                 - Stop HELLO/HEAT sequence");
+      Serial.println("HELLO / HEAT        - Legacy 500k wake / heat commands (TX)");
       Serial.println("NEXT / PREV         - Advance/retreat commissioning step");
-      Serial.println("CLEAR               - Clear frame buffers");
+      Serial.println("CLEAR               - Clear recent 250k frame buffers");
       Serial.println("RESET               - Reset bridge to passive listen");
     }
     return;
@@ -3019,6 +3039,46 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "status") {
     printStatus();
+    return;
+  }
+
+  if (cmdWord == "selftest") {
+    uint16_t pass = 0;
+    uint16_t fail = 0;
+    auto check = [&](const char* name, bool ok) {
+      if (ok) pass++; else fail++;
+      Serial.printf("[SELFTEST] %s %s\n", ok ? "PASS" : "FAIL", name);
+    };
+    check("setpoint range 57-97F", OEM_MIN_SETPOINT_F == 57 && OEM_MAX_SETPOINT_F == 97);
+    check("heater raw range 140-360", MIN_HEATER_SETPOINT_RAW == 140 && MAX_HEATER_SETPOINT_RAW == 360);
+    check("raw clamp low 40F->140", fahrenheitToHeaterSetpointRaw(40) == 140);
+    check("raw 57F->140", fahrenheitToHeaterSetpointRaw(57) == 140);
+    check("raw 75F->239", fahrenheitToHeaterSetpointRaw(75) == 239);
+    check("raw 97F->360", fahrenheitToHeaterSetpointRaw(97) == 360);
+    check("raw clamp high 110F->360", fahrenheitToHeaterSetpointRaw(110) == 360);
+    check("firefly clamp -20C->45F", celsiusToClampedFahrenheit(-20.0f) == 45);
+    check("firefly clamp 50C->99F", celsiusToClampedFahrenheit(50.0f) == 99);
+    check("room stale 20s", ROOM_STALE_MS == 20000UL);
+    check("room timeout 60s", ROOM_TIMEOUT_MS == 60000UL);
+    check("thermostat stale 120s", THERMOSTAT_STALE_MS == 120000UL);
+    check("test room lost 15s", TEST_HEAT_ROOM_LOST_MS == 15000UL);
+    check("OFF settle 15s", OFF_SETTLE_MS == 15000UL);
+    check("setpoint settle 30s", SETPOINT_SETTLE_MS == 30000UL);
+    check("250k start wait 60s", LIVE_250K_START_WAIT_MS == 60000UL);
+    check("250k loss wait 30s", LIVE_250K_LOSS_WAIT_MS == 30000UL);
+    check("250k accept-all 12s", LIVE_250K_ACCEPT_ALL_MS == 12000UL);
+    check("250k any wait 60s", LIVE_250K_ANY_WAIT_MS == 60000UL);
+    check("250k retest 60s", LIVE_250K_RETEST_MS == 60000UL);
+    check("idle sleep 10s", LIVE_IDLE_SLEEP_MS == 10000UL);
+    check("init delay 2s", LIVE_INIT_DELAY_MS == 2000UL);
+    check("wake burst 87ms", LIVE_WAKE_BURST_US == 87000UL);
+    check("error log cap 100", ERR_LOG_MAX == 100);
+    check("error rate limit 60s", ERR_RATE_LIMIT_MS == 60000UL);
+    check("error names set", strcmp(errorLogName(ERR_SETPOINT_RANGE), "Setpoint out of range") == 0 &&
+                              strcmp(errorLogName(ERR_ROOM_TIMEOUT), "Room ambient timeout, heat off") == 0 &&
+                              strcmp(errorLogName(ERR_THERMOSTAT_TIMEOUT), "Mode/setpoint timeout, heat off") == 0);
+    Serial.printf("[SELFTEST] SUMMARY pass=%u fail=%u\n", static_cast<unsigned>(pass), static_cast<unsigned>(fail));
+    serialPrint(fail == 0 ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
   }
 
