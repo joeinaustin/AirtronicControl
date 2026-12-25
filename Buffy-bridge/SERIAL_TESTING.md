@@ -14,7 +14,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Buffy-bridge\test_serial
 
 The script saves the raw serial log to `Buffy-bridge/SERIAL_TEST_LAST_RUN.log` and exits 1 if any check fails. It collects serial output continuously while it waits; lines are not discarded.
 
-When DEBUG is ON (default), results of tests and commands started from the web UI also print on serial with `[SERIAL] ok=...` and `[TEST ...]` lines. So one serial monitor shows the result of every button test (old tests, `burst500`, `listen500`, stops, and async results like `[MCP TEST]`/`[TEST LISTEN500]`). With DEBUG OFF, web-triggered output is not printed on serial.
+When DEBUG is ON (default), results of tests and commands started from the web UI also print on serial with `[SERIAL] ok=...` and `[TEST ...]` lines. So one serial monitor shows the result of every button test (old tests, `burst500`, `listen500`, stops, and async results like `[MCP TEST]`/`[TEST LISTEN500]`). Every test also stores a plain result sentence (`lastTestMsg`) and the UI shows it in Last Test Result on both test pages. With DEBUG OFF, web-triggered output is not printed on serial.
 
 Default run sends no CAN frame. It resets the board once, sets `DEBUG ON`, waits for passive/idle before the cleanup reset, and restores `DEBUG ON` and passive listen at the end.
 

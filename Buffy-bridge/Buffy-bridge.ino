@@ -488,6 +488,17 @@ void setActionMsg(const char* msg) {
   Serial.printf("[UI] %s\n", g_lastActionMsg);
 }
 
+// One plain result sentence for every test. UI shows it in Last Test Result.
+void setTestResult(const char* cmd, bool ok, const char* fmt, ...) {
+  snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "%s", cmd);
+  g_lastTestOk = ok;
+  g_lastTestMs = millis();
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(g_lastTestMsg, sizeof(g_lastTestMsg), fmt, args);
+  va_end(args);
+}
+
 bool rvcTempValid(uint16_t raw) {
   return raw >= 7000U && raw <= 11500U;
 }
@@ -2791,6 +2802,7 @@ void serviceMcpTest(uint32_t now) {
                     static_cast<unsigned long>(g_mcpTestAttempts), g_mcpTestRecovery,
                     g_mcpTestComms, g_mcpTestCanStat, g_mcpTestEflg);
     }
+    setTestResult("mcp_test", ok, "%s", g_mcpTestMsg);
     if (!g_liveMode && !g_mcpListening) mcpResetToIdle();
     return;
   }
@@ -3668,6 +3680,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "mcp_loopback") {
     char lb[160];
     bool ok = mcpRunLoopback(lb, sizeof(lb));
+    setTestResult("mcp_loopback", ok, "%s", lb);
     serialPrint(lb);
     serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
@@ -3676,9 +3689,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "hb500") {
     if (g_liveMode) { serialPrint("[TEST HB500] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
     queueHeartbeat();
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "hb500");
-    g_lastTestOk = true;
-    g_lastTestMs = millis();
+    setTestResult("hb500", true, "Queued one 0x60D heartbeat frame on the 500k heater bus. No OFF was sent.");
     setActionMsg("Queued 0x60D heartbeat on 500k heater bus.");
     serialPrint("[TEST HB500] ok=1 queued 0x60D heartbeat");
     serialPrint("[SERIAL] ok=1");
@@ -3690,9 +3701,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // Bus wakeup frame: one 0x60D heartbeat-style wake frame (same frame as
     // queueHeartbeat). This button does not send OFF or an init burst.
     queueHeartbeat();
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "wake500");
-    g_lastTestOk = true;
-    g_lastTestMs = millis();
+    setTestResult("wake500", true, "Queued one 0x60D wake frame (heartbeat) on the 500k heater bus. No OFF was sent.");
     setActionMsg("Queued 0x60D wakeup frame on 500k heater bus.");
     serialPrint("[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).");
     serialPrint("[SERIAL] ok=1");
@@ -3804,9 +3813,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
     mcpResetToIdle();
     if (heatRunning) {
       beginStopping("operator stop all");
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "%s", sendOff ? "stop_all_and_off" : "stop_all");
-      g_lastTestOk = true;
-      g_lastTestMs = millis();
+      setTestResult(sendOff ? "stop_all_and_off" : "stop_all", true,
+                    sendOff ? "Heat test stopped. Queued the 500k OFF stop frame and keep sending OFF until the heater reports IDLE."
+                            : "Heat test stopped. Sending OFF until the heater reports IDLE.");
       setActionMsg("Heat test stopped. Sending OFF until the heater reports IDLE.");
       serialPrint("[STOP ALL] OK: heat test stopped. Sending OFF until heater reports IDLE (normal shutdown).");
       serialPrint("[SERIAL] ok=1");
@@ -3822,13 +3831,12 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // No-heat tests stopped: no frame. (stop_all_and_off keeps its old one-shot
     // OFF probe for direct API use.)
     if (sendOff) queueCommandGroup(false, 0, 0);
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "%s", sendOff ? "stop_all_and_off" : "stop_all");
-    g_lastTestOk = true;
-    g_lastTestMs = millis();
     if (sendOff) {
+      setTestResult("stop_all_and_off", true, "Stopped all tests and queued the 500k OFF stop frame.");
       setActionMsg("Stopped all tests and sent the 500k stop (OFF) frame.");
       serialPrint("[STOP ALL] OK: stopped all tests and queued the 500k stop (OFF) frame.");
     } else {
+      setTestResult("stop_all", true, any ? "Stopped all tests. No frame was sent." : "Nothing was running. All tests are stopped.");
       setActionMsg(any ? "Stopped all tests and listening. No frame was sent." : "Nothing was running. All tests are stopped.");
       serialPrint(any ? "[STOP ALL] OK: stopped all tests and listening. No frame sent." : "[STOP ALL] OK: nothing was running. All tests are stopped.");
     }
@@ -3846,9 +3854,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       queueCommandGroup(false, 0, 0);
     }
     g_simCoolingTest = false;
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "send_off");
-    g_lastTestOk = true;
-    g_lastTestMs = millis();
+    setTestResult("send_off", true, "Queued the 500k OFF command (0x54 OFF plus config frames).");
     setActionMsg("Queued 500k OFF command (0x54 OFF + config).");
     serialPrint("[SEND OFF] OK: queued 0x54 OFF command.");
     serialPrint("[SERIAL] ok=1");
@@ -3874,9 +3880,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     } else {
       queueCommandGroup(false, 0, 0);
     }
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "test_off");
-    g_lastTestOk = true;
-    g_lastTestMs = millis();
+    setTestResult("test_off", true, "Queued the 500k OFF probe and stopped all tests and listening.");
     setActionMsg("Queued 500k OFF probe; all tests and listening stopped.");
     serialPrint("[TEST OFF] OK: queued OFF probe; all tests and listening stopped.");
     serialPrint("[SERIAL] ok=1");
@@ -3924,12 +3928,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_phase = BridgePhase::STEP_LIVE_TEST;
     startTestHeaterTraffic(now);
     if (!g_testWakeBurstActive) queueCommandGroup(true, setpointRaw, g_fireflyRoomRaw);
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "test_heat");
-    g_lastTestOk = true;
-    g_lastTestMs = millis();
     float roomF = static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f;
     roomF = roomF * 9.0f / 5.0f + 32.0f;
     float spF = static_cast<float>(g_heatSetpointF);
+    setTestResult("test_heat", true, "Heat test started at %.0f F with ambient %.1f F. It runs until OFF, STOP_BRIDGE, or a safety stop.", spF, roomF);
     serialPrintf("[TEST HEAT] ok=1 queued HEAT command setpoint=%.1fF ambient=%.1fF (continuous until OFF/STOP_BRIDGE)", spF, roomF);
     setActionMsg("Test HEAT running — continuous heat + ambient forwarding until OFF/STOP_BRIDGE.");
     serialPrint("[SERIAL] ok=1");
@@ -3955,11 +3957,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
         0xFE, 0xFF, 0xFE, 0xFF,
         static_cast<uint8_t>(room & 0xFF), static_cast<uint8_t>(room >> 8), 0xFE, 0xFF};
     enqueue(0x54, cmd, 8, "0x54 TEMP-ONLY");
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "temp-only-bridge");
-    g_lastTestOk = true;
-    g_lastTestMs = now;
     float roomF = static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f;
     roomF = roomF * 9.0f / 5.0f + 32.0f;
+    setTestResult("temp-only-bridge", true, "Forwarded Firefly ambient %.1f F to the 500k heater in one 0x54 temp-only frame. No heat command was sent.", roomF);
     serialPrintf("[TEMP-ONLY-BRIDGE] ok=1 forwarded 250k ambient %.1f F to 500k heater room bytes", roomF);
     setActionMsg("Temp-only bridge: forwarded Firefly ambient to 500k heater.");
     serialPrint("[SERIAL] ok=1");
@@ -3984,6 +3984,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = true;
     g_mcpFiltered = false;
+    setTestResult("listen250k", true, "Listening on the 250k bus for all IDs (no TX). Use Stop all to end.");
     serialPrintf("[LISTEN250K] OK: listening on 250k for all IDs (rx250=%lu)", static_cast<unsigned long>(g_250kRxCount));
     serialPrint("[SERIAL] ok=1");
     return;
@@ -4008,6 +4009,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     g_mcpListening = true;
     g_mcpFiltered = true;
+    setTestResult("listen250kf", true, "Listening on the 250k bus for Firefly IDs only (no TX). Use Stop all to end.");
     serialPrintf("[LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=%lu)", static_cast<unsigned long>(g_250kRxCount));
     serialPrint("[SERIAL] ok=1");
     return;
@@ -4255,6 +4257,7 @@ void handleAction() {
   if (cmd == "mcp_loopback") {
     char lb[160];
     bool ok = mcpRunLoopback(lb, sizeof(lb));
+    setTestResult("mcp_loopback", ok, "%s", lb);
     if (g_debugMode) Serial.printf("[WEB LOOPBACK] ok=%d %s\n", ok ? 1 : 0, lb);
     sendActionJson(ok, lb);
     return;
@@ -5204,6 +5207,7 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <button id="listen250kfBtn" class="btn-sec" onclick="act('listen250kf')">Listen 250k Filtered (Firefly IDs Only)</button>
   <button id="listen250kBtn" class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
   <div id="cmdResult250k" class="result none">No command sent yet.</div>
+  <div id="testResult250k" class="result none">No test run yet.</div>
   <div id="mcpTestResult" class="result none">No test run yet.</div>
   <div id="mcpTestLog" style="margin-top:8px;font-size:12px;opacity:.8"></div>
   <div>Comms: <span id="mcpTestComms">-</span> CANSTAT: <span id="mcpTestCanStat">0x00</span> EFLG: <span id="mcpTestEflg">0x00</span></div>
@@ -5484,6 +5488,21 @@ async function runMcpTest(){
     el('mcpTestComms').textContent = s.mcpTestComms || '-';
     el('mcpTestCanStat').textContent = '0x' + (s.mcpTestCanStat||0).toString(16).toUpperCase().padStart(2,'0');
     el('mcpTestEflg').textContent = '0x' + (s.mcpTestEflg||0).toString(16).toUpperCase().padStart(2,'0');
+
+    const tr = el('testResult250k');
+    if(tr){
+      if(hasAge(s.ageTestMs)){
+        const ok = s.lastTestOk === 'true';
+        const names = {'mcp_test':'MCP2515 self-test (15 s)','mcp_loopback':'MCP2515 loopback','listen250k':'250k listen (all IDs)','listen250kf':'250k listen (Firefly IDs only)','stop_all':'Stop all','stop_all_and_off':'Stop all + OFF probe'};
+        const nm = names[s.lastTestCmd] || s.lastTestCmd;
+        const detail = cleanMsg(s.lastTestMsg || '').replace(/^(PASS|FAIL)\s*[:—-]?\s*/, '');
+        tr.className = 'result ' + (ok ? 'ok' : 'bad');
+        tr.textContent = nm + ' — ' + (ok ? 'PASS: ' : 'FAIL: ') + (detail || (ok ? 'command accepted.' : 'command was blocked or failed.'));
+      } else {
+        tr.className = 'result none';
+        tr.textContent = 'No test run yet.';
+      }
+    }
 
     el('recent250250k').textContent = s.frames && s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
   } catch(e){}
@@ -5798,14 +5817,10 @@ async function refresh(){
       resDiv.textContent = 'Listen 500k test running: listening for 10 s, no TX...';
     } else if(hasAge(s.ageTestMs)){
       const ok = s.lastTestOk === 'true';
-      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (10 s, no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
+      const names = {'test_off':'Test OFF','test_heat':'Test HEAT','wake500':'Bus wakeup frame','hb500':'Heartbeat frame (0x60D)','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (10 s, no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
-      const detail = (s.lastTestCmd === 'burst500' || s.lastTestCmd === 'listen500') ? (s.lastTestMsg || '') : '';
-      let suffix;
-      if(s.lastTestCmd === 'stop_all') suffix = ' — PASS: all tests stopped (heat tests send OFF until idle).';
-      else if(s.lastTestCmd === 'stop_all_and_off') suffix = ' — PASS: all tests stopped and the 500k OFF stop frame was queued.';
-      else if(detail) suffix = ' — ' + (ok ? 'PASS: ' : 'FAIL: ') + detail;
-      else suffix = ok ? ' — PASS: frame queued on the 500k heater bus.' : ' — FAIL: command was blocked or not accepted.';
+      const detail = cleanMsg(s.lastTestMsg || '').replace(/^(PASS|FAIL)\s*[:—-]?\s*/, '');
+      const suffix = detail ? (' — ' + (ok ? 'PASS: ' : 'FAIL: ') + detail) : (ok ? ' — PASS: done.' : ' — FAIL: command was blocked or not accepted.');
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
       resDiv.textContent = nm + suffix;
     } else {

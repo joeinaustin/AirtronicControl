@@ -327,6 +327,8 @@ quiet and resets the CAN hardware.
 
 ### Two stop versions (user rule, 2026-12-25)
 
+Every test must give a plain result sentence in the UI (Last Test Result on both test pages, via `lastTestMsg`) and print a plain result on serial when DEBUG is ON. This covers old tests, new tests, and later tests.
+
 There are only two stop versions:
 1. **Stop all / `stop_all`** stops any test: old tests, new tests (`burst500`,
    `listen500`) and future tests. It sends no frame for non-heat tests. For a

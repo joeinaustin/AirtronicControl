@@ -23,9 +23,9 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after adding `burst500` and `listen500`, fixing stop buttons and DEBUG serial result print):
-ESP32-S3 flash 1080115 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
-1181799 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
+Latest builds on 2026-12-25 (after human-readable test results for every test):
+ESP32-S3 flash 1081627 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
+1183345 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
 COM5 holds the earlier review-items-1-20 build (1075591 bytes), flashed on
 2026-12-25.** The new build with both 500k tests is NOT flashed yet. Live CAN
 testing is still pending.
@@ -71,8 +71,8 @@ the Firefly command test, then evaluate all results.
 
 - `/` — Home: status grid + nav to all sub-pages
 - `/bridge` — Bridge UI: heater status, firefly status, telemetry, commissioning steps, recent frames; GO LIVE / STOP LIVE only
-- `/test-250k` — 250k Firefly test: Run MCP Test, loopback, Listen filtered/listen all, Stop all (no TX except loopback)
-- `/test-500k` — 500k heater test: Stop all (no TX), Listen 500k only (10 s, no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge**. The wake burst and listen-only tests show a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`).
+- `/test-250k` — 250k Firefly test: Run MCP Test, loopback, Listen filtered/listen all, Stop all (no TX except loopback). Results show in the command box, MCP result box, and Last Test Result (`testResult250k`).
+- `/test-500k` — 500k heater test: Stop all (no TX), Listen 500k only (10 s, no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge**. Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`).
 - Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `listen500`, `heatTestRunning`, `stopping`), only Stop all stays enabled (plus Heat OFF while live heat runs on the 500k page). While LIVE, all test buttons are disabled.
 - Two stop versions: **Stop all** stops any test, and **STOP LIVE** stops the LIVE bridge. Other stop-like choices (silent choice in the STOP LIVE popup, FORCE HEATER OFF, GO LIVE's stop-heat-test choice, Heat OFF command, old serial names) are explained in Rule 15 of `BRIDGE_RULES.md`.
 - Stop behavior: Stop all works on every test (old, new, and later ones). For a heat test it sends OFF + heartbeat until the heater reports plain IDLE (7 min limit); other tests stop with no frame, including `listen500`. If an OFF shutdown or FORCE OFF is already running, Stop all keeps that safety shutdown running and says so; `STOP_BRIDGE_SILENT` stops at once with no frame. The old Yes/No popup is removed. The four pages' STOP LIVE buttons open a 3-choice popup (Cancel / Stop silently (NO OFF) / Stop + send OFF) when the heater may be running; `STOP_BRIDGE` is the command and `STOP_BRIDGE_SILENT` is manual-only.
