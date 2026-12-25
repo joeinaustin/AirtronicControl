@@ -331,6 +331,8 @@ Every test must give a plain result sentence in the UI (Last Test Result on both
 
 Test pages must share the same top controls: **Stop all tests** and the Bridge ON/OFF button (**GO LIVE** green when stopped, **STOP LIVE BRIDGE** red when LIVE, same popup on Home, Bridge and both test pages). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out; when stopped, they are enabled and back to normal color; during a running test, Stop all tests stays enabled. **temp-only-bridge is a test**: it is blocked while LIVE, disabled on the 500k page while LIVE, and Stop all tests clears its queued frame. **FORCE HEATER OFF is an emergency button, not a test**: it is excluded from every test rule. It stays enabled while LIVE, during tests, and during a stop sequence; test gating never blocks it; it does not write Last Test Result. Its own behavior is Rule 19.
 
+**Manual heat test is a test, not LIVE (user rule, 2026-12-25):** the bridge is not active during `test_heat`, so bridge rules must not block it. Do not block on fresh heater status, plain IDLE heater state, fresh Firefly ambient/thermostat, 30 s settle, holds or rate limits. Use the wake burst to wake a silent heater and the fake ambient box/command (`AMBIENT`) when Firefly ambient is missing. Only test rules apply: blocked while LIVE, while another test/stop/OFF sequence runs, or after a heater fault lockout; the test's own safety stops (90 s no HEATING, room ambient lost, stop all/STOP) still apply.
+
 There are only two stop versions:
 1. **Stop all tests / `stop_all`** stops any test: old tests, new tests (`burst500`,
    `listen500`, `temp-only-bridge`) and future tests. It sends no frame for non-heat tests. For a

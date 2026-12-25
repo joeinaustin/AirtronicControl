@@ -23,11 +23,12 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after excluding FORCE HEATER OFF from test rules):
-ESP32-S3 flash 1082343 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
-1184037 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
-COM5 now holds this build (commit `2a88526`), flashed on 2026-12-25 with upload
-and hash verify PASS.** The C3 is not flashed. Live CAN testing is still pending.
+Latest builds on 2026-12-25 (after heat-test wake burst, fake ambient, wake-burst response listen and no bridge-rule blocks on manual heat test):
+ESP32-S3 flash 1083975 bytes (82%), RAM 63620 bytes (19%); ESP32-C3 flash
+1185667 bytes (90%), RAM 54928 bytes (16%). Both compile PASS. **The ESP32-S3 on
+COM5 holds commit `2a88526`; the latest build is NOT flashed yet** because the
+board did not answer reset on COM5 (`No serial data received`). Power-cycle the
+board and flash. Live CAN testing is still pending.
 The ESP32-C3 bench was serial-tested earlier at commit `c6199f8` (filter PASS,
 NORMAL mode, loopback PASS, no-ACK print); see
 `COMPUTER_TRANSFER_BUFFY.md` for the test plan. The 2026-12-26 plan is: test
@@ -71,7 +72,7 @@ the Firefly command test, then evaluate all results.
 - `/` — Home: status grid + nav to all sub-pages
 - `/bridge` — Bridge UI: heater status, firefly status, telemetry, commissioning steps, recent frames; GO LIVE / STOP LIVE only
 - `/test-250k` — 250k Firefly test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Run MCP Test, loopback, Listen filtered/listen all. Results show in the command box, MCP result box, and Last Test Result (`testResult250k`).
-- `/test-500k` — 500k heater test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Listen 500k only (10 s, no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge** (a test too). Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`).
+- `/test-500k` — 500k heater test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Listen 500k only (10 s, no TX), Test Live HEAT, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge** (a test too). Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`). Test Live HEAT has a **Fake ambient °F** box next to the setpoint. A manual heat test is a test, not LIVE, so bridge rules (fresh heater status, plain IDLE, fresh Firefly ambient, settle, holds) do not block it; it wakes a silent heater with the burst and uses fake ambient when set. `burst500` also listens 1.5 s for the heater wake response (`0x2C4`/`0x625`) and reports it.
 - Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `listen500`, `heatTestRunning`, `stopping`), only Stop all tests stays enabled (plus Heat OFF while live heat runs on the 500k page). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out. When the bridge is stopped, they are enabled and back to normal color.
 - Bridge ON/OFF: Home, Bridge and both test pages use the same button labels and states: **GO LIVE** (green) when stopped, **STOP LIVE BRIDGE** (red) when LIVE, with the same STOP LIVE popup. Stop all tests is common on both test pages and sends no frame for non-heat tests.
 - **FORCE HEATER OFF** is an emergency button on the Bridge page, not a test. It is excluded from all test rules: it stays enabled while LIVE and during tests, and test gating never blocks it.

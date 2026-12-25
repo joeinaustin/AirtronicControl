@@ -248,6 +248,12 @@ static uint8_t g_holdPrevMode = 0xFF;
 uint16_t g_heatSetpointRaw = 0;   // setpoint raw for test_heat heat commands
 uint16_t g_heatSetpointF = 70;    // setpoint F used for test_heat (not the Firefly value)
 bool g_heatTestRunning = false;   // true while test_heat is actively running
+// Fake ambient for test_heat: lets a test run without the Firefly 250k bus.
+bool g_fakeAmbientActive = false;
+uint16_t g_fakeAmbientF = 65;
+uint16_t g_testRoomRaw = 0;       // room word used by the active heat test
+static constexpr uint32_t TEST_HEAT_WAKE_GRACE_MS = 5000UL; // wait for heater after wake burst
+static constexpr uint32_t BURST500_RESPONSE_MS = 1500UL;   // wake response listen window
 bool g_pendingLiveAfterTestStop = false; // GO LIVE during heat test: wait for OFF stop, then LIVE
 bool g_zoneCoolingActive[FIREFLY_COOLING_INSTANCES] = {false, false, false};
 uint32_t g_zoneCoolingRxMs[FIREFLY_COOLING_INSTANCES] = {0, 0, 0};
@@ -395,6 +401,11 @@ static uint32_t g_listen500Frames = 0;
 static uint32_t g_listen500Status = 0;
 static uint32_t g_listen500Alive = 0;
 static uint32_t g_listen500Other = 0;
+static bool g_burst500Listening = false;
+static uint32_t g_burst500Frames = 0;
+static uint32_t g_burst500Status = 0;
+static uint32_t g_burst500Alive = 0;
+static uint32_t g_burst500Other = 0;
 uint32_t g_mcpTestStartMs = 0;
 uint32_t g_mcpTestNextTryMs = 0;
 uint32_t g_mcpTestAttempts = 0;
@@ -960,6 +971,12 @@ void receiveFireflyFrames() {
       if (id == 0x2C4) g_listen500Status++;
       else if (id == 0x625) g_listen500Alive++;
       else g_listen500Other++;
+    }
+    if (g_burst500Listening) {
+      g_burst500Frames++;
+      if (id == 0x2C4) g_burst500Status++;
+      else if (id == 0x625) g_burst500Alive++;
+      else g_burst500Other++;
     }
     if (id == 0x625) last_alive_ms = now;            // heater alive
     if (id == 0x2C4) decodeFireflyFrame(rxMsg);       // heater status
@@ -1703,7 +1720,7 @@ void servicePeriodic(uint32_t now) {
     } else {
       heat = (phase == Phase::Running);
       spRaw = heat ? g_heatSetpointRaw : 0;
-      roomRaw = heat ? g_fireflyRoomRaw : 0;
+      roomRaw = heat ? g_testRoomRaw : 0;
     }
     if (heat) queueCommandGroup(true, spRaw, roomRaw);
     else queueCommandGroup(false, 0, 0);
@@ -1748,11 +1765,12 @@ void serviceSafety(uint32_t now) {
       if (heaterFresh(now) && isHeaterFaultNow()) {
         reason = "heater reported a fault";
       }
-    } else if (!heaterFresh(now)) {
+    } else if (!heaterFresh(now) &&
+               !(g_heatTestRunning && (now - run_started_ms) < TEST_HEAT_WAKE_GRACE_MS)) {
       reason = "heater status/heartbeat lost";
     } else if (isHeaterFaultNow()) {
       reason = "heater reported a fault";
-    } else if (g_heatTestRunning &&
+    } else if (g_heatTestRunning && !g_fakeAmbientActive &&
                (!g_fireflyRoomValid || (now - g_fireflyRoomRxMs) >= TEST_HEAT_ROOM_LOST_MS)) {
       reason = "Firefly room ambient missing (about 3 frames in a row)";
       snprintf(g_testWarnMsg, sizeof(g_testWarnMsg),
@@ -3227,6 +3245,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
                        : "another test is running";
       char msg[180];
       snprintf(msg, sizeof(msg), "[TEST] Blocked: %s. Stop it first (STOP_ALL or STOP_BRIDGE).", what);
+      if (startCmd) setTestResult(cmdWord.c_str(), false, "Blocked: %s. Stop the running test first.", what);
       serialPrint(msg);
       serialPrint("[SERIAL] ok=0");
       return;
@@ -3273,7 +3292,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("SEND_OFF            - Queue 500k OFF command group (TX)");
       Serial.println("FORCE_OFF           - Start OFF-until-idle sequence (TX)");
       Serial.println("FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)");
-      Serial.println("TEST_HEAT [F]       - Start 500k heat test at F (TX; needs heater IDLE + fresh ambient)");
+      Serial.println("TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)");
+      Serial.println("AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (40-110 F; no TX)");
       Serial.println("TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)");
       Serial.println("SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)");
       Serial.println("GO LIVE / GOLIVE    - Start LIVE bridge (500k TX; tests disabled)");
@@ -3736,35 +3756,54 @@ void processBridgeCmd(const char* cmd, const char* source) {
                         (after.msgs_to_tx > 0));
     const uint32_t elapsedMs = millis() - startMs;
     twaiResetToIdle();
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "burst500");
-    g_lastTestOk = (sent > 0) && !noAck;
-    g_lastTestMs = millis();
+    // Listen briefly for the normal heater wake response (0x2C4 status and
+    // 0x625 alive), just like the OEM controller hears after its wake burst.
+    g_burst500Frames = 0;
+    g_burst500Status = 0;
+    g_burst500Alive = 0;
+    g_burst500Other = 0;
+    g_burst500Listening = true;
+    const uint32_t listenStartMs = millis();
+    while (millis() - listenStartMs < BURST500_RESPONSE_MS) {
+      receiveFireflyFrames();
+      delay(5);
+    }
+    g_burst500Listening = false;
+    const bool responseOk = (g_burst500Status + g_burst500Alive) > 0;
     if (noAck) {
       if (!g_noAckLatched) {
         g_noAckLatched = true;
         g_noAckSeq++;
         Serial.println("[NO ACK] Wake burst frames were sent but NOT acknowledged on the 500k bus.");
       }
-      snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
-               "Sent %lu frames of 0x60D in %lu ms. No ACK on the 500k bus. Check 500k TX wiring, common ground, transceiver and heater power.",
-               static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
-      setActionMsg("87 ms wake burst finished: no ACK on the 500k bus.");
-      serialPrintf("[TEST WAKEBURST] FAIL: %s", g_lastTestMsg);
-      serialPrint("[SERIAL] ok=0 Wake burst got no ACK on the 500k bus.");
-    } else if (sent == 0) {
-      snprintf(g_lastTestMsg, sizeof(g_lastTestMsg), "Sent no frames of 0x60D in %lu ms. Check the 500k TWAI interface.",
-               static_cast<unsigned long>(elapsedMs));
-      setActionMsg("87 ms wake burst sent no frames.");
-      serialPrintf("[TEST WAKEBURST] FAIL: %s", g_lastTestMsg);
-      serialPrint("[SERIAL] ok=0 Wake burst sent no frames.");
-    } else {
-      snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
-               "Sent %lu frames of 0x60D in %lu ms. All frames were acknowledged on the 500k bus.",
-               static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs));
-      setActionMsg("87 ms wake burst finished and was acknowledged on the 500k bus.");
-      serialPrintf("[TEST WAKEBURST] PASS: %s", g_lastTestMsg);
-      serialPrint("[SERIAL] ok=1");
     }
+    if (sent == 0) {
+      setTestResult("burst500", false, "Sent no frames of 0x60D in %lu ms. Check the 500k TWAI interface.",
+                    static_cast<unsigned long>(elapsedMs));
+    } else if (responseOk) {
+      setTestResult("burst500", true,
+                    "Sent %lu 0x60D frames in %lu ms%s. Heard heater wake response in 1.5 s: status 0x2C4 %lu, alive 0x625 %lu, other %lu.",
+                    static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs),
+                    noAck ? " (no ACK flag)" : "",
+                    static_cast<unsigned long>(g_burst500Status),
+                    static_cast<unsigned long>(g_burst500Alive),
+                    static_cast<unsigned long>(g_burst500Other));
+    } else if (g_burst500Frames > 0) {
+      setTestResult("burst500", false,
+                    "Sent %lu 0x60D frames in %lu ms%s. Heard %lu 500k frames but no heater wake response (0x2C4/0x625).",
+                    static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs),
+                    noAck ? " (no ACK flag)" : "",
+                    static_cast<unsigned long>(g_burst500Frames));
+    } else {
+      setTestResult("burst500", false,
+                    "Sent %lu 0x60D frames in %lu ms%s. Heard no 500k wake response in 1.5 s. Check heater power and 500k wiring.",
+                    static_cast<unsigned long>(sent), static_cast<unsigned long>(elapsedMs),
+                    noAck ? " (no ACK flag)" : "");
+    }
+    setActionMsg(responseOk ? "Wake burst done: heater wake response heard."
+                            : "Wake burst done: no heater wake response heard.");
+    serialPrintf("[TEST WAKEBURST] %s: %s", responseOk ? "PASS" : "FAIL", g_lastTestMsg);
+    serialPrint(responseOk ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
   }
 
@@ -3891,21 +3930,54 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
+  if (cmdWord == "ambient" || cmdWord == "fake_ambient") {
+    if (cmdArgs.length() == 0) {
+      serialPrintf("[FAKE AMBIENT] %s%u F", g_fakeAmbientActive ? "ON " : "OFF ", static_cast<unsigned>(g_fakeAmbientF));
+    } else if (cmdArgs == "off" || cmdArgs == "clear" || cmdArgs == "none") {
+      g_fakeAmbientActive = false;
+      serialPrint("[FAKE AMBIENT] OFF; using Firefly ambient.");
+    } else {
+      int ambF = cmdArgs.toInt();
+      if (ambF < 40) ambF = 40;
+      if (ambF > 110) ambF = 110;
+      g_fakeAmbientF = static_cast<uint16_t>(ambF);
+      g_fakeAmbientActive = true;
+      serialPrintf("[FAKE AMBIENT] Set %u F (heater room word %u).", static_cast<unsigned>(g_fakeAmbientF),
+                   static_cast<unsigned>(fahrenheitToHeaterRaw(g_fakeAmbientF)));
+    }
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
   if (cmdWord == "test_heat") {
-    if (g_liveMode) { serialPrint("[TEST HEAT] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
-    if (!heaterFresh(now)) {
-      serialPrint("[TEST HEAT] Blocked: no fresh 500k heater status/heartbeat from TWAI.");
+    if (g_liveMode) {
+      setTestResult("test_heat", false, "Bridge is LIVE. Stop LIVE first.");
+      serialPrint("[TEST HEAT] Blocked: bridge is LIVE.");
       serialPrint("[SERIAL] ok=0");
       return;
     }
-    if (heater_state != 0x03 || heater_fault != 0 || heater_substate != 0) {
-      serialPrintf("[TEST HEAT] Blocked: heater not plain IDLE (state=0x%02X sub=0x%02X fault=0x%02X).",
-                   heater_state, heater_substate, heater_fault);
-      serialPrint("[SERIAL] ok=0");
-      return;
+    // Optional second argument: fake ambient F for this test.
+    String heatArgs = cmdArgs;
+    int argSpace = heatArgs.indexOf(' ');
+    String spArg = (argSpace >= 0) ? heatArgs.substring(0, argSpace) : heatArgs;
+    String ambArg = (argSpace >= 0) ? heatArgs.substring(argSpace + 1) : "";
+    spArg.trim();
+    ambArg.trim();
+    if (ambArg.length() > 0) {
+      int ambF = ambArg.toInt();
+      if (ambF < 40) ambF = 40;
+      if (ambF > 110) ambF = 110;
+      g_fakeAmbientF = static_cast<uint16_t>(ambF);
+      g_fakeAmbientActive = true;
     }
-    if (!controlRoomFresh(now)) {
-      serialPrint("[TEST HEAT] Blocked: Firefly ambient temp not fresh yet.");
+    // Manual heat test is a test, not LIVE. Bridge rules (fresh heater
+    // status, plain IDLE heater, fresh Firefly ambient/thermostat, settle and
+    // holds) do not block it. The fake ambient and wake burst handle a silent
+    // heater. Only test rules and its own safety stops apply.
+    const bool heaterReady = heaterFresh(now);
+    if (!g_fakeAmbientActive && !controlRoomFresh(now)) {
+      setTestResult("test_heat", false, "Firefly ambient temp not fresh. Enter a fake ambient temp next to the setpoint.");
+      serialPrint("[TEST HEAT] Blocked: Firefly ambient temp not fresh yet. Enter a fake ambient temp.");
       serialPrint("[SERIAL] ok=0");
       return;
     }
@@ -3913,8 +3985,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // Use UI setpoint if provided, else Firefly setpoint; convert F->C->heater raw.
     uint16_t setpointRaw;
     g_heatSetpointF = g_fireflySetpointF;
-    if (cmdArgs.length() > 0) {
-      int spF = cmdArgs.toInt();
+    if (spArg.length() > 0) {
+      int spF = spArg.toInt();
       if (spF < (int)OEM_MIN_SETPOINT_F || spF > (int)OEM_MAX_SETPOINT_F) {
         const int clampedF = spF < (int)OEM_MIN_SETPOINT_F ? (int)OEM_MIN_SETPOINT_F : (int)OEM_MAX_SETPOINT_F;
         char detail[ERR_DETAIL_MAX];
@@ -3926,17 +3998,22 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     setpointRaw = fahrenheitToHeaterSetpointRaw(g_heatSetpointF);
     g_heatSetpointRaw = setpointRaw;
+    g_testRoomRaw = g_fakeAmbientActive ? fahrenheitToHeaterRaw(g_fakeAmbientF) : g_fireflyRoomRaw;
+    run_started_ms = now;
     g_heatTestRunning = true;
     fan_confirmed = false;  // fresh 90 s heating check for every test
     phase = Phase::Running;
     g_phase = BridgePhase::STEP_LIVE_TEST;
     startTestHeaterTraffic(now);
-    if (!g_testWakeBurstActive) queueCommandGroup(true, setpointRaw, g_fireflyRoomRaw);
-    float roomF = static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f;
-    roomF = roomF * 9.0f / 5.0f + 32.0f;
+    if (!g_testWakeBurstActive) queueCommandGroup(true, setpointRaw, g_testRoomRaw);
+    float roomF = g_fakeAmbientActive ? static_cast<float>(g_fakeAmbientF)
+                                      : (static_cast<float>(g_testRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f;
     float spF = static_cast<float>(g_heatSetpointF);
-    setTestResult("test_heat", true, "Heat test started at %.0f F with ambient %.1f F. It runs until OFF, STOP_BRIDGE, or a safety stop.", spF, roomF);
-    serialPrintf("[TEST HEAT] ok=1 queued HEAT command setpoint=%.1fF ambient=%.1fF (continuous until OFF/STOP_BRIDGE)", spF, roomF);
+    setTestResult("test_heat", true, "Heat test started at %.0f F with %s ambient %.0f F. It runs until OFF, STOP_BRIDGE, or a safety stop.",
+                  spF, g_fakeAmbientActive ? "fake" : "Firefly", roomF);
+    serialPrintf("[TEST HEAT] ok=1 queued HEAT command setpoint=%.1fF %s ambient=%.1fF%s (continuous until OFF/STOP_BRIDGE)",
+                 spF, g_fakeAmbientActive ? "fake" : "Firefly", roomF,
+                 heaterReady ? "" : "; heater silent, wake burst first like OEM");
     setActionMsg("Test HEAT running — continuous heat + ambient forwarding until OFF/STOP_BRIDGE.");
     serialPrint("[SERIAL] ok=1");
     return;
@@ -5634,9 +5711,12 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
   <button class="btn-sec" onclick="act('listen500')">Listen 500k only (10 s, no TX)</button>
-  <div style="display:flex;gap:8px;align-items:center">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <span style="font-size:13px;color:#d1d5db">Setpoint °F</span>
     <input type="number" id="heatSetpointF" min="57" max="97" value="80" style="width:70px" title="Heater range 57-97 F">
-    <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
+    <span style="font-size:13px;color:#d1d5db">Fake ambient °F</span>
+    <input type="number" id="heatAmbientF" min="40" max="110" value="65" style="width:70px" title="Fake ambient temp for the heat test (40-110 F)">
+    <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
   </div>
   <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
   <button class="btn-sec" onclick="act('wake500')">Send heartbeat wakeup</button>
