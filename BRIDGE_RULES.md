@@ -61,7 +61,10 @@ The Firefly sends many messages. The bridge uses three of them.
   The mode is a small number: 0 = OFF, 1 = COOL, 2 = HEAT. Other values
   (AUTO, FAN ONLY, AUX HEAT) are treated as "not heater heat". The heat
   setpoint is in whole degrees Fahrenheit. The heater range is 57 to 97 °F
-  (14 to 36 °C, the EasyStart Pro air heat range). A Firefly value outside
+  (14 to 36 °C, the EasyStart Pro air heat range). **User note, 2026-12-25:**
+  the OEM controller allows min 41 °F and max 100 °F on the controller, and
+  the Firefly UI allows 50-90 °F. The 57-97 °F clamp below is the earlier code
+  value; confirm the right range before changing code. A Firefly value outside
   that range is clamped to 57 or 97 °F. The clamped value is used as a valid
   setpoint, and a warning goes to the error log (Rule 20). This keeps the
   heater inside its allowed range. The Bridge page and 250k page show the

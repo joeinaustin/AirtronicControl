@@ -257,6 +257,12 @@ the serial output shows. Update the result table below.
 Not included in the current test tool. Add only if needed after the tests
 above. It is the manual setpoint adjustment command.
 
+### Setpoint ranges observed (2026-12-25)
+
+- **OEM controller:** min 41 °F, max 100 °F on the controller (user report).
+- **Firefly UI:** min 50 °F, max 90 °F (user report and serial status changes).
+- **Buffy-bridge code currently clamps heater setpoint to 57-97 °F** (earlier EasyStart Pro figure). This differs from both ranges. Confirm the correct clamp before changing code.
+
 ## 6. Results table
 
 Fill one row per test during the session. Record exact serial lines and what
@@ -264,21 +270,31 @@ the Firefly UI showed.
 
 | Test | Command(s) | Frame (DGN / ID / data) | Firefly UI before | Firefly UI after | Serial evidence | Result |
 | --- | --- | --- | --- | --- | --- | --- |
-| LT-1 Listen | `listen` | none (RX only) | n/a | n/a | Pending | Pending |
-| T-1 HEAT OFF | `off` | 1FEF9 / 19FEF99B / 00 F0 FF FF FF FF FF FF | Pending | Pending | Pending | Pending |
-| T-1b Panel OFF | `paneloff` | 1FEF9 / 19FEF99B / 81 FF FF FF FF FF FF 01 | Pending | Pending | Pending | Pending |
-| T-2 HEAT ON | `on` | 1FEF9 / 19FEF99B / 00 F2 FF FF FF FF FF FF | Pending | Pending | Pending | Pending |
-| T-3 Setpoint 70F | `temp 70` | 1FEF9 / 19FEF99B / 00 FF FF C8 24 FF FF FF | Pending | Pending | Pending | Pending |
-| T-3 Setpoint 57F/97F | `temp 57`, `temp 97` | 1FEF9 / 19FEF99B / 00 FF FF E1 23 FF FF FF, then A8 26 | Pending | Pending | Pending | Pending |
-| T-4 OOR setpoint | UI then `temp 57`/`temp 97`/`temp 100`/`temp 40` | 1FEF9 / 19FEF99B / 00 FF FF <raw LE> FF FF FF | Pending | Pending | Pending | Pending |
-| T-5 Instance check | `inst 1`, etc. | 1FEF9 / 19FEF99B with different byte 0 | Pending | Pending | Pending | Pending |
+| LT-1 Listen | `listen` | none (RX only) | n/a | n/a | `[LISTEN] PASS`; 10 s window total=20 status1FFE2=10 from SA 9A=10 command1FEF9=0 ambient1FF9C=10; mode=OFF(0) setpoint raw=9440 (71.3 F) | PASS |
+| T-1 HEAT OFF | `off` | 1FEF9 / 19FEF99B / 00 F0 FF FF FF FF FF FF | Firefly heat ON (UI confirmed) | Still heat ON (UI confirmed) | `[TX] OK`; status still HEAT `91 02` / `81 ... 01`. Tool printed false `[MATCH]` after 955 ms because it calls the `81` frame OFF even when byte 7=`01` (ON). | FAIL (did not turn heat off) |
+| T-1b Panel OFF | `paneloff` | 1FEF9 / 19FEF99B / 81 FF FF FF FF FF FF 01 | Firefly heat ON | Firefly heat OFF (UI confirmed) | `[TX] OK`; status changed at once to `81 ... 40` and `91 00` (OFF); `[MATCH] mode=OFF` after 2 ms. | PASS |
+| T-2 HEAT ON | `on` | 1FEF9 / 19FEF99B / 00 F2 FF FF FF FF FF FF | Firefly heat OFF | Pending UI confirm | `[TX] OK`; `[NO MATCH]` after 15000 ms; status stayed `81 ... 40` / `91 00` (OFF). | FAIL (did not turn heat on) |
+| T-3 Setpoint 70F | `temp 70` | 1FEF9 / 19FEF99B / 00 FF FF C8 24 FF FF FF | UI set 72 F, interior 64 F | UI set stayed 72 F | `[TX] OK`; `[NO MATCH]` after 15000 ms; status stayed raw 9440 (71.3 F), mode OFF. | FAIL (did not set setpoint) |
+| T-3 Setpoint 57F/97F | `temp 57`, `temp 97` | 1FEF9 / 19FEF99B / 00 FF FF E1 23 FF FF FF, then A8 26 | UI set 72 F | UI stayed 72 F after `temp 57` (user confirmed) | `temp 57`: `[TX] OK`; `[NO MATCH]` after 15000 ms; status stayed raw 9440 (71.3 F), mode OFF. `temp 97`: `[TX] OK` (`00 FF FF A8 26 FF FF FF`); `[NO MATCH]` after 15000 ms; status stayed raw 9440. | FAIL (both) |
+| T-4 OOR setpoint | UI then `temp 57`/`temp 97`/`temp 100`/`temp 40` | 1FEF9 / 19FEF99B / 00 FF FF <raw LE> FF FF FF | Firefly UI allows 50-90 F (user report); OEM controller allows min 41 F, max 100 F (user report); lower limit 50 F is below the code clamp 57 F | UI stayed at 74.0 F (after UI adjustments); no change from standard temp commands | `temp 57` at UI 74 F: `[TX] OK`, `[NO MATCH]` after 15000 ms, stayed raw 9488 (74.0 F). `temp 100`: `[TX] OK` (`00 FF FF DE 26 FF FF FF`), `[NO MATCH]`, stayed 74.0 F. `temp 40`: `[TX] OK` (`00 FF FF B3 22 FF FF FF`), `[NO MATCH]`, stayed 74.0 F. | FAIL (standard temp ignored). Observed panel 1FEF9 from SA 9F uses bytes 5-6 for setpoint and byte0=0x81; standard tool puts setpoint in bytes 3-4 with byte0=0x00. |
+| T-5 Instance check | `inst 1`, `inst 129`, etc. | 1FEF9 / 19FEF99B with different byte 0 | Firefly UI OFF, set 74 F | Firefly UI shows AUTO FAN, not heat/cool (user report) | `inst 1` + `on` (`01 F2 FF FF FF FF FF FF`): `[TX] OK`, `[NO MATCH]` after 15000 ms, stayed OFF. `inst 129` (0x81) + `on` (`81 F2 FF FF FF FF FF FF`): `[TX] OK`; status changed to `81 02 00 10 25 10 25 40` and `91 00 ... FF`; `[MATCH] mode=HEAT(2)` from tool, but user says UI shows AUTO FAN, not heat. | `inst 1`: FAIL; `inst 129`: did not set heat; UI went to AUTO FAN (tool false MATCH); byte `0x81` not proven as heat ON |
 | T-6 Furnace OFF | `furnace off` | 1FFE3 / 19FFE39B / 00 FC FF FF FF FF FF FF | Pending | Pending | Pending | Pending |
 
 ## 7. Session log
 
 Append one short entry per command and observation during the live session.
 
-- Pending.
+- 2026-12-25 LT-1 `listen`: PASS. 20 frames in 10 s; 10 `1FFE2` status from SA 9A, 10 ambient `1FF9C`; Firefly UI mode OFF, setpoint 71.3 F.
+- 2026-12-25 T-1 `off`: FAIL. TX accepted, but Firefly UI stayed heat ON. Status alternated `91 02` (HEAT) and `81 ... 01` (bit 01 = ON); tool falsely reported OFF/MATCH on the `81` frame. Decoder issue noted: byte 0 `81` needs byte 7 check (`01` ON, `40` OFF).
+- 2026-12-25 T-1b `paneloff`: PASS. User confirmed Firefly UI shows heat OFF. TX accepted; status changed in 2 ms to `81 ... 40` and `91 00` (OFF).
+- 2026-12-25 T-2 `on`: FAIL. User confirmed UI stayed OFF. TX accepted, `[NO MATCH]` after 15 s; status stayed OFF (`81 ... 40`, `91 00`).
+- 2026-12-25 T-3 `temp 70`: FAIL. UI showed set 72 F, interior 64 F (unchanged). TX accepted (`00 FF FF C8 24 FF FF FF`), `[NO MATCH]` after 15 s; status stayed raw 9440 (71.3 F), mode OFF.
+- 2026-12-25 T-3 `temp 57`: FAIL. User confirmed UI set stayed 72 F. TX accepted (`00 FF FF E1 23 FF FF FF`), `[NO MATCH]` after 15 s; status stayed raw 9440 (71.3 F), mode OFF.
+- 2026-12-25 T-3 `temp 97`: FAIL. TX accepted (`00 FF FF A8 26 FF FF FF`), `[NO MATCH]` after 15 s; status stayed raw 9440 (71.3 F), mode OFF.
+- 2026-12-25 T-5 `inst 1` + `on`: FAIL (`[TX] OK`, `[NO MATCH]`, stayed OFF). `inst 129` (0x81) + `on`: TX accepted; status changed in 2 ms to `81 02 00 10 25 10 25 40` and `91 00 ...`; tool printed `[MATCH] mode=HEAT(2)`, but user reports Firefly UI shows AUTO FAN, not heat/cool. So `inst 129` + `on` did not turn heat on; it changed fan/auto state. Byte `0x81` matches the working panel-style OFF frame (`81 FF...`), but ON still not proven.
+- 2026-12-25 user asked to put setpoint back to 75 F; sent `temp 75` with instance byte 129 (`81 FF FF 21 25 FF FF FF`): `[TX] OK`, `[NO MATCH]` after 15 s; status stayed raw 9488 (74.0 F). Standard setpoint command still ignored. User noted Firefly UI shows AUTO FAN, not auto heat/cool.
+- 2026-12-25 user reports Firefly UI now shows mode set to AUTO ("You did that"). Cause: `inst 129` + `on` frame `81 F2 FF FF FF FF FF FF`; it changed the mode to Auto/Auto Fan, not HEAT. Do not use `inst 129` + `on` as a heat command. Need to restore Firefly mode with UI or known-good panel-style OFF (`81 FF FF FF FF FF FF 01`); test tool setpoint command cannot set 75 F.
+- 2026-12-25 T-4 UI range 50-90 F. Serial saw panel `1FEF9` from SA 9F setpoint frames: `81 FF FF FF FF FA FF FF` stepped up; `81 FF FF FF FF 20 26 FF` -> 89.3 F; `81 FF FF FF FF 60 23 FF` -> 49.7 F; `81 FF FF FF FF 10 25 FF` -> 74.0 F. Panel puts setpoint in bytes 5-6 and byte0 0x81. Standard `temp 57` at UI 74 F, `temp 100`, and `temp 40` all sent OK and all got `[NO MATCH]`; UI stayed 74 F.
 
 ## 8. After the tests
 
