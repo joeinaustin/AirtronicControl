@@ -24,9 +24,14 @@ left untouched.
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
 Latest builds on 2026-12-25 (after stop-path markers, guarded MCP reset, and new OEM start heat test):
-ESP32-S3 flash 1089707 bytes (83%), RAM 63684 bytes (19%); ESP32-C3 flash
-1192107 bytes (90%), RAM 54992 bytes (16%). Both compile PASS. **The ESP32-S3 on
-COM5 still holds commit `88a1c0f`; this build is NOT flashed yet.** The C3 is not flashed. Live CAN testing is still pending.
+ESP32-S3 flash 1089799 bytes (83%), RAM 63700 bytes (19%); ESP32-C3 flash
+1192235 bytes (90%), RAM 55016 bytes (16%). Both compile PASS. **The ESP32-S3 on
+COM5 now holds this build, flashed on 2026-12-25 with upload and hash verify
+PASS.** The C3 is not flashed. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
+silent bus, sent the wake burst, and the heater reported HEATING 0x09 (fault
+0x00); the test was left running. Known deviation: the wake burst sent 6
+frames in 90 ms, not the OEM 327 flat-out frames (TWAI TX queue fed once per
+loop). STOP_ALL marker path not tested yet.
 The ESP32-C3 bench was serial-tested earlier at commit `c6199f8` (filter PASS,
 NORMAL mode, loopback PASS, no-ACK print); see
 `COMPUTER_TRANSFER_BUFFY.md` for the test plan. The 2026-12-26 plan is: test

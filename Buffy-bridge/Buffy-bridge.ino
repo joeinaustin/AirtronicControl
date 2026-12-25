@@ -397,6 +397,7 @@ static uint32_t g_initFrameNextUs = 0;
 // come from the test inputs).
 static constexpr uint32_t OEM_LISTEN_MS = 2000UL;
 static bool g_oemHeatTest = false;
+static char g_oemTestCmd[24] = "oem_heat";  // lastTestCmd for the OEM heat run
 static bool g_oemListenActive = false;
 static uint32_t g_oemListenStartMs = 0;
 static uint32_t g_oemListenEndMs = 0;
@@ -1034,8 +1035,9 @@ void decodeFireflyFrame(const twai_message_t& msg) {
     fan_confirmed = true;
     Serial.println("*** Heater reports HEATING (0x09): heat confirmed ***");
     if (g_oemHeatTest) {
-      setTestResult("oem_heat", true,
-                    "OEM start heat: heater reports HEATING (0x09), fault 0x%02X. Test is running.",
+      setTestResult(g_oemTestCmd, true,
+                    "%s: heater reports HEATING (0x09), fault 0x%02X. Test is running.",
+                    strcmp(g_oemTestCmd, "test_heat") == 0 ? "Test Live HEAT" : "OEM start heat",
                     heater_fault);
     }
   }
@@ -1835,8 +1837,9 @@ void serviceOemHeat() {
                   static_cast<unsigned long>(g_oemListenFrames),
                   static_cast<unsigned long>(elapsed),
                   silentBus ? "Silent bus." : "Bus not silent.");
-    setTestResult("oem_heat", true,
-                  "OEM start heat: listened %lu ms on 500k and heard %lu frames (%s). %s",
+    setTestResult(g_oemTestCmd, true,
+                  "%s: listened %lu ms on 500k and heard %lu frames (%s). %s",
+                  strcmp(g_oemTestCmd, "test_heat") == 0 ? "Test Live HEAT" : "OEM start heat",
                   static_cast<unsigned long>(elapsed),
                   static_cast<unsigned long>(g_oemListenFrames),
                   silentBus ? "silent bus" : "bus active",
@@ -1866,8 +1869,9 @@ void serviceOemHeat() {
     Serial.printf("[OEM HEAT] Wake burst done: %lu frames in %lu ms.\n",
                   static_cast<unsigned long>(g_oemWakeBurstSent),
                   static_cast<unsigned long>(millis() - g_oemWakeBurstStartMs));
-    setTestResult("oem_heat", true,
-                  "OEM start heat: wake burst sent %lu 0x60D frames in %lu ms. Sending OEM HEAT command groups now.",
+    setTestResult(g_oemTestCmd, true,
+                  "%s: wake burst sent %lu 0x60D frames in %lu ms. Sending OEM HEAT command groups now.",
+                  strcmp(g_oemTestCmd, "test_heat") == 0 ? "Test Live HEAT" : "OEM start heat",
                   static_cast<unsigned long>(g_oemWakeBurstSent),
                   static_cast<unsigned long>(millis() - g_oemWakeBurstStartMs));
     // OEM: right after the burst send the command group and first 0x65 burst,
