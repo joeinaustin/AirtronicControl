@@ -4,6 +4,8 @@ ESP32-S3 SuperMini + MCP2515 (250k Firefly, normal mode with hardware
 filters; one Firefly heat OFF frame only after a LIVE heater failure, Rule 21)
 + TWAI (500k heater, normal mode via SN65HVD230) bridge controller.
 
+User guide: `USER_GUIDE.md` (plain-language guide for people using the bridge).
+
 `Buffy-bridge/` is a copy of `Kilo-bridge-2ndtry/`. `Kilo-bridge-2ndtry/` was
 left untouched.
 
