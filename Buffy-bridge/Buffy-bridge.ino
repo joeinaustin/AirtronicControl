@@ -3873,7 +3873,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "clear" || cmdWord == "clear_frames") {
     g_recent250Head = 0;
     for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) g_recent250[i] = RecentFrame{};
-    serialPrint("[SERIAL] Frame buffers cleared.");
+    g_recentTxHead = 0;
+    for (uint8_t i = 0; i < RECENT_TX_SLOTS; ++i) g_recentTx[i] = RecentFrame{};
+    g_recentRxHead = 0;
+    for (uint8_t i = 0; i < RECENT_RX_SLOTS; ++i) g_recentRx[i] = RecentFrame{};
+    serialPrint("[SERIAL] Frame buffers cleared (250k, 500k TX, 500k RX).");
     serialPrint("[SERIAL] ok=1");
     return;
   }
