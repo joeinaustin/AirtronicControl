@@ -3982,12 +3982,38 @@ void handleMcpSafety() {
   server.send_P(200, "text/html; charset=utf-8", MCP_SAFETY_HTML);
 }
 
+static void jsonEscapeString(const char* in, char* out, size_t outSize) {
+  size_t o = 0;
+  for (const char* p = in; p && *p && o + 7 < outSize; ++p) {
+    const unsigned char c = static_cast<unsigned char>(*p);
+    if (c == '"' || c == '\\') {
+      out[o++] = '\\';
+      out[o++] = static_cast<char>(c);
+    } else if (c == '\n') {
+      out[o++] = '\\';
+      out[o++] = 'n';
+    } else if (c == '\r') {
+      out[o++] = '\\';
+      out[o++] = 'r';
+    } else if (c == '\t') {
+      out[o++] = '\\';
+      out[o++] = 't';
+    } else if (c < 0x20) {
+      o += snprintf(out + o, outSize - o, "\\u%04X", c);
+    } else {
+      out[o++] = static_cast<char>(c);
+    }
+  }
+  out[o] = '\0';
+}
+
 void handleSettings() {
   server.sendHeader("Cache-Control", "no-store");
-  char json[320];
+  char ssidEsc[200];
+  jsonEscapeString(g_ap_ssid, ssidEsc, sizeof(ssidEsc));
+  char json[256];
   snprintf(json, sizeof(json),
-           "{\"ssid\":\"%s\",\"pass\":\"%s\",\"msg\":\"AP settings\"}",
-           g_ap_ssid, g_ap_pass);
+           "{\"ssid\":\"%s\",\"msg\":\"AP settings\"}", ssidEsc);
   server.send(200, "application/json", json);
 }
 
@@ -4006,6 +4032,13 @@ void handleSettingsSave() {
   if (ssid.length() > 32) {
     server.send(400, "text/plain", "SSID too long (max 32)");
     return;
+  }
+  for (size_t i = 0; i < ssid.length(); ++i) {
+    const unsigned char c = static_cast<unsigned char>(ssid[i]);
+    if (c < 0x20 || c > 0x7E || c == '"' || c == '\\') {
+      server.send(400, "text/plain", "SSID must be printable ASCII, without quote or backslash");
+      return;
+    }
   }
   if (pass.length() > 0 && pass.length() < 8) {
     server.send(400, "text/plain", "Password must be at least 8 chars or left blank");
