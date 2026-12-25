@@ -3141,9 +3141,12 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     if (msg[0] != '\0') snprintf(g_webReplyMsg, sizeof(g_webReplyMsg), "%s", msg);
   };
+  // Test and command results go to serial for serial commands. When DEBUG is
+  // ON, web-triggered commands print their results on serial too, so the
+  // serial monitor can see every test result and stop result.
   const auto serialPrint = [&](const char* msg) {
     recordReply(msg);
-    if (serialSource) Serial.println(msg);
+    if (serialSource || g_debugMode) Serial.println(msg);
   };
   const auto serialPrintf = [&](const char* fmt, ...) {
     va_list args;
@@ -3152,7 +3155,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     recordReply(buf);
-    if (serialSource) Serial.println(buf);
+    if (serialSource || g_debugMode) Serial.println(buf);
   };
 
   int sp = cmdStr.indexOf(' ');
@@ -4252,7 +4255,7 @@ void handleAction() {
   if (cmd == "mcp_loopback") {
     char lb[160];
     bool ok = mcpRunLoopback(lb, sizeof(lb));
-    Serial.printf("[WEB LOOPBACK] ok=%d %s\n", ok ? 1 : 0, lb);
+    if (g_debugMode) Serial.printf("[WEB LOOPBACK] ok=%d %s\n", ok ? 1 : 0, lb);
     sendActionJson(ok, lb);
     return;
   }

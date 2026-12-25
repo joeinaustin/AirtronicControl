@@ -23,9 +23,9 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after adding `burst500` and `listen500` and fixing stop buttons):
-ESP32-S3 flash 1080087 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
-1181779 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
+Latest builds on 2026-12-25 (after adding `burst500` and `listen500`, fixing stop buttons and DEBUG serial result print):
+ESP32-S3 flash 1080115 bytes (82%), RAM 63596 bytes (19%); ESP32-C3 flash
+1181799 bytes (90%), RAM 54896 bytes (16%). Both compile PASS. **The ESP32-S3 on
 COM5 holds the earlier review-items-1-20 build (1075591 bytes), flashed on
 2026-12-25.** The new build with both 500k tests is NOT flashed yet. Live CAN
 testing is still pending.
@@ -100,7 +100,7 @@ once and sends **no OFF frames**. Use `STOP_BRIDGE` or `FORCE_OFF` when the heat
 be running and OFF is needed. Old command names (`RESET`, `CLEAR`, `NEXT`,
 `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
 
-Debug mode defaults **ON** and is saved in NVS (`PREFS_KEY_DEBUG`).
+Debug mode defaults **ON** and is saved in NVS (`PREFS_KEY_DEBUG`). When DEBUG is ON, results of tests and commands started from the web UI also print on serial (`[SERIAL] ok=...`, `[TEST ...]`, `[STOP ALL]`, `[STOP BRIDGE]`, `[WEB LOOPBACK]`), so one serial monitor sees every test result. When DEBUG is OFF, web-triggered commands do not print to serial; serial test/status commands stay blocked.
 
 ## temp-only-bridge
 
