@@ -901,5 +901,5 @@ Other open checks for the real heater:
   compatibility, but they will match and `ffSpOor` will be false because no
   clamp is applied. `ERR_SETPOINT_RANGE` keeps its old id 1 but is no longer
   logged.
-- Built for S3 and C3 on 2026-12-25; not flashed yet.
+- Built for S3 and C3 on 2026-12-25; S3 flashed to COM5 as `cd431f2` on 2026-12-25 (upload and hash verify PASS, boot log OK); C3 not flashed; not hardware-tested yet.
 
