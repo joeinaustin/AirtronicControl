@@ -310,8 +310,11 @@ quiet and resets the CAN hardware.
   every 38.5 s, and the 18-message config set in 4 groups 150 ms apart about
   2 s after start. Only the setpoint and fake ambient values come from the test
   inputs; all other frames and timings match the OEM captures. Test gating and
-  stop rules are the same as other heat tests. Results show in Last Test Result
-  and on serial when DEBUG is ON. Built, NOT flashed yet.
+  stop rules are the same as other heat tests.   Results show in Last Test Result
+  and on serial when DEBUG is ON. **This test is the proven standard for starting
+  heat (user, 2026-12-25):** it lit the real heater and the air output warmed.
+  Use its frames, order and timing as the reference for the bridge and all heat
+  tests. Do not change it without a new real-heater test.
 - **Test OFF** / `test_off`: cancels running tests and sends an OFF probe.
 - **Heat OFF** / `send_off`: sends the OFF command group.
 - **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.

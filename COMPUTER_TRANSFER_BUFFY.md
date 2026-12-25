@@ -27,7 +27,9 @@
 
 1. `Buffy-bridge/` is a copy of `Kilo-bridge-2ndtry/` with all v5 and v6 changes.
 
-**TODO — old Test Live HEAT button (user, 2026-12-25):** make the old `test_heat` button use the same OEM frames/sequence/scheduler as the bridge code and the new `oem_heat` test. Not done yet; user said save it for later and get OEM start heat working first. A small helper `g_oemTestCmd` was added so both commands can report their own Last Test Result name when this is finished.
+**STANDARD — OEM start heat works (user, 2026-12-25):** the `oem_heat` test is the standard that works for starting heat. It listened 2 s on a silent bus, sent the wake burst, and the heater lit, reported HEATING `0x09` fault `0x00`, and the air output warmed. Use this test's frames, order and timing as the reference for starting heat in the bridge and all heat tests. Do not change it without a new real-heater test.
+
+**TODO — old Test Live HEAT button (user, 2026-12-25):** make the old `test_heat` button use the same OEM frames/sequence/scheduler as the bridge code and the proven `oem_heat` test. Not done yet; user said save it for later and get OEM start heat working first. A small helper `g_oemTestCmd` was added so both commands can report their own Last Test Result name when this is finished.
 
 **Flash status (2026-12-25):** The ESP32-S3 on COM5 now holds the OEM start heat build from latest HEAD (S3 1089799 bytes 83%, RAM 63700 19%), flashed on 2026-12-25 with upload and hash verify PASS (1093632 bytes written at 0x10000). The C3 build is compiled only (1192235 bytes 90%, RAM 55016 16%) and not flashed. This build adds `[STOP PATH]` serial markers around STOP_ALL/beginStopping, skips the MCP2515 reset when `g_mcpConfigured` is false, and adds the **OEM start heat** button/command `oem_heat [F] [AMB]` (listen 2 s first, then OEM start sequence; only setpoint and fake ambient come from the test inputs).
 

@@ -29,7 +29,10 @@ ESP32-S3 flash 1089799 bytes (83%), RAM 63700 bytes (19%); ESP32-C3 flash
 COM5 now holds this build, flashed on 2026-12-25 with upload and hash verify
 PASS.** The C3 is not flashed. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
 silent bus, sent the wake burst, and the heater reported HEATING 0x09 (fault
-0x00); the test was left running. Known deviation: the wake burst sent 6
+0x00); the test was left running. **This test is the proven standard for
+starting heat (user, 2026-12-25).** Use its frames, order and timing as the
+reference for the bridge and all heat tests; do not change it without a new
+real-heater test. Known deviation: the wake burst sent 6
 frames in 90 ms, not the OEM 327 flat-out frames (TWAI TX queue fed once per
 loop). STOP_ALL marker path not tested yet. Error frames: `twaiErr=339`
 (bus error count) was flat at 339 during the heat run; `twaiMiss=0`,
