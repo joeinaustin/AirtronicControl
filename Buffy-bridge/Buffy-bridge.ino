@@ -1100,8 +1100,15 @@ void serviceFireflyHolds(uint32_t now) {
     g_offHoldActive = false;
     g_setpointHoldActive = false;
     g_holdPrevMode = g_fireflyDesiredMode;
-    g_activeSetpointF = g_fireflySetpointF;
-    g_pendingSetpointF = g_fireflySetpointF;
+    if (!liveRun) {
+      g_activeSetpointF = g_fireflySetpointF;
+      g_pendingSetpointF = g_fireflySetpointF;
+    } else {
+      // LIVE with no fresh Firefly thermostat data yet: take the first fresh
+      // setpoint as-is, with no 30 s hold.
+      g_activeSetpointF = 0;
+      g_pendingSetpointF = 0;
+    }
     return;
   }
   const uint8_t mode = g_fireflyDesiredMode;
@@ -1753,6 +1760,25 @@ void mcpStartHeat() {
   phase = Phase::Running;
 }
 
+// Drop Firefly data from before GO LIVE. The Firefly repeats thermostat and
+// ambient frames while connected, so LIVE must wait for new frames. Old mode,
+// setpoint or room values must never start heat in a new LIVE run.
+void clearFireflyLiveData() {
+  g_fireflyDesiredMode = RVC_MODE_OFF;
+  g_thermostatValid = false;
+  g_lastThermostatRxMs = 0;
+  g_hasFireflySetpoint = false;
+  g_setpointRxMs = 0;
+  g_fireflyRequestedSetpointValid = false;
+  g_fireflyRoomValid = false;
+  g_fireflyRoomRxMs = 0;
+  g_activeSetpointF = 0;
+  g_pendingSetpointF = 0;
+  g_setpointHoldActive = false;
+  g_offHoldActive = false;
+  g_holdPrevMode = RVC_MODE_OFF;
+}
+
 void startLiveRun(bool restored) {
   uint32_t now = millis();
   clearTxQueue();
@@ -1783,11 +1809,7 @@ void startLiveRun(bool restored) {
   g_live250NextTestMs = 0;
   g_live250AnySeen = false;
   g_250StopHeat = false;
-  g_activeSetpointF = g_fireflySetpointF;
-  g_pendingSetpointF = g_fireflySetpointF;
-  g_setpointHoldActive = false;
-  g_offHoldActive = false;
-  g_holdPrevMode = g_fireflyDesiredMode;
+  clearFireflyLiveData();
   g_lastMcpRetryMs = now;
   g_lastTwaiRetryMs = now;
   last_heartbeat_ms = now - HEARTBEAT_MS;
@@ -3294,11 +3316,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       g_live250NextTestMs = 0;
       g_live250AnySeen = false;
       g_250StopHeat = false;
-      g_activeSetpointF = g_fireflySetpointF;
-      g_pendingSetpointF = g_fireflySetpointF;
-      g_setpointHoldActive = false;
-      g_offHoldActive = false;
-      g_holdPrevMode = g_fireflyDesiredMode;
+      clearFireflyLiveData();
       g_liveIdleSinceMs = millis();
       g_liveOffSinceMs = millis();
       saveLiveState(true);
