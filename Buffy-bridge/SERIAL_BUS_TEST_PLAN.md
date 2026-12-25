@@ -101,19 +101,19 @@ If this stage fails, do not run any 500k TX test. Check wiring, termination, pow
 
 ### Test 1b - Listen-only 500k test (`listen500` / UI "Listen 500k only")
 
-This button is directly under Stop all on `/test-500k`. It listens for 10 s and sends no CAN frame.
+This button is directly under Stop all on `/test-500k`. It listens until Stop all tests and sends no CAN frame. It has no time limit.
 
 ```
 listen500
-(wait 10 seconds)
+(observe, then press Stop all tests)
 ```
 
 ### Pass 1b
 
-- `[TEST LISTEN500] Started: listening on the 500k bus for 10 s (no TX).`
-- After 10 s the UI Last Test Result shows plain text like: `Heard 123 500k frames in 10 s. Heater status 0x2C4: 12. Heater heartbeat 0x625: 111. Other IDs: 0.`
+- `[TEST LISTEN500] Started: listening on the 500k bus until Stop all tests (no TX).`
+- After Stop all tests the UI Last Test Result shows plain text like: `Heard 123 500k frames in 10.3 s (stopped manually). Heater status 0x2C4: 12. Heater heartbeat 0x625: 111. Other IDs: 0.`
 - `tx500` does not change during the test.
-- If no frames are heard, the result says: `Heard no 500k frames in 10 s. Check heater power, CANH/CANL wiring, common ground and terminators.`
+- If no frames are heard, the result says: `Heard no 500k frames in 10.3 s (stopped manually). Check heater power, CANH/CANL wiring, common ground and terminators.`
 
 ### Stop 1b if
 

@@ -362,9 +362,7 @@ quiet and resets the CAN hardware.
   OFF, no config set, no heat. Checks ACK/listens for wake response, resets
   TWAI to idle, and reports PASS or FAIL with a plain sentence in the UI.
 - **Listen 500k only** / `listen500`: listen-only test (flashed to S3
-  2026-12-25 in `36f2701`, not hardware-tested yet) directly under Stop all. Watches the 500k bus for 10 s,
-  sends no frame, and reports frames heard by type (heater status, heartbeat,
-  other IDs) as a plain sentence in the UI. Stop all can cancel it early.
+  2026-12-25 in `36f2701`, not hardware-tested yet) directly under Stop all. Watches the 500k bus until Stop all tests; it has no time limit, sends no frame, and when stopped manually reports elapsed time and frames heard by type (heater status, heartbeat, other IDs) as a plain sentence in the UI and serial when DEBUG is ON. Stop all ends it with no frame sent.
 - **Temp-Only Bridge**: sends the Firefly room temperature to the heater in a
   `0x54` message with "don't care" command bytes. It does not start heat.
 - **HELLO**: sends the 18-message config set, heartbeat and OFF for 20
@@ -916,4 +914,6 @@ Other open checks for the real heater:
   1200375 bytes 91%; S3 flashed to COM5 as `c7295dc` (code `8f2d600`) on
   2026-12-25 (upload and hash verify PASS, boot log OK); C3 not flashed; not
   hardware-tested or UI-viewed yet.
+
+- **2026-12-25 user request:** "Change the listen 500k test to be unlimited. It will be stopped manually". `listen500` now has no time limit and no automatic timeout. It reports the elapsed time and frame counts when Stop all tests is pressed; the result sentence ends with `(stopped manually)`. Button and running-test text updated to remove `10 s`; serial and help text say `until Stop all tests`. Built S3 1097907 bytes 83%, RAM 63724 19%; C3 1200667 bytes 91%, RAM 55040 16%; both compile PASS; NOT flashed yet (COM5 still holds `c7295dc`); not hardware-tested or UI-viewed yet.
 

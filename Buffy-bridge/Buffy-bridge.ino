@@ -436,10 +436,9 @@ static uint8_t g_oemInitGroupIdx = 0;
 static uint16_t g_oemRoomRaw = 0;
 
 static constexpr uint32_t MCP_TEST_MS = 15000UL;
-static constexpr uint32_t LISTEN500_TEST_MS = 10000UL;
 bool g_mcpTestActive = false;
 bool g_listen500Active = false;
-static uint32_t g_listen500EndMs = 0;
+static uint32_t g_listen500StartMs = 0;
 static uint32_t g_listen500Frames = 0;
 static uint32_t g_listen500Status = 0;
 static uint32_t g_listen500Alive = 0;
@@ -3623,29 +3622,31 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
   return ok;
 }
 
-void serviceListen500(uint32_t now) {
+void finishListen500(uint32_t now) {
   if (!g_listen500Active) return;
-  if (static_cast<int32_t>(now - g_listen500EndMs) < 0) return;
   g_listen500Active = false;
-  const uint32_t seconds = LISTEN500_TEST_MS / 1000UL;
+  const uint32_t elapsedMs = now - g_listen500StartMs;
+  const uint32_t elapsedTenths = elapsedMs / 100UL;
+  const unsigned long seconds = elapsedTenths / 10UL;
+  const unsigned long tenth = elapsedTenths % 10UL;
   g_lastTestOk = (g_listen500Frames > 0);
   g_lastTestMs = now;
   snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "listen500");
   if (g_listen500Frames == 0) {
     snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
-             "Heard no 500k frames in %lu s. Check heater power, CANH/CANL wiring, common ground and terminators.",
-             static_cast<unsigned long>(seconds));
+             "Heard no 500k frames in %lu.%lu s (stopped manually). Check heater power, CANH/CANL wiring, common ground and terminators.",
+             seconds, tenth);
     Serial.printf("[TEST LISTEN500] FAIL: %s\n", g_lastTestMsg);
     setActionMsg("500k listen test failed: no frames heard. Check 500k wiring and power.");
   } else {
     snprintf(g_lastTestMsg, sizeof(g_lastTestMsg),
-             "Heard %lu 500k frames in %lu s. Heater status 0x2C4: %lu. Heater heartbeat 0x625: %lu. Other IDs: %lu.%s",
-             static_cast<unsigned long>(g_listen500Frames), static_cast<unsigned long>(seconds),
+             "Heard %lu 500k frames in %lu.%lu s (stopped manually). Heater status 0x2C4: %lu. Heater heartbeat 0x625: %lu. Other IDs: %lu.%s",
+             static_cast<unsigned long>(g_listen500Frames), seconds, tenth,
              static_cast<unsigned long>(g_listen500Status), static_cast<unsigned long>(g_listen500Alive),
              static_cast<unsigned long>(g_listen500Other),
              (g_listen500Status == 0 && g_listen500Alive == 0) ? " No heater frames seen." : "");
     Serial.printf("[TEST LISTEN500] PASS: %s\n", g_lastTestMsg);
-    setActionMsg("500k listen test done: frames heard. See Last Test Result.");
+    setActionMsg("500k listen test stopped. Frames heard; see Last Test Result.");
   }
 }
 
@@ -4326,17 +4327,17 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "listen500") {
     if (g_liveMode) { serialPrint("[TEST LISTEN500] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
-    // Listen-only test: watch the 500k bus for 10 s and count every frame.
-    // This test sends no CAN frame.
+    // Listen-only test: watch the 500k bus until Stop all tests and count every frame.
+    // This test sends no CAN frame and has no time limit.
     clearTxQueue();
     g_listen500Active = true;
-    g_listen500EndMs = millis() + LISTEN500_TEST_MS;
+    g_listen500StartMs = millis();
     g_listen500Frames = 0;
     g_listen500Status = 0;
     g_listen500Alive = 0;
     g_listen500Other = 0;
-    setActionMsg("Listening on the 500k bus for 10 s (no TX).");
-    serialPrint("[TEST LISTEN500] Started: listening on the 500k bus for 10 s (no TX).");
+    setActionMsg("Listening on the 500k bus until Stop all tests (no TX).");
+    serialPrint("[TEST LISTEN500] Started: listening on the 500k bus until Stop all tests (no TX).");
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -4361,11 +4362,13 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // OFF + heartbeat until the heater reports plain IDLE (7 min limit).
     // Tests that did not turn on heat send no stop frame.
     const bool heatRunning = (phase == Phase::Running && g_heatTestRunning && !g_oemListenActive);
-    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || g_listen500Active ||
+    const bool listen500Was = g_listen500Active;
+    const bool any = g_mcpTestActive || g_mcpListening || g_simCoolingTest || listen500Was ||
                      (phase == Phase::Running && g_heatTestRunning) || (phase == Phase::Hello);
     g_pendingLiveAfterTestStop = false;
     g_simCoolingTest = false;
-    g_listen500Active = false;
+    if (listen500Was) finishListen500(now);
+    else g_listen500Active = false;
     if (g_mcpTestActive) {
       g_mcpTestActive = false;
       g_mcpTestOk = false;
@@ -4417,6 +4420,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
       setTestResult("stop_all_and_off", true, "Stopped all tests and queued the 500k OFF stop frame.");
       setActionMsg("Stopped all tests and sent the 500k stop (OFF) frame.");
       serialPrint("[STOP ALL] OK: stopped all tests and queued the 500k stop (OFF) frame.");
+    } else if (listen500Was) {
+      setActionMsg("Stopped 500k listen test. No frame was sent.");
+      serialPrint("[STOP ALL] OK: stopped 500k listen test. No frame sent.");
     } else {
       setTestResult("stop_all", true, any ? "Stopped all tests. No frame was sent." : "Nothing was running. All tests are stopped.");
       setActionMsg(any ? "Stopped all tests and listening. No frame was sent." : "Nothing was running. All tests are stopped.");
@@ -5981,7 +5987,7 @@ function showRunningTestModal(s){
   if(s.heatTestRunning === 'true') parts.push('A heat test is running.');
   if(s.mcpTestActive === 'true') parts.push('The MCP2515 self-test is running.');
   if(s.mcpListening === 'true') parts.push('A 250k listen test is running.');
-  if(s.listen500 === 'true') parts.push('A 500k listen-only test is running (10 s, no TX).');
+  if(s.listen500 === 'true') parts.push('A 500k listen-only test is running (no TX). Stop all tests to end it.');
   if(s.stopping === 'true') parts.push('A stop (OFF) sequence is in progress. Wait for the heater to report idle.');
   const sig = parts.join('|');
   const m = document.getElementById('runningTestModal');
@@ -6362,7 +6368,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
-  <button class="btn-sec" onclick="act('listen500')">Listen 500k only (10 s, no TX)</button>
+  <button class="btn-sec" onclick="act('listen500')">Listen 500k only (no TX, Stop all to end)</button>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <span style="font-size:13px;color:#d1d5db">Setpoint °F</span>
     <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatSetpointF',-1)" title="Decrease setpoint">▼</button>
@@ -6404,7 +6410,7 @@ function showRunningTestModal(s){
   if(s.heatTestRunning === 'true') parts.push('A heat test is running.');
   if(s.mcpTestActive === 'true') parts.push('The MCP2515 self-test is running.');
   if(s.mcpListening === 'true') parts.push('A 250k listen test is running.');
-  if(s.listen500 === 'true') parts.push('A 500k listen-only test is running (10 s, no TX).');
+  if(s.listen500 === 'true') parts.push('A 500k listen-only test is running (no TX). Stop all tests to end it.');
   if(s.stopping === 'true') parts.push('A stop (OFF) sequence is in progress. Wait for the heater to report idle.');
   const sig = parts.join('|');
   const m = document.getElementById('runningTestModal');
@@ -6597,10 +6603,10 @@ async function refresh(){
     const resDiv = el('testResult500k');
     if(s.listen500 === 'true'){
       resDiv.className = 'result';
-      resDiv.textContent = 'Listen 500k test running: listening for 10 s, no TX...';
+      resDiv.textContent = 'Listen 500k test running: listening until Stop all tests, no TX...';
     } else if(hasAge(s.ageTestMs)){
       const ok = s.lastTestOk === 'true';
-              const names = {'test_off':'Test OFF','test_heat':'Test HEAT','oem_heat':'OEM start heat','oem_heat_ff':'OEM heat with FF ambient','wake500':'Bus wakeup frame','hb500':'Heartbeat frame (0x60D)','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (10 s, no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
+              const names = {'test_off':'Test OFF','test_heat':'Test HEAT','oem_heat':'OEM start heat','oem_heat_ff':'OEM heat with FF ambient','wake500':'Bus wakeup frame','hb500':'Heartbeat frame (0x60D)','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       const detail = cleanMsg(s.lastTestMsg || '').replace(/^(PASS|FAIL)\s*[:—-]?\s*/, '');
       const suffix = detail ? (' — ' + (ok ? 'PASS: ' : 'FAIL: ') + detail) : (ok ? ' — PASS: done.' : ' — FAIL: command was blocked or not accepted.');
@@ -6617,7 +6623,7 @@ async function refresh(){
     const testRunning = (s.mcpTestActive === 'true') || (s.mcpListening === 'true') || listening500 || heatRunning || stopping;
     el('testButtonsDesc500k').textContent = liveMode
       ? 'LIVE BRIDGE is active. Test buttons are disabled until STOP LIVE.'
-      : (stopping ? 'Stop (OFF) sequence in progress. Wait for the heater to report IDLE.' : (testRunning ? (heatRunning ? 'Live HEAT is running. Only Stop all tests and Heat OFF are available.' : (listening500 ? '500k listen-only test is running for 10 s (no TX). Only Stop all tests is available.' : 'A test is in progress. Only Stop all tests is available until it completes.')) : 'Bridge is IDLE. Test buttons are enabled.'));
+      : (stopping ? 'Stop (OFF) sequence in progress. Wait for the heater to report IDLE.' : (testRunning ? (heatRunning ? 'Live HEAT is running. Only Stop all tests and Heat OFF are available.' : (listening500 ? '500k listen-only test is running (no TX). Only Stop all tests is available.' : 'A test is in progress. Only Stop all tests is available until it completes.')) : 'Bridge is IDLE. Test buttons are enabled.'));
 
     const stopBtn = el('stopAllTestsBtn');
     if(stopBtn){
@@ -7076,7 +7082,6 @@ void loop() {
   serviceForceOff(now);
   serviceLiveTx(micros());
   pumpTx(now);
-  serviceListen500(now);
   faultLedService(millis());
 
   // Drain any TWAI frames that arrived during the HTTP handler.

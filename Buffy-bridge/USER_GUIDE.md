@@ -192,7 +192,9 @@ Notes for all heat tests:
 
 ### Other 500k controls
 
-- **Listen 500k only:** watch the heater bus for 10 seconds and send nothing.
+- **Listen 500k only:** watch the heater bus and send nothing. It has no time
+  limit. Press **Stop all tests** to end it. The result shows how long it ran
+  and how many frames it heard.
   It reports how many heater status, heartbeat, and other frames it heard. Use
   **Stop all tests** to end it early.
 - **Heat OFF:** sends one OFF command group to the heater. This is a command,
@@ -296,4 +298,5 @@ the heater.
 - Build, wiring, and board notes are in `README.md` and `BUILD_ESP32S3.md`.
 - Serial commands and the guided bus test plan are in `SERIAL_TESTING.md` and
   `SERIAL_BUS_TEST_PLAN.md`.
-- This guide describes the build flashed on 2026-12-25.
+- This guide describes the current code on 2026-12-25. Ask the installer
+  which build is flashed on your board.
