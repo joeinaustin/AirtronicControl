@@ -325,6 +325,35 @@ quiet and resets the CAN hardware.
 
 ## Rule 15 — Stopping tests
 
+### Two stop versions (user rule, 2026-12-25)
+
+There are only two stop versions:
+1. **Stop all / `stop_all`** stops any test: old tests, new tests (`burst500`,
+   `listen500`) and future tests. It sends no frame for non-heat tests. For a
+   heat test it sends the safe OFF shutdown until the heater is idle.
+2. **STOP LIVE / `stop_bridge`** stops the LIVE bridge (and any test state).
+   When the heater may be running, its popup offers Stop + send OFF, Stop
+   silently (NO OFF), or Cancel.
+
+Other stop-like items are not extra stop buttons:
+- **Stop silently (NO OFF)** is a choice inside the STOP LIVE popup, not a
+  separate stop button. It is needed when the bus is broken or sending OFF is
+  not safe; it warns that the heater may keep running.
+- **FORCE HEATER OFF** (`force_off` / `force_off_stop`) is a separate heater
+  safety control (Rule 19), not a test or LIVE stop. It is needed to send OFF
+  when the bridge is in WAIT/hold or LIVE and the heater may be burning. Its
+  LIVE popup can stop LIVE first or keep LIVE on while it sends OFF.
+- **Stop heat test, then LIVE pending** in the GO LIVE popup is part of GO LIVE,
+  not a stop button. It safely stops a running heat test with OFF, then starts
+  LIVE by itself.
+- **Heat OFF** / `send_off` is a test command that sends the OFF command group,
+  not a stop control.
+- Serial/API old names kept for old scripts: `stop_all_and_off` (old one-shot
+  OFF probe API alias), `test_off` (manual OFF probe), `off` (legacy HELLO/HEAT
+  stop), `pause`/`stop` (old names for stop_bridge), and `stop_bridge_silent`
+  (manual-only silent choice used by the popup). There are no other web stop
+  buttons.
+
 - Stop buttons must work on every test: old tests (`mcp_test`, loopback,
   `listen250k`, `listen250kf`, `hello`, `test_heat`), new tests (`listen500`,
   `burst500`) and future tests. `stop_all` cancels all non-heat test state and
