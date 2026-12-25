@@ -54,7 +54,7 @@ still pending; see `COMPUTER_TRANSFER_BUFFY.md` for the S3 test plan.
 
 ## Serial Commands
 
-`HELLO`, `HEAT`, `OFF`, `STOP`, `STATUS`, `FRAMES 250K`, `GO LIVE`, `PAUSE`,
+`HELLO`, `HEAT`, `OFF`, `STOP_BRIDGE`, `STOP_BRIDGE_SILENT`, `STATUS`, `FRAMES 250K`, `GO LIVE`,
 `DEBUG ON/OFF`, `hb500`, `wake500`, `test_off`, `test_heat`, `temp-only-bridge`,
 `listen250k`, `listen250kf`, `mcp_test`, `mcp_loopback`, `stop_all`,
 `stop_all_and_off`, `step_next`, `step_prev`, `clear_frames`, `reset_passive`,
@@ -65,7 +65,7 @@ Manual-only commands (no web button): `step_next`, `step_prev`, `clear_frames`,
 `stop_all_and_off`, `hello`, `heat`, `off`.
 
 `RESET_PASSIVE` is a hard reset to passive listen. It cancels a run or stop at
-once and sends **no OFF frames**. Use `PAUSE` or `FORCE_OFF` when the heater may
+once and sends **no OFF frames**. Use `STOP_BRIDGE` or `FORCE_OFF` when the heater may
 be running and OFF is needed. Old command names (`RESET`, `CLEAR`, `NEXT`,
 `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
 
@@ -85,7 +85,7 @@ a 0x54 frame via TWAI. Does **not** start heat. Blocked if ambient is stale.
 
 The bridge stays silent at boot (no MCP2515 polling, no TX) unless the saved NVS
 state was `LIVE`, or the operator sends `listen250k`, `listen250kf`, or
-`GO LIVE`. `PAUSE`/`STOP` clears listening state.
+`GO LIVE`. `STOP_BRIDGE` (old names `PAUSE`/`STOP`) clears listening state. If the heater may be running (not fresh plain idle), it sends OFF until idle. `STOP_BRIDGE_SILENT` stops at once with no OFF and is manual only. The web STOP LIVE buttons open a popup with the same choices when the heater may be running.
 
 When the bridge is LIVE, tests are blocked until the bridge is stopped.
 

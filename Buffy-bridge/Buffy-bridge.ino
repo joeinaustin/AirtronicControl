@@ -3036,12 +3036,13 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)");
       Serial.println("SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)");
       Serial.println("GO LIVE / GOLIVE    - Start LIVE bridge (500k TX; tests disabled)");
-      Serial.println("PAUSE               - Stop LIVE/tests and return to passive listen (zero TX)");
+      Serial.println("STOP_BRIDGE         - Stop LIVE/tests. Sends OFF until heater idle unless heater is known idle (old names PAUSE/STOP work)");
+      Serial.println("STOP_BRIDGE_SILENT  - Stop at once with NO OFF frames (manual only; heater may keep running)");
       Serial.println("OFF                 - Stop HELLO/HEAT sequence (manual only)");
       Serial.println("HELLO / HEAT        - Legacy 500k wake / heat commands (TX; manual only)");
       Serial.println("STEP_NEXT/STEP_PREV - Move commissioning step forward/back (manual only; old names NEXT/PREV still work)");
       Serial.println("CLEAR_FRAMES        - Clear recent frame buffers (manual only; old name CLEAR still works)");
-      Serial.println("RESET_PASSIVE       - HARD reset to passive listen (manual only). Cancels a run or stop at once and sends NO OFF frames. Use PAUSE or FORCE_OFF if the heater may be running. Old name RESET still works.");
+      Serial.println("RESET_PASSIVE       - HARD reset to passive listen (manual only). Cancels a run or stop at once and sends NO OFF frames. Use STOP_BRIDGE or FORCE_OFF if the heater may be running. Old name RESET still works.");
     }
     serialPrint("[SERIAL] ok=1");
     return;
@@ -3307,8 +3308,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
     return;
   }
 
-  if (cmdWord == "pause" || cmdWord == "stop") {
-    const bool wasLive = g_liveMode && !g_heatTestRunning;
+  // STOP_BRIDGE: stop LIVE/tests and return to passive listen. If the heater
+  // may be running (not fresh plain idle), send OFF + heartbeat until it
+  // reports idle, or 7 min pass. Old names PAUSE and STOP still work.
+  // STOP_BRIDGE_SILENT: stop at once with no OFF (manual only). The heater may
+  // keep running. In the UI this is a separate choice in the stop popup.
+  if (cmdWord == "pause" || cmdWord == "stop" || cmdWord == "stop_bridge" || cmdWord == "stop_bridge_silent") {
+    const bool silent = (cmdWord == "stop_bridge_silent");
+    const bool knownIdle = heaterFresh(now) && heater_state == 0x03 && heater_substate == 0 && heater_fault == 0;
     g_pendingLiveAfterTestStop = false;
     g_forceOffActive = false;
     g_wakeActive = false;
@@ -3323,15 +3330,19 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_phase = BridgePhase::PASSIVE_LISTEN;
     g_mcpListening = false;
     g_mcpFiltered = false;
+    g_simCoolingTest = false;
+    g_mcpTestActive = false;
     mcpResetToIdle();
     if (phase == Phase::Running) {
-      if (wasLive && !heaterFresh(now)) {
-        // LIVE wait state (no heater to tell OFF): stop at once and send nothing.
+      if (silent || knownIdle) {
+        // Silent stop, or the heater is already fresh plain idle: no OFF needed.
+        g_heatTestRunning = false;
+        g_heatSetpointRaw = 0;
         clearTxQueue();
         phase = Phase::Monitor;
         twaiResetToIdle();
       } else {
-        beginStopping("operator request");
+        beginStopping("operator stop bridge");
       }
     } else if (phase == Phase::Hello) {
       clearTxQueue();
@@ -3343,7 +3354,16 @@ void processBridgeCmd(const char* cmd, const char* source) {
       twaiResetToIdle();
     }
     saveLiveState(false);
-    setActionMsg("Paused. Returned to passive listen (zero TX on 500k bus).");
+    if (silent) {
+      setActionMsg("Bridge stopped silently: no OFF sent. Heater may still be running.");
+      serialPrint("[STOP BRIDGE] Stopped silently. No OFF sent. Heater may still be running.");
+    } else if (phase == Phase::Stopping) {
+      setActionMsg("Bridge stopped. Sending OFF until the heater reports idle.");
+      serialPrint("[STOP BRIDGE] Sending OFF until the heater reports idle.");
+    } else {
+      setActionMsg("Bridge stopped. Returned to passive listen (heater was idle or no run).");
+      serialPrint("[STOP BRIDGE] Stopped. Returned to passive listen.");
+    }
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -3700,7 +3720,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   // RESET_PASSIVE is a manual-only hard reset (old name RESET still works).
   // It cancels any run or stop at once and sends NO OFF frames. That is on
-  // purpose so an operator can always force the bridge silent. Use PAUSE or
+  // purpose so an operator can always force the bridge silent. Use STOP_BRIDGE or
   // FORCE_OFF when the heater may be running and OFF is needed.
   if (cmdWord == "reset" || cmdWord == "reset_passive") {
     g_liveMode = false;
@@ -4002,7 +4022,7 @@ void handleStatus() {
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
            "\"ffMode\":\"%s\",\"ffSpF\":%u,\"ffSpFireflyF\":%u,\"ffSpOor\":\"%s\",\"hasSetpoint\":\"%s\",\"roomFresh\":\"%s\",\"hasRoom\":\"%s\",\"roomF\":%.1f,"
            "\"hasThermostat\":\"%s\",\"ageThermostatMs\":%ld,\"ageSetpointMs\":%ld,\"ageRoomMs\":%ld,\"age250Ms\":%ld,\"last250Id\":\"%05lX\","
-           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\","
+           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\",\"liveHeatOn\":\"%s\",\"heaterIdle\":\"%s\","
            "\"mcpListening\":\"%s\",\"mcpFiltered\":\"%s\",\"heatTestRunning\":\"%s\",\"stopping\":\"%s\","
            "\"mcpTestActive\":\"%s\",\"mcpTestOk\":\"%s\",\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
@@ -4032,6 +4052,8 @@ void handleStatus() {
            static_cast<unsigned long>(g_totalErrorCount),
            static_cast<unsigned long>(g_lastErrRepeatCount),
            g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
+           g_liveHeatOn ? "true" : "false",
+           (heaterFresh(now) && heater_state == 0x03 && heater_substate == 0 && heater_fault == 0) ? "true" : "false",
            g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
            g_heatTestRunning ? "true" : "false", (phase == Phase::Stopping) ? "true" : "false",
            g_mcpTestActive ? "true" : "false", g_mcpTestOk ? "true" : "false",
@@ -4098,7 +4120,7 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
   .result.ok{background:#065f46;color:#a7f3d0}.result.bad{background:#7f1d1d;color:#fecaca}
   button{border:0;border-radius:10px;padding:28px 40px;font-weight:900;cursor:pointer;font-size:20px;min-height:72px;min-width:200px;display:block;width:100%;margin:10px 0}
   button:active{transform:scale(0.97)}
-  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#4f46e5;color:#fff}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#4f46e5;color:#fff}.btn-live{background:#16a34a;color:#fff}.btn-red{background:#dc2626;color:#fff}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
   .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
   .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
@@ -4162,6 +4184,34 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
   <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS.</p>
   <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
 </div>
+<div id="stopBridgeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
+    <h2 style="color:#fecaca;margin-top:0">Stop bridge - heater may be running</h2>
+    <p style="color:#f3f4f6;font-size:14px">The bridge cannot confirm the heater is idle. Choose how to stop.</p>
+    <ul style="color:#d1d5db;font-size:13px;margin:6px 0 10px 18px">
+      <li><b>Stop + send OFF</b> (recommended): send OFF + heartbeat until the heater reports idle, or 7 minutes pass.</li>
+      <li><b>Stop silently</b>: stop all bridge TX at once. No OFF is sent. The heater may keep running.</li>
+      <li><b>Cancel</b>: keep the bridge running. No frame is sent.</li>
+    </ul>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="closeStopBridge()">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#dc2626;color:#fff" onclick="closeStopBridge();act('stop_bridge_silent')">Stop silently (NO OFF)</button>
+      <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#2563eb;color:#fff" onclick="closeStopBridge();act('stop_bridge')">Stop + send OFF</button>
+    </div>
+  </div>
+</div>
+<script>
+function closeStopBridge(){ var m=document.getElementById('stopBridgeModal'); if(m) m.style.display='none'; }
+async function requestStopBridge(){
+  let s = null;
+  try { const r = await fetch('/api/status', {cache:'no-store'}); s = await r.json(); } catch(e) {}
+  const mayRun = (!s) || s.heatTestRunning === 'true' || s.liveHeatOn === 'true' || s.heaterIdle !== 'true';
+  if (mayRun) {
+    const m = document.getElementById('stopBridgeModal'); if(m){ m.style.display='flex'; return; }
+  }
+  act('stop_bridge');
+}
+</script>
 <script>
 async function postCmd(cmd){
   try {
@@ -4235,7 +4285,7 @@ async function refresh(){
       liveLabel.className = 'badge live';
       liveBtn.textContent = 'STOP LIVE BRIDGE';
       liveBtn.className = 'btn-red';
-      liveBtn.onclick = function(){ act('pause'); };
+      liveBtn.onclick = function(){ requestStopBridge(); };
     } else {
       liveLabel.textContent = 'IDLE';
       liveLabel.className = 'badge bad';
@@ -4403,7 +4453,7 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
       <button class="btn-sec" onclick="dismissIssue()">Keep waiting</button>
       <button class="btn-red" onclick="dismissIssue();openForceOffConfirm()">Force OFF...</button>
-      <button class="btn-red" onclick="act('pause')">STOP LIVE</button>
+      <button class="btn-red" onclick="requestStopBridge()">STOP LIVE</button>
     </div>
   </div>
 </div>
@@ -4437,8 +4487,34 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
   </div>
 </div>
 
-<div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
-
+<div id="stopBridgeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
+    <h2 style="color:#fecaca;margin-top:0">Stop bridge - heater may be running</h2>
+    <p style="color:#f3f4f6;font-size:14px">The bridge cannot confirm the heater is idle. Choose how to stop.</p>
+    <ul style="color:#d1d5db;font-size:13px;margin:6px 0 10px 18px">
+      <li><b>Stop + send OFF</b> (recommended): send OFF + heartbeat until the heater reports idle, or 7 minutes pass.</li>
+      <li><b>Stop silently</b>: stop all bridge TX at once. No OFF is sent. The heater may keep running.</li>
+      <li><b>Cancel</b>: keep the bridge running. No frame is sent.</li>
+    </ul>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="closeStopBridge()">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#dc2626;color:#fff" onclick="closeStopBridge();act('stop_bridge_silent')">Stop silently (NO OFF)</button>
+      <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#2563eb;color:#fff" onclick="closeStopBridge();act('stop_bridge')">Stop + send OFF</button>
+    </div>
+  </div>
+</div>
+<script>
+function closeStopBridge(){ var m=document.getElementById('stopBridgeModal'); if(m) m.style.display='none'; }
+async function requestStopBridge(){
+  let s = null;
+  try { const r = await fetch('/api/status', {cache:'no-store'}); s = await r.json(); } catch(e) {}
+  const mayRun = (!s) || s.heatTestRunning === 'true' || s.liveHeatOn === 'true' || s.heaterIdle !== 'true';
+  if (mayRun) {
+    const m = document.getElementById('stopBridgeModal'); if(m){ m.style.display='flex'; return; }
+  }
+  act('stop_bridge');
+}
+</script>
 <script>
 function el(id){return document.getElementById(id);}
 async function postCmd(cmd){
@@ -4566,7 +4642,7 @@ async function refresh(){
       topBtn.disabled = false;
       topBtn.textContent = 'STOP LIVE BRIDGE';
       topBtn.className = 'btn-red';
-      topBtn.onclick = function(){ act('pause'); };
+      topBtn.onclick = function(){ requestStopBridge(); };
     } else {
       topBtn.disabled = false;
       topBtn.textContent = 'GO LIVE (Skip Tests)';
@@ -4704,7 +4780,7 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
   button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px;display:block;width:100%;margin:10px 0}
   button:active{transform:scale(0.97)}
-  .btn-sec{background:#4f46e5;color:#fff}.btn-live{background:#16a34a;color:#fff}.btn-warn{background:#d97706;color:#fff}
+  .btn-sec{background:#4f46e5;color:#fff}.btn-live{background:#16a34a;color:#fff}.btn-warn{background:#d97706;color:#fff}.btn-red{background:#dc2626;color:#fff}
   button:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(1)}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
   .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
@@ -4790,8 +4866,34 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   <pre id="recent250250k">Waiting for frames...</pre>
 </div>
 
-<div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
-
+<div id="stopBridgeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
+    <h2 style="color:#fecaca;margin-top:0">Stop bridge - heater may be running</h2>
+    <p style="color:#f3f4f6;font-size:14px">The bridge cannot confirm the heater is idle. Choose how to stop.</p>
+    <ul style="color:#d1d5db;font-size:13px;margin:6px 0 10px 18px">
+      <li><b>Stop + send OFF</b> (recommended): send OFF + heartbeat until the heater reports idle, or 7 minutes pass.</li>
+      <li><b>Stop silently</b>: stop all bridge TX at once. No OFF is sent. The heater may keep running.</li>
+      <li><b>Cancel</b>: keep the bridge running. No frame is sent.</li>
+    </ul>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="closeStopBridge()">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#dc2626;color:#fff" onclick="closeStopBridge();act('stop_bridge_silent')">Stop silently (NO OFF)</button>
+      <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#2563eb;color:#fff" onclick="closeStopBridge();act('stop_bridge')">Stop + send OFF</button>
+    </div>
+  </div>
+</div>
+<script>
+function closeStopBridge(){ var m=document.getElementById('stopBridgeModal'); if(m) m.style.display='none'; }
+async function requestStopBridge(){
+  let s = null;
+  try { const r = await fetch('/api/status', {cache:'no-store'}); s = await r.json(); } catch(e) {}
+  const mayRun = (!s) || s.heatTestRunning === 'true' || s.liveHeatOn === 'true' || s.heaterIdle !== 'true';
+  if (mayRun) {
+    const m = document.getElementById('stopBridgeModal'); if(m){ m.style.display='flex'; return; }
+  }
+  act('stop_bridge');
+}
+</script>
 <script>
 async function postCmd(cmd){
   try {
@@ -4945,7 +5047,7 @@ async function runMcpTest(){
       liveLabel.className = 'badge live';
       liveBtn.textContent = 'STOP LIVE BRIDGE';
       liveBtn.className = 'btn-red';
-      liveBtn.onclick = function(){ act('pause'); };
+      liveBtn.onclick = function(){ requestStopBridge(); };
     } else {
       liveLabel.textContent = 'IDLE';
       liveLabel.className = 'badge bad';
@@ -5114,6 +5216,34 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <pre id="txFrames500k">No frames sent yet...</pre>
 </div>
 
+<div id="stopBridgeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;align-items:center;justify-content:center;padding:12px">
+  <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
+    <h2 style="color:#fecaca;margin-top:0">Stop bridge - heater may be running</h2>
+    <p style="color:#f3f4f6;font-size:14px">The bridge cannot confirm the heater is idle. Choose how to stop.</p>
+    <ul style="color:#d1d5db;font-size:13px;margin:6px 0 10px 18px">
+      <li><b>Stop + send OFF</b> (recommended): send OFF + heartbeat until the heater reports idle, or 7 minutes pass.</li>
+      <li><b>Stop silently</b>: stop all bridge TX at once. No OFF is sent. The heater may keep running.</li>
+      <li><b>Cancel</b>: keep the bridge running. No frame is sent.</li>
+    </ul>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn-sec" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0" onclick="closeStopBridge()">Cancel</button>
+      <button class="btn-red" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#dc2626;color:#fff" onclick="closeStopBridge();act('stop_bridge_silent')">Stop silently (NO OFF)</button>
+      <button class="btn-pri" style="width:auto;min-width:80px;padding:12px 16px;min-height:44px;margin:0;background:#2563eb;color:#fff" onclick="closeStopBridge();act('stop_bridge')">Stop + send OFF</button>
+    </div>
+  </div>
+</div>
+<script>
+function closeStopBridge(){ var m=document.getElementById('stopBridgeModal'); if(m) m.style.display='none'; }
+async function requestStopBridge(){
+  let s = null;
+  try { const r = await fetch('/api/status', {cache:'no-store'}); s = await r.json(); } catch(e) {}
+  const mayRun = (!s) || s.heatTestRunning === 'true' || s.liveHeatOn === 'true' || s.heaterIdle !== 'true';
+  if (mayRun) {
+    const m = document.getElementById('stopBridgeModal'); if(m){ m.style.display='flex'; return; }
+  }
+  act('stop_bridge');
+}
+</script>
 <script>
 async function postCmd(cmd){
   try {
@@ -5204,7 +5334,7 @@ async function refresh(){
       liveLabel.className = 'badge live';
       liveBtn.textContent = 'STOP LIVE BRIDGE';
       liveBtn.className = 'btn-red';
-      liveBtn.onclick = function(){ act('pause'); };
+      liveBtn.onclick = function(){ requestStopBridge(); };
     } else {
       liveLabel.textContent = 'IDLE';
       liveLabel.className = 'badge bad';
@@ -5554,7 +5684,7 @@ const char DEBUG_HTML[] PROGMEM = R"rawliteral(
   </div>
   <div class="card">
     <h3>Send Serial Command</h3>
-    <label for="dbgCmd">Command (e.g. STATUS, FRAMES 250K, GO LIVE, PAUSE, HELLO, HEAT, OFF)</label>
+    <label for="dbgCmd">Command (e.g. STATUS, FRAMES 250K, GO LIVE, STOP_BRIDGE, HELLO, HEAT, OFF)</label>
     <input type="text" id="dbgCmd" placeholder="TYPE COMMAND HERE">
     <button class="btn-pri" onclick="sendDbg()">Send</button>
   </div>

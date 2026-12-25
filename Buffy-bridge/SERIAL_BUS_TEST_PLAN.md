@@ -4,9 +4,9 @@ Date: 2026-12-25. Applies to firmware from commit `9e86b30` plus the 500k watch 
 
 This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
 
-**Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET_PASSIVE` when safe, and record what happened. If the heater is running, use `PAUSE` or `OFF` first and wait for idle.
+**Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET_PASSIVE` when safe, and record what happened. If the heater is running, use `STOP_BRIDGE` or `OFF` first and wait for idle.
 
-**Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `HELLO`, `HEAT` and `OFF` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `PAUSE` or `FORCE_OFF` and wait for idle first. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
+**Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `HELLO`, `HEAT` and `OFF` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `STOP_BRIDGE` or `FORCE_OFF` and wait for idle first. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
 
 ---
 
@@ -389,7 +389,7 @@ If your panel will not go below 57 F, skip this check and note it for TODO 3.
 
 ### Goal
 
-Let the bridge control the heater from the Firefly. Start short, verify each step, and stop with `PAUSE`.
+Let the bridge control the heater from the Firefly. Start short, verify each step, and stop with `STOP_BRIDGE`.
 
 ### Setup
 
@@ -441,7 +441,7 @@ FRAMES 500 RX
 ### Stop LIVE normally
 
 ```
-PAUSE
+STOP_BRIDGE
 ```
 
 Expected:
@@ -458,7 +458,7 @@ Expected:
 - Heater starts when Firefly is OFF, or does not start when Firefly is HEAT and conditions are good.
 - Any unexpected frame, fuel, fan, or heater behavior.
 
-Recovery while LIVE: `PAUSE` stops LIVE and sends OFF; `FORCE_OFF` sends OFF until idle while staying LIVE; `FORCE_OFF_STOP` stops LIVE first, then sends OFF until idle. Use heater power only if unsafe.
+Recovery while LIVE: `STOP_BRIDGE` stops LIVE and sends OFF; `FORCE_OFF` sends OFF until idle while staying LIVE; `FORCE_OFF_STOP` stops LIVE first, then sends OFF until idle. Use heater power only if unsafe.
 
 ---
 
@@ -468,7 +468,7 @@ Run one at a time. Each test needs a fresh idle start. Stop on any failure.
 
 ### 6a. 250k Firefly loss just after LIVE
 
-1. `PAUSE`, wait idle, `RESET_PASSIVE`; Firefly still connected.
+1. `STOP_BRIDGE`, wait idle, `RESET_PASSIVE`; Firefly still connected.
 2. `GO LIVE`; within 5 seconds, prompt user to disconnect/cover the Firefly 250k bus (or power it off).
 3. Watch serial/status for 60 s start wait.
 4. Expected: bridge keeps sending; logs `250k` issue; runs accept-all test after the wait; if any frames arrive, waits longer (`LIVE_250K_ANY_WAIT_MS=60 s`); if no frames, logs timeout and stops the heater with OFF.
