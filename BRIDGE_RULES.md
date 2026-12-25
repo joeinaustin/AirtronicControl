@@ -1,7 +1,8 @@
 # Bridge rules — plain English
 
-This file explains what the bridge must do and why. It is written in simple
-words on purpose. The codes (like `0x54`) are the CAN message names that the
+This is the single rules document for the bridge. It explains what the bridge
+must do and why. Older notes in other files are history only; this file wins.
+It is written in simple words on purpose. The codes (like `0x54`) are the CAN message names that the
 heater and Firefly use. They are kept so the rules can be checked against the
 code.
 
@@ -88,8 +89,9 @@ means no heat.
   The setpoint rounds up to the next 0.1 °C, like the OEM captures
   (65 °F becomes 184, 70 °F becomes 212).
 - For OFF, the setpoint bytes are "don't care" (`0xFE`/`0xFF`). The room
-  field still carries the Firefly room temperature when it is fresh, like
-  the OEM. If the room is stale or missing, it sends "not available".
+  field still carries the Firefly room temperature when it is usable, like
+  the OEM. In LIVE the last known value is usable up to 60 s (Rule 9). If
+  the room is missing or more than 60 s old, it sends "not available".
 - HEAT uses the control bytes `09 05`. OFF uses `08 00` after the first
   HEAT in this run, else `00 00` before any run. The `08` bit stays latched
   until the next GO LIVE (controller power-up), like the OEM round 1
@@ -109,14 +111,16 @@ means no heat.
   one burst and moves to the next number (1 to 3) on the next burst. It
   runs while the bridge is awake in LIVE, also when the heater is idle.
   The room word in 0x54 and 0x65 is held at the value from the last burst
-  start (like the OEM). If Firefly room is stale, it sends `FE FF`
-  ("not available"). (Applied 2026-12-24 from round 1.)
+  start (like the OEM). If Firefly room is missing or more than 60 s old,
+  it sends `FE FF` ("not available"). From 20 s to 60 s it uses the last
+  known value and logs a warning (Rule 9). (Applied 2026-12-24 from round 1.)
 - Full configuration set: 18 messages in the round 1 OEM cold-start order:
   `062,063,066,06D,10A,05C,05D,05E,05F,060,061,064,067..06C`. 0x62 is
   `12 00 00 00 00 00 01 F1`; 0x63 is `32 01 01 00 00 00 00 00`. Sent as 4
   groups, 150 ms apart, starting about 2 s after GO LIVE (or restored
   LIVE), like the OEM. Frames inside a group are about 0.85 ms apart. It
-  is NOT sent on wake attempts. (Applied 2026-12-24 from round 1.)
+  is NOT sent on wake attempts. Heat tests send the same 4 groups about 2 s
+  after test start (Rule 14). (Applied 2026-12-24 from round 1.)
 - Wake burst after a quiet bus (applied 2026-12-24 from round 1): when the
   bridge starts to send in LIVE (GO LIVE, wake from idle sleep, or after a
   bus hold clears) and no 500k frame was seen or sent for 2 s, and no fresh
@@ -159,8 +163,9 @@ Firefly OFF, while LIVE and heat was requested:
 - After 15 seconds of steady OFF, accept OFF: stop HEAT and send OFF.
 - A Firefly OFF is rate limited by this 15 second settle, so fast accidental
   presses do not make a burst of conflicting commands.
-- Cooling and stale data are not delayed by this 15 second settle. They turn
-  heat off at once (Rules 7 and 9).
+- Cooling is not delayed by this 15 second settle; it turns heat off at once
+  (Rule 7). Stale data follows Rule 9 (last room value up to 60 s, then
+  heat off; mode/setpoint up to 120 s, then heat off).
 
 ## Rule 6 — Always turn the heater off before a new setpoint
 
@@ -181,7 +186,8 @@ external cooling message was seen in the last 15 seconds.
 
 - At least 15 seconds between one change and the next.
 - No more than 2 changes in any 60 seconds.
-- An OFF caused by safety or by the user is never delayed by this limit.
+- An OFF from safety, or an accepted Firefly OFF (after its 15 s settle), is
+  never delayed by this limit.
 
 A "change" means the heater going from OFF to HEAT.
 
@@ -215,11 +221,13 @@ Waking a silent heater (from the round 1 OEM traces):
 
 - While Firefly says OFF and the heater is silent: the bridge sleeps (no
   500k TX) after 10 s. See the idle sleep note below.
-- When Firefly asks for HEAT and the heater is silent (or the bridge is
-  asleep): send heartbeat every 100 ms and the OFF command group every
-  200 ms. No 18-message config set. No 328-frame burst. The OEM heater wakes
-  about 0.1 to 0.2 s after the first 0x54. The config set is sent only at
-  GO LIVE.
+- When Firefly asks for HEAT and the heater is silent while the bridge is
+  already sending: send heartbeat every 100 ms and the OFF command group
+  every 200 ms. No 18-message config set. If the bus has been quiet for 2 s
+  and no fresh 0x2C4 was heard in 2 s (for example after idle sleep), first
+  send the 87 ms 0x60D wake burst (Rule 4), then heartbeat + OFF. The OEM
+  heater wakes about 0.1 to 0.2 s after the first 0x54. The config set is
+  sent only at GO LIVE and at heat test start.
 - An answer needs a fresh heater status (0x2C4) in the last 5 s. A
   `0x625`-only cold-boot flood is NOT an answer (round 1 capture 1259).
 - If there is no answer: show a 500k issue popup after 60 seconds and keep
@@ -236,9 +244,9 @@ Waking a silent heater (from the round 1 OEM traces):
   rule does not fire during bridge sleep (the heater is silent by design).
 - The heater's own controller stops the burn if the controller is silent for
   about 15 seconds. So silence is also a heater-side failsafe.
-- Still open: the OEM 328-frame 60D burst at each send-window start and
-  the one 313-frame 065 flood in capture 1327 are not copied. See
-  OEM_DIFFERENCES F3.
+- The OEM 87 ms 0x60D wake burst is copied (Rule 4). Not copied on purpose:
+  the one 313-frame 0x65 flood in capture 1327 (looks like a controller
+  glitch). See OEM_DIFFERENCES F3.
 
 ## Rule 11 — Check that the heater really started heating (manual test)
 
@@ -296,7 +304,8 @@ quiet and resets the CAN hardware.
 - **Send heartbeat wakeup** / `wake500`: sends one heartbeat message.
 - **Temp-Only Bridge**: sends the Firefly room temperature to the heater in a
   `0x54` message with "don't care" command bytes. It does not start heat.
-- **HELLO**: sends the wake burst, heartbeat and OFF for 20 seconds.
+- **HELLO**: sends the 18-message config set, heartbeat and OFF for 20
+  seconds.
 - **MCP Test**: 15 second self-test of the Firefly CAN chip.
 - **MCP Loopback**: internal self-test of the Firefly CAN chip, no bus traffic.
 - **Listen 250k Filtered / Listen 250k**: listen-only on the Firefly bus. No
@@ -304,8 +313,9 @@ quiet and resets the CAN hardware.
 
 ## Rule 15 — Stopping tests
 
-- Tests that do not turn on heat: Stop, Cancel, Stop All and Test OFF cancel
-the test and send no frame. Only buttons labelled as sending may send.
+- Tests that do not turn on heat: Stop, Cancel and Stop All cancel the test
+  and send no frame. Test OFF is labelled as sending: it cancels tests and
+  sends an OFF probe. Only buttons labelled as sending may send.
 - Exception: any test that turns on heat (`Test Live HEAT`, serial `HEAT`).
   STOP and STOP ALL must send OFF like a normal OEM shutdown: stop HEAT,
   keep sending OFF and heartbeat until the heater reports plain IDLE, or
@@ -339,7 +349,9 @@ When the user presses GO LIVE:
   stages. If no Firefly frame has arrived since GO LIVE, it waits 60 seconds
   (nothing is heating yet, so nothing needs to be turned off). If Firefly
   frames worked and then stopped, it waits 30 seconds. During this wait it
-  keeps normal 500k traffic with last known room, mode, and setpoint values.
+  keeps normal 500k traffic. If values were seen before, it uses the last
+  known room, mode, and setpoint values (Rule 9 timeouts still apply). If
+  the bridge just went LIVE and has no Firefly data yet, it does not heat.
 - **Accept-all test:** after the wait, the 250k issue shows on the Bridge page
   and the bridge re-inits the MCP2515 with filters off (accept-all) for 12
   seconds to see if ANY 250k frames arrive. Then filters are restored. If at
@@ -356,6 +368,10 @@ When the user presses GO LIVE:
 - **Room/mode timeouts stop heat:** see Rule 9. The last room value is used
   for up to 60 seconds; mode/setpoint is used for up to 120 seconds. After
   that, heat goes off and OFF is sent to stop a running heater.
+- **Stopping heat on timeout while LIVE:** a room, mode/setpoint, or 250k
+  timeout turns HEAT off and sends OFF until the heater is idle. It does not
+  end LIVE. LIVE resumes when Firefly data is good again (with the 30 s HEAT
+  delay after a 250k loss).
 - **500k controller not ready**, or **another controller is heard on the 500k
   bus** (the factory EasyStart Pro must be off or disconnected during LIVE;
   two controllers cause fault P000342): hold TX and show a 500k issue.
@@ -408,8 +424,10 @@ When the user presses GO LIVE:
   a repeat adds 1 to the count and updates the last seen time and boot.
   Repeats inside 60 seconds are ignored (rate limit).
 - Hooks: setpoint out of range (with Firefly value and used value), heater
-  fault stop, 250k Firefly loss/hold, 500k bus issue, heat test stopped
-  because room ambient was lost, and other `addError` messages.
+  fault stop, 500k bus issue, heat test stopped because room ambient was
+  lost, 250k loss stages (filter-off test started, frames but no Firefly, no
+  frames/timeout, Firefly frames back), room ambient last-value grace, room
+  ambient timeout, mode/setpoint timeout, and other `addError` messages.
 - Read it with serial `errlog`, `GET /api/errlog`, or clear it with serial
   `errclear`. The log prints `[ERRLOG] ...` lines on serial when it changes.
 
@@ -433,21 +451,29 @@ and compiling, not by running it on a real Firefly and heater.
   the first HEAT (latched until GO LIVE), else `00 00`; config set uses the
   round 1 bytes (062 `...01 F1`, 063 `32 01 01`) and 01 order, 4 groups
   150 ms apart, starting about 2 s after GO LIVE only.
-- Rule 10 / idle sleep (2026-12-24): wake uses normal heartbeat + OFF only
-  (no config set, no burst), 60 s issue timer kept. OEM-like idle sleep stops
-  all 500k TX after 10 s when firefly is not asking for HEAT and the heater
-  is plain idle or silent; 250k listening stays on; TX resumes on HEAT.
-  Heater-lost does not fire during sleep. Wake answer requires fresh 0x2C4.
-  Status burst: first at 0.1 s, period 38.5 s, room word latched at burst.
+- Rule 10 / idle sleep (2026-12-24): wake uses the quiet-bus 87 ms 0x60D
+  burst when the bus was quiet 2 s, then heartbeat + OFF; no config set, 60 s
+  issue timer kept. OEM-like idle sleep stops all 500k TX after 10 s when
+  Firefly is not asking for HEAT and the heater is plain idle or silent; 250k
+  listening stays on; TX resumes on HEAT. Heater-lost does not fire during
+  sleep. Wake answer requires fresh 0x2C4. Status burst: first at 0.1 s,
+  period 38.5 s, room word latched at burst.
 - Rule 6: OFF repeats every 200 ms during the 12 second wait.
-- Rule 9: old room or thermostat data turns heat off. Quiet heater while off
-  is not an issue. Heater lost while awake or heating after 30 s is an issue.
-- Rule 10: wake with heartbeat + OFF only (no config set), 60 s issue timer.
-  No wake burst while Firefly says OFF; bridge idle sleep applies instead.
+- Rule 9: room ambient is used fresh for 20 s, last known value up to 60 s,
+  then heat off. Mode/setpoint is used up to 120 s, then heat off. Quiet
+  heater while off is not an issue. Heater lost while awake or heating after
+  30 s is an issue.
+- Rule 10: wake with heartbeat + OFF (no config set), 60 s issue timer;
+  quiet-bus wake burst as in Rule 4. No wake while Firefly says OFF; bridge
+  idle sleep applies instead.
 - Rule 12: heater fault stops and sends OFF. Idle with fault value 4 is shown
   as a locked-idle issue, not a fault.
-- Rule 18: 250k loss holds TX and shows the error. 250k return delays HEAT
-  30 s. Quiet heater while off gives no popup. Another controller on the
+- Rule 18: 250k Firefly loss waits 60 s after GO LIVE or 30 s after frames
+  worked, then runs a 12 s MCP accept-all test. Any 250k frame = wait longer
+  (60 s, logged). No frames = timeout, heat off, running heater stopped with
+  OFF (logged). Test repeats every 60 s while lost. Firefly frames return =
+  filter restored, log, HEAT delayed 30 s. A 250k loss does not hold 500k TX
+  at once. Quiet heater while off gives no popup. Another controller on the
   500k bus is detected and holds TX with an issue.
 - Rule 19: FORCE HEATER OFF button on the Bridge page, always shown. In
   LIVE it offers Stop LIVE and then send OFF / Continue LIVE - send OFF /
@@ -462,7 +488,9 @@ and compiling, not by running it on a real Firefly and heater.
   `0x00`.
 - Stop timeout is 420 seconds (7 minutes).
 - `HEAT` and `test_heat` require plain idle (sub-state `0x00`).
-- LIVE gives the Firefly bus 5 seconds after GO LIVE for its first frames.
+- LIVE gives the Firefly bus 60 seconds after GO LIVE (when no frames were
+  ever seen) before a 250k issue; 30 seconds after frames worked and stopped
+  (Rule 18).
 
 **Round 2 rule review (2026-12-24, applied in code, not flashed):**
 
@@ -494,10 +522,11 @@ and compiling, not by running it on a real Firefly and heater.
   120 s. Room ambient uses last known value from 20 s to 60 s, then stops
   heat. Every stage logs an error-log entry.
 
-**Decisions made on 2026-12-24 (from the rule review):**
+**Earlier decisions (still active unless superseded above):**
 
-- 250k Firefly lost in LIVE: stop sending on 500k, show the error, do not
-  send OFF by itself. The user can press FORCE HEATER OFF.
+- 250k Firefly lost in LIVE (SUPERSEDED 2026-12-24): the old rule stopped
+  sending on 500k and did not send OFF. The new 250k loss rules in Rule 18
+  replace it: wait, test accept-all, then stop heat on timeout.
 - 250k returns and says HEAT: delay 30 seconds before sending HEAT.
 - Force OFF is always on the Bridge page, in LIVE or not, with warning and
   confirm. It sends OFF until plain idle or 7 minutes.
@@ -530,7 +559,7 @@ and compiling, not by running it on a real Firefly and heater.
 
 ---
 
-## TODO — do these after the remaining rule questions
+## TODO — open hardware tests
 
 ### TODO 1: Heater cold power-up test (open decision: idle with fault value 4)
 
@@ -586,11 +615,13 @@ The full 18-message config set is not identical in every OEM event:
   Heartbeat steady bytes = `10 79 AC 0A`; `10/11` and `78/79` only change
   during cold-start handshake. Flags: HEAT `09 05`, FAN `09 02`, OFF after
   a run `08 00`, idle OFF before any run `00 00`.
-  Bridge changes 1 to 7 (heartbeat identity + cold start, flags, config set
+  Bridge changes 1 to 8 (heartbeat identity + cold start, flags, config set
   bytes/order/timing, no config on wake, idle sleep, wake needs 0x2C4,
-  status burst timing + room latch) are applied in code on 2026-12-24 (not
-  flashed, not tested on the real bus). Change 8 (OEM 328-frame 60D burst
-  and 313-frame 065 flood) is still open. Fan-only is left out on purpose.
+  status burst timing + room latch, and the quiet-bus 87 ms 0x60D wake burst)
+  are applied in code on 2026-12-24 (not flashed, not tested on the real
+  bus). The burst is time based, not a fixed 328-frame count. The one
+  313-frame 0x65 flood is left out on purpose. Fan-only is left out on
+  purpose.
   See `OEM_DIFFERENCES.md` section F and `CAPTURE_ANALYSIS_ROUND1.md`.
 
 Test and capture plan to get a better answer (round 2 plan:
@@ -611,11 +642,10 @@ Test and capture plan to get a better answer (round 2 plan:
    OFF/HEAT normally. Stop if anything looks wrong.
 5. Use the results to decide whether 0x62 can be a fixed value or must follow
    a setting. Then update the rules and the burst.
-6. Also watch the heartbeat identity during these tests. The bridge keeps the
-   identity from the other project (`0D 10 82 B6 09 20 70 00`) for now. If the
-   heater does not respond correctly on the real test, change it to the OEM
-   steady value (`0D 10 79 AC 0A 20 70 00`). Also record why the OEM changes
-   bytes 1 and 2 at controller start and wake.
+6. The bridge now uses the OEM steady heartbeat value (`0D 10 79 AC 0A 20 70
+   00`) and the cold-start handshake. On real tests, check that the heater
+   accepts it. Also record why the OEM changes bytes 1 and 2 at controller
+   start and wake.
 7. Watch the command flags too. The OEM uses heat commands starting `09 05`
    in some runs and `01 05` in others, and OFF starting `08 00` or `00 00`.
    Note which EasyStart Pro setting or event makes the extra 0x08 bit appear.
