@@ -30,8 +30,9 @@ flashed after these changes. The ESP32-S3 on COM5 was last flashed with an
 earlier 2026-12-25 UI build; the ESP32-C3 bench was serial-tested earlier at
 commit `c6199f8` (filter PASS, NORMAL mode, loopback PASS, no-ACK print).
 Live CAN testing of the latest firmware is still pending; see
-`COMPUTER_TRANSFER_BUFFY.md` for the test plan and tomorrow's Firefly command
-test.
+`COMPUTER_TRANSFER_BUFFY.md` for the test plan. The 2026-12-26 plan is: test
+the 500k bus and heat test button with latest Buffy-bridge first, then run
+the Firefly command test, then evaluate all results.
 
 ## Architecture
 
@@ -199,10 +200,11 @@ see the last raw EFLG byte. RX overflows are counted separately.
   review items 1-20 and the Firefly test tool were added and compiled only.
   Latest firmware is NOT flashed. Live CAN traffic, real DGN decode, LIVE
   follow behavior, the 500k ACK-present case and the 90 s safety stop are not
-  tested yet. Tomorrow's main todo is the Firefly 250k command test
-  (`FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`); then flash latest
-  Buffy-bridge and follow the live bus test plan. See
-  `COMPUTER_TRANSFER_BUFFY.md`.
+  tested yet. The 2026-12-26 plan: flash latest Buffy-bridge, test the 500k
+  bus and a good heat test button result (`SERIAL_BUS_TEST_PLAN.md` Stages
+  0-3), then flash and run the Firefly 250k command test
+  (`FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`), then evaluate all
+  results. See `COMPUTER_TRANSFER_BUFFY.md`.
 
 ## Git
 

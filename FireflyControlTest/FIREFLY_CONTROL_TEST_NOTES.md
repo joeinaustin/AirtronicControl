@@ -2,7 +2,7 @@
 
 Date: 2026-12-25
 Status: Test tool prepared and built. Not flashed. No test results yet.
-Main TODO for tomorrow (2026-12-26): flash this test tool with user approval, run the listen test first, then ON/OFF, setpoint, out-of-range reset, and furnace tests while the user checks the Firefly UI. Record results in sections 6 and 7. Do not change bridge safety logic until the tests are confirmed.
+2026-12-26 plan (user): first flash latest Buffy-bridge and test the 500k bus plus a good heat test button result. Then flash this test tool with user approval, run the listen test first, then ON/OFF, setpoint, out-of-range reset, and furnace tests while the user checks the Firefly UI. Record results in sections 6 and 7. Evaluate all results together after that. Do not change bridge safety logic until the tests are confirmed.
 
 ## 1. Goal
 
