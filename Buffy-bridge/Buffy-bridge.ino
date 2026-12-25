@@ -1851,14 +1851,23 @@ void mcpStop() {
 
 void printStatus() {
   uint32_t now = millis();
-  Serial.printf("STATUS phase=%s mcpPhase=%s live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu rxOverflows=%lu\n",
+  twai_status_info_t twaiStatus{};
+  uint32_t twaiMiss = 0;
+  uint32_t twaiErr = 0;
+  if (g_fireflyTwaiReady && twai_get_status_info(&twaiStatus) == ESP_OK) {
+    twaiMiss = twaiStatus.rx_missed_count;
+    twaiErr = twaiStatus.bus_error_count;
+  }
+  Serial.printf("STATUS phase=%s mcpPhase=%s live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu rxOverflows=%lu twaiMiss=%lu twaiErr=%lu\n",
                 phaseText(g_phase), mcpPhaseName(),
                 g_liveMode ? 1 : 0, g_bussesConfirmed ? 1 : 0,
                 static_cast<unsigned long>(g_250kRxCount),
                 static_cast<unsigned long>(g_500kRxCount),
                 static_cast<unsigned long>(g_500kTxCount),
                 static_cast<unsigned long>(g_txFailedCount),
-                static_cast<unsigned long>(rx_overflows));
+                static_cast<unsigned long>(rx_overflows),
+                static_cast<unsigned long>(twaiMiss),
+                static_cast<unsigned long>(twaiErr));
   const uint16_t ffSpReq = g_fireflyRequestedSetpointValid ? g_fireflyRequestedSetpointF : g_fireflySetpointF;
   const int ffSpOor = (g_hasFireflySetpoint && g_fireflyRequestedSetpointValid &&
                        g_fireflyRequestedSetpointF != g_fireflySetpointF) ? 1 : 0;
@@ -3011,6 +3020,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("ERRLOG              - Show persistent error log (100 entries max)");
       Serial.println("ERRCLEAR            - Clear persistent error log");
       Serial.println("FRAMES 250K / RX    - Dump recent 250k MCP2515 Firefly frames");
+      Serial.println("FRAMES 500 [RX|TX]  - Dump recent 500k heater frames and age");
       Serial.println("LISTEN250KF         - Listen 250k Firefly IDs only (filter active, no TX)");
       Serial.println("LISTEN250K          - Listen 250k all IDs (accept-all test, no TX)");
       Serial.println("MCP TEST            - 15 s MCP2515 init/recovery test (no bus TX)");
@@ -3120,8 +3130,12 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "frames") {
     const char* target = cmdArgs.c_str();
-    if (strcmp(target, "250k") == 0 || strcmp(target, "250K") == 0 ||
-        strcmp(target, "rx") == 0 || strcmp(target, "RX") == 0) {
+    const bool is250 = (strcmp(target, "250k") == 0 || strcmp(target, "250K") == 0 ||
+                        strcmp(target, "rx") == 0 || strcmp(target, "RX") == 0);
+    const bool is500 = (strcmp(target, "500") == 0 || strcmp(target, "500 rx") == 0 ||
+                        strcmp(target, "500 RX") == 0 || strcmp(target, "500 tx") == 0 ||
+                        strcmp(target, "500 TX") == 0);
+    if (is250) {
       serialPrint("[FRAMES] Recent 250k MCP2515 Firefly RX frames:");
       bool any = false;
       for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) {
@@ -3140,8 +3154,41 @@ void processBridgeCmd(const char* cmd, const char* source) {
       }
       if (!any) serialPrint("[FRAMES] No 250k frames yet.");
       serialPrint("[SERIAL] ok=1");
+    } else if (is500) {
+      const bool wantRx = (strcmp(target, "500 tx") != 0 && strcmp(target, "500 TX") != 0);
+      const bool wantTx = (strcmp(target, "500 rx") != 0 && strcmp(target, "500 RX") != 0);
+      const uint32_t nowMs = millis();
+      auto dumpFrame = [&](const char* dir, const RecentFrame& rf) {
+        char hex[32];
+        size_t hp = 0;
+        for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+          hp += snprintf(hex + hp, sizeof(hex) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+        }
+        serialPrintf("[FRAMES] 500 %s 0x%03lX age=%lums: %s", dir,
+                     static_cast<unsigned long>(rf.id & 0x7FFUL),
+                     static_cast<unsigned long>(nowMs - rf.ms), hex);
+      };
+      bool any = false;
+      if (wantRx) {
+        for (uint8_t i = 0; i < RECENT_RX_SLOTS; ++i) {
+          const RecentFrame& rf = g_recentRx[(g_recentRxHead + i) % RECENT_RX_SLOTS];
+          if (rf.id == 0) continue;
+          any = true;
+          dumpFrame("RX", rf);
+        }
+      }
+      if (wantTx) {
+        for (uint8_t i = 0; i < RECENT_TX_SLOTS; ++i) {
+          const RecentFrame& rf = g_recentTx[(g_recentTxHead + i) % RECENT_TX_SLOTS];
+          if (rf.id == 0) continue;
+          any = true;
+          dumpFrame("TX", rf);
+        }
+      }
+      if (!any) serialPrint("[FRAMES] No 500k frames yet.");
+      serialPrint("[SERIAL] ok=1");
     } else {
-      serialPrint("[FRAMES] Usage: FRAMES 250K | RX");
+      serialPrint("[FRAMES] Usage: FRAMES 250K | RX | 500 [RX|TX]");
       serialPrint("[SERIAL] ok=0");
     }
     return;

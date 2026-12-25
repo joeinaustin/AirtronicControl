@@ -160,7 +160,7 @@ try {
     Add-Section "Help and built-in self-test"
     $help = Send-Cmd -Cmd "help" -TimeoutMs 1500
     $helpWords = @(
-        "KILOVER", "DEBUG ON/OFF", "STATUS", "SELFTEST", "ERRLOG", "ERRCLEAR", "FRAMES 250K",
+        "KILOVER", "DEBUG ON/OFF", "STATUS", "SELFTEST", "ERRLOG", "ERRCLEAR", "FRAMES 250K", "FRAMES 500",
         "LISTEN250KF", "LISTEN250K", "MCP TEST", "MCP LOOPBACK", "STOP_ALL", "STOP_ALL_AND_OFF",
         "HB500", "WAKE500", "TEST_OFF", "SEND_OFF", "FORCE_OFF", "FORCE_OFF_STOP", "TEST_HEAT",
         "TEMP-ONLY-BRIDGE", "TEST COOL", "GO LIVE", "PAUSE", "OFF", "HELLO / HEAT", "NEXT / PREV",
@@ -182,8 +182,10 @@ try {
 
     Add-Section "Status fields"
     $status = Get-Status
-    $statusPattern = "ffSpF=\d+ ffSpReq=\d+ ffSpOor=[01] livePending=[01] liveSleep=[01] testWarnSeq=\d+ mcpListening=[01] mcpFiltered=[01]"
-    Test-Status "STATUS new fields present" $statusPattern $status
+    $statusPattern = "twaiMiss=\d+ twaiErr=\d+"
+    Test-Status "STATUS bus error fields present" $statusPattern $status
+    $statusFields = "ffSpF=\d+ ffSpReq=\d+ ffSpOor=[01] livePending=[01] liveSleep=[01] testWarnSeq=\d+ mcpListening=[01] mcpFiltered=[01]"
+    Test-Status "STATUS new fields present" $statusFields $status
     Test-Status "STATUS idle state" "(?s)phase=Passive Listen mcpPhase=MONITOR live=0.*coolSim=0" $status
 
     Add-Section "Error log and frame buffers"
@@ -213,7 +215,9 @@ try {
     }
 
     [void](Test-Cmd "FRAMES 250K runs" "frames 250k" "\[FRAMES\]" $true 1200)
-    [void](Test-Cmd "FRAMES bad arg rejected" "frames bogus" "Usage: FRAMES 250K \| RX" $false 1200)
+    [void](Test-Cmd "FRAMES 500 runs" "frames 500" "\[FRAMES\]" $true 1200)
+    [void](Test-Cmd "FRAMES 500 TX runs" "frames 500 tx" "\[FRAMES\]" $true 1200)
+    [void](Test-Cmd "FRAMES bad arg rejected" "frames bogus" "Usage: FRAMES" $false 1200)
     [void](Test-Cmd "CLEAR buffers" "clear" "Frame buffers cleared" $true 1200)
 
     Add-Section "Simulation and commissioning state"

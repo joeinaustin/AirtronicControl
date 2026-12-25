@@ -26,9 +26,9 @@ Optional switches:
 2. Debug gate: `DEBUG OFF` blocks `STATUS` and `SELFTEST` with `ok=0`; `KILOVER` and `HELP` still work; `DEBUG ON` restores.
 3. `HELP` lists every serial command and ends with `ok=1`.
 4. `SELFTEST` runs built-in checks and reports `fail=0`; pass line count matches summary.
-5. `STATUS` has fields `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
+5. `STATUS` has fields `twaiMiss`, `twaiErr`, `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
 6. `ERRLOG` reads and ends with `ok=1`; optional `ERRCLEAR` and reset survival checks.
-7. `FRAMES 250K` runs; bad arg gives usage and `ok=0`; `CLEAR` clears frame buffers.
+7. `FRAMES 250K`, `FRAMES 500` and `FRAMES 500 TX` run; bad arg gives usage and `ok=0`; `CLEAR` clears frame buffers.
 8. `TEST COOL ON/OFF` changes `coolSim` in `STATUS`.
 9. `NEXT` moves phase to `Wake Verify`; `PREV` and `RESET` work; `RESET` returns to passive listen.
 10. Unknown command returns `ok=0`.
@@ -48,6 +48,10 @@ The firmware `SELFTEST` command sends no CAN frame and changes no state. It chec
 - 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.
 - Sleep/wake/init timing: idle sleep 10 s, init delay 2 s, wake burst 87 ms.
 - Error log cap 100, rate limit 60 s, and names for ids 1-13.
+
+## Guided bus test plan
+
+For tests with the real heater and Firefly buses, use `SERIAL_BUS_TEST_PLAN.md`. It covers 500k passive watch, wake/keep-alive response, manual `TEST_HEAT`, 250k checks with a Firefly heat prompt, LIVE bridge checks, and advanced live loss/timeout tests. It has stop rules for every stage.
 
 ## Still needs real hardware or a bus
 

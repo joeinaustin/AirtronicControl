@@ -1,0 +1,511 @@
+# Buffy-Bridge Serial Bus Test Plan
+
+Date: 2026-12-25. Applies to firmware from commit `9e86b30` plus the 500k watch additions.
+
+This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
+
+**Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET` when safe, and record what happened. If the heater is running, use `PAUSE` or `OFF` first and wait for idle.
+
+---
+
+## Stage 0 - Setup and baseline (no CAN TX)
+
+### Hardware and PC setup
+
+- ESP32-S3 on COM5. No other serial monitor open.
+- 500k bus wired: TWAI TX=7, RX=3 through SN65HVD230. Heater bus powered.
+- 250k bus wired: MCP2515 with CS=10, INT=1, SCK=4, MISO=5, MOSI=6. Common ground.
+- Terminators in place on both buses. Check 120 ohm between CANH and CANL when power is off if in doubt.
+- EasyStart Pro (OEM 500k controller) state is listed in each stage.
+- Safe area around the heater. Know where heater power can be removed if needed.
+
+### Commands
+
+```
+DEBUG ON
+KILOVER
+SELFTEST
+STATUS
+ERRLOG
+```
+
+### Pass
+
+- `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`.
+- `SELFTEST` ends with `fail=0` and `[SERIAL] ok=1`.
+- `STATUS` shows `live=0`, `phase=Passive Listen`, `mcpPhase=MONITOR`.
+- Record these baseline numbers: `rx250`, `rx500`, `tx500`, `txFailed`, `rxOverflows`, `twaiMiss`, `twaiErr`.
+
+### Stop if
+
+- `SELFTEST` fails.
+- The board resets or serial stops.
+- `tx500` rises during passive setup.
+
+---
+
+## Stage 1 - 500k bus simple watch (no bridge TX)
+
+### Goal
+
+Make sure the bridge hears the heater bus correctly before it sends anything.
+
+### Setup
+
+- Bridge passive: send `RESET`, then `STATUS`.
+- EasyStart Pro connected to the 500k bus.
+- Heater is idle. Wake the EasyStart Pro or heater with one button press if the bus is quiet.
+
+### Prompt user
+
+> Please wake the EasyStart Pro or heater now. Keep the bridge passive. Tell me when the screen is awake.
+
+### Commands while the bus is active
+
+```
+CLEAR
+STATUS
+FRAMES 500
+STATUS      (repeat every 1 second for 10 seconds)
+FRAMES 500 RX
+FRAMES 500
+```
+
+### Pass
+
+- `rx500` goes up over the 10 seconds.
+- `tx500`, `txFailed` do not change.
+- `STATUS` shows `heaterState=0x03` `heaterFault=0x00` when the heater is plain idle.
+- `agesMs heaterStatus` and `heaterAlive` are small (under about 1000 ms) while the heater is awake.
+- `twaiMiss` and `twaiErr` stay at baseline or move by only a few counts.
+- `FRAMES 500 RX` shows recent frames with ID `0x2C4` and/or `0x625` and small ages.
+- `0x2C4` bytes look like state `03`, sub-state `00`, fault `00`.
+- `FRAMES 500 TX` shows no frames, or only old frames from earlier tests.
+
+### Stop if
+
+- `rx500` does not go up while the EasyStart Pro is awake and the heater is powered.
+- `tx500` goes up (bridge sent a frame without a test command).
+- `heaterState` is not `0x03` while the heater should be idle.
+- `heaterFault` is not `0x00`.
+- `twaiMiss` or `twaiErr` climbs over a short time.
+- Serial output stops or the board resets.
+
+If this stage fails, do not run any 500k TX test. Check wiring, termination, power, and common ground first.
+
+---
+
+## Stage 2 - 500k wake and keep-alive response (TX, no heat)
+
+### Goal
+
+Check that the bridge can send on the 500k bus, get ACKs, and see the heater respond to wake/keep-alive traffic. No HEAT command is sent in this stage.
+
+### Setup
+
+- Heater plain idle: `heaterState=0x03`, `heaterFault=0x00`, fresh status.
+- Disconnect or fully turn off the EasyStart Pro so it does not talk on the 500k bus with the bridge.
+- Record `tx500`, `txFailed`, `rx500` from `STATUS`.
+
+### Prompt user
+
+> Please disconnect or power off the EasyStart Pro on the 500k bus. Leave the heater powered and idle. Tell me when it is off.
+
+### Test 2a - One wake frame (`wake500`)
+
+```
+RESET
+STATUS
+wake500
+(wait 2 seconds)
+STATUS
+FRAMES 500 TX
+FRAMES 500 RX
+```
+
+### Pass 2a
+
+- `[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).` and `[SERIAL] ok=1`.
+- `tx500` goes up.
+- No `[NO ACK] Frame 0x60D ... NOT acknowledged` line.
+- `txFailed` does not go up.
+- `FRAMES 500 TX` shows `0x60D` with fresh age.
+- Heater state stays idle if it sends status. A single wake frame may not wake a sleeping heater. That is OK in 2a.
+
+### Stop 2a if
+
+- `[NO ACK]` appears.
+- `txFailed` goes up.
+- `twaiErr` climbs.
+- Heater reports a fault or non-idle state.
+
+### Test 2b - Keep-alive and init (`HELLO`, 20 seconds)
+
+`HELLO` sends the init burst, heartbeat `0x60D`, and IDLE command for 20 seconds.
+
+```
+CLEAR
+HELLO
+STATUS       (every 2 seconds during the 20 seconds)
+FRAMES 500 RX
+FRAMES 500 TX
+```
+
+After 20 seconds the board prints `HELLO finished; monitoring only.`
+
+### Pass 2b
+
+- `HELLO: init burst + heartbeat + IDLE command for 20 s.` and `[SERIAL] ok=1`.
+- `tx500` goes up quickly and then keeps going during the 20 seconds.
+- No `[NO ACK]` lines.
+- `txFailed` does not go up.
+- Heater replies with `0x625` and/or `0x2C4`; `rx500` goes up.
+- `STATUS` shows heater `heaterState=0x03`, `heaterFault=0x00` (idle, no fault).
+- `FRAMES 500 TX` shows `0x60D`; `FRAMES 500 RX` shows `0x2C4` and `0x625`.
+- After 20 seconds, end test with `OFF`, then `RESET`; verify idle and passive.
+
+### Stop 2b if
+
+- No ACK or `txFailed` goes up.
+- Heater does not reply and does not show fresh `0x625` or `0x2C4`.
+- Heater enters any state other than idle, or any fault appears.
+- `fanConfirmed=yes` or the heater starts heating. This stage must not heat.
+- Serial stops or the board resets.
+
+Do not go to Stage 3 if Stage 2 fails.
+
+---
+
+## Stage 3 - Manual 500k heat test like the UI (`TEST_HEAT`)
+
+### Goal
+
+Start a short heat run the same way as the 500k page **Test Live HEAT** button, confirm the heater starts and follows the ambient temperature, then stop it the normal way.
+
+`TEST_HEAT` has safety checks. It needs:
+- fresh 500k heater status/heartbeat,
+- heater plain idle (`heaterState=0x03`, sub-state `0x00`, fault `0x00`),
+- fresh Firefly ambient temperature from 250k.
+
+So the 250k bus must be connected and listening only to get ambient. The 500k bus remains the focus of this stage.
+
+### Prompt user
+
+> I am about to start a real heat test on the heater. Please make sure the heater area is safe and clear, the EasyStart Pro is still off, and the 250k Firefly ambient sensor is connected. Tell me when I can start.
+
+### Pre-check commands
+
+```
+RESET
+DEBUG ON
+ERGCLEAR
+STOP_ALL
+STATUS
+LISTEN250KF
+(wait for 0x1FF9C ambient frames, then:)
+STATUS
+```
+
+### Pass pre-check
+
+- `LISTEN250KF` says `[LISTEN250KF] OK` and `[SERIAL] ok=1`.
+- `STATUS` shows `roomFresh=1`, `roomF=<a real temperature>`, `agesMs room` under 20000, `heaterState=0x03`, `heaterFault=0x00`, ages `heaterStatus`/`heaterAlive` small.
+- `ffSpF` is a value inside 57-97 F.
+- `tx500` is still at baseline before the heat command.
+
+### Stop before heat if
+
+- No fresh ambient (`roomFresh=0` or room age over 20 s).
+- Heater is not plain idle.
+- Any heater fault is present.
+- `LISTEN250KF` fails.
+
+### Start test
+
+Pick the setpoint you want, for example 75 F. Use a value in 57-97 F.
+
+```
+CLEAR
+TEST_HEAT 75
+(watch serial for the first 5 seconds)
+STATUS       (every 2 seconds for 30 to 90 seconds)
+FRAMES 500 TX
+FRAMES 500 RX
+```
+
+### Expected at start
+
+- If the bus is quiet: `[TEST] Quiet bus: start 87 ms 0x60D wake burst like OEM.`
+- `[TEST HEAT] ok=1 queued HEAT command setpoint=75.0F ambient=<room>F ...` and `[SERIAL] ok=1`.
+- TX traffic starts: `tx500` goes up, `txFailed` stays at baseline or 0.
+- `FRAMES 500 TX` shows:
+  - `0x60D` heartbeat frames, fresh age,
+  - config frames including `0x62`, `0x63` about 2 seconds after start,
+  - `0x54` HEAT command and status/ambient frames.
+- `FRAMES 500 RX` shows `0x2C4` state changes: `0x08` (heat start) then `0x09` (heating). `0x625` stays fresh.
+- `STATUS` shows `heaterState=0x08` then `0x09`, `heaterFault=0x00`, `fanConfirmed=yes` after `0x09`.
+- The room value in `STATUS` stays fresh if the 250k bus is still listening.
+
+### Stop test normally
+
+Use one of:
+- `STOP_ALL`: normal heat-test stop. Sends OFF until the heater reports idle.
+- `OFF`: same stop path when a run is running.
+- `SEND_OFF`: send OFF now.
+- `FORCE_OFF`: start the OFF-until-idle sequence.
+
+Expected stop:
+- `[STOP ALL] OK: heat test stopped. Sending OFF until heater reports IDLE (normal shutdown).`
+- `tx500` keeps rising while OFF and heartbeat are sent.
+- Heater leaves heating and goes through cooldown back to `heaterState=0x03` `heaterFault=0x00`.
+- Then traffic stops (LIVE idle sleep is 10 seconds; test stop waits for idle).
+- `STATUS` ends `phase=Passive Listen`, `live=0`, `mcpPhase=MONITOR`.
+
+### Stop immediately if
+
+- No ACK, `txFailed` climbs, or `twaiErr` climbs.
+- `TEST HEAT` is blocked for any reason. Read the block line and stop.
+- Heater does not reach heating (`heaterState=0x09` / `fanConfirmed=yes`) and the bridge stops the test after about 90 seconds.
+- Heater state or fault is not expected.
+- Any unexpected heater, fan, or serial behavior happens.
+- The heater does not return to idle after `STOP_ALL` / `OFF`. Use heater power only if it is unsafe.
+
+After idle, send `STOP_ALL`, `RESET`, `STATUS` and confirm passive.
+
+---
+
+## Stage 4 - 250k Firefly bus check before LIVE
+
+### Goal
+
+Make sure the bridge sees every 250k Firefly frame it needs before it goes LIVE. Do not go LIVE in this stage.
+
+### Setup
+
+- Bridge passive, heater idle.
+- 250k Firefly bus connected and powered. Firefly thermostat connected and awake.
+- EasyStart Pro still off the 500k bus.
+- 500k bus quiet; record `tx500`.
+
+### Test 4a - Filtered listen
+
+```
+RESET
+LISTEN250KF
+STATUS       (after 5, 10, 20 seconds)
+FRAMES 250K
+```
+
+### Pass 4a
+
+- `[LISTEN250KF] OK` and `[SERIAL] ok=1`.
+- `STATUS` shows `mcpListening=1`, `mcpFiltered=1`, `rx250` goes up.
+- `last250kId` is one of the Firefly IDs (`0x19FF...`), not a foreign ID.
+- `FRAMES 250K` shows Firefly frames with DGN `1FFE2` (mode/setpoint) and `1FF9C` (ambient). DGN `1FEF9` may also appear.
+- `roomFresh=1`, `roomF` is close to the real room temperature, room age under 20 s.
+- `ffMode` matches the Firefly panel.
+- `ffSpReq` and `ffSpF` are valid temperatures; ages `thermostat`/`setpoint` are fresh (under about 120 s, normally a few seconds).
+- `rxOverflows` does not keep rising. `tx500` does not change.
+
+### Test 4b - Accept-all check
+
+```
+CLEAR
+LISTEN250K
+(watch 10 seconds)
+STATUS
+FRAMES 250K
+STOP_ALL
+STATUS
+```
+
+### Pass 4b
+
+- `[MCP FILTER] ACCEPT-ALL masks=0 PASS` and `[LISTEN250K] OK`.
+- Foreign IDs may appear in serial lines (for example `0x18...`). This is expected in accept-all.
+- Firefly mode, room, and setpoint still decode.
+- `STOP_ALL` says `No frame sent.` and `[SERIAL] ok=1`.
+- `STATUS` shows `mcpListening=0`, `mcpFiltered=0`, `tx500` unchanged.
+
+### Test 4c - Re-filter and confirm clean
+
+```
+RESET
+LISTEN250KF
+(wait 10 seconds)
+STATUS
+FRAMES 250K
+```
+
+### Pass 4c
+
+- Filtered listen starts again.
+- Only Firefly frames appear; no foreign IDs.
+- `roomFresh=1`, mode and setpoint fields stay fresh.
+
+### Prompt user - Firefly heat command
+
+> Please set the Firefly thermostat to HEAT and set the desired heat setpoint now (for example 75 F). Keep the 250k bus connected. Tell me when the panel shows HEAT and the setpoint.
+
+### Check after the prompt
+
+```
+STATUS       (repeat every 1 second for 5 seconds)
+FRAMES 250K
+```
+
+### Pass after prompt
+
+- `ffMode=HEAT`.
+- `ffSpReq=<your setpoint>`, `ffSpF=<your setpoint>`, `ffSpOor=0`.
+- `ffMode` and setpoint ages are fresh.
+- `roomFresh=1`, `cool=0`, `coolSim=0`.
+- `live=0`, `mcpPhase=MONITOR`, `tx500` still unchanged.
+
+### Optional clamp check (do this only if your EasyStart Pro allows it)
+
+> If your Firefly panel allows a setpoint below 57 F, set it to 55 F for 5 seconds, then tell me.
+
+Expected:
+- `ffSpReq=55`, `ffSpOor=1`, `ffSpF=57`.
+- `ERRLOG` shows a `Setpoint out of range` entry.
+- Then set the panel back to the desired value; expect `ffSpOor=0`.
+
+If your panel will not go below 57 F, skip this check and note it for TODO 3.
+
+### Stop before LIVE if
+
+- Any required Firefly frame is missing or stale.
+- `roomF`, `ffMode`, or setpoint decode looks wrong.
+- Filtered listen lets foreign IDs through, or accept-all floods overflows without recovery.
+- Firefly setpoint is out of range and you did not plan to test it.
+- `tx500` changes while not LIVE.
+
+---
+
+## Stage 5 - LIVE bridge test
+
+### Goal
+
+Let the bridge control the heater from the Firefly. Start short, verify each step, and stop with `PAUSE`.
+
+### Setup
+
+- Stage 4 passed and 250k filtered listen is active.
+- Firefly is in HEAT at the desired setpoint.
+- Heater is plain idle with no fault.
+- EasyStart Pro is off/disconnected from 500k.
+- Area around heater is safe.
+- Record baseline `tx500`, `rx500`, `rx250`, `txFailed`.
+
+### Prompt user
+
+> Please confirm: the Firefly panel is in HEAT at <setpoint> F, the EasyStart Pro is off the 500k bus, and the heater area is safe. Reply when ready and I will start LIVE.
+
+### Start LIVE
+
+```
+CLEAR
+GO LIVE
+STATUS       (every 2 seconds for the first 30 seconds)
+FRAMES 500 TX
+FRAMES 500 RX
+```
+
+### Pass - first 30 seconds
+
+- `GO LIVE active — continuous bridge TX enabled on 500k heater bus.` and `[SERIAL] ok=1`.
+- `STATUS` shows `live=1`, `phase=LIVE BRIDGE`, `livePending=0`, `liveSleep=0`.
+- `tx500` goes up; `txFailed` stays at baseline or 0.
+- About 2 seconds after start, 4 config groups appear in `FRAMES 500 TX` (`0x62`, `0x63`, `0x66`, etc. with fresh ages).
+- If the bus was quiet, the 87 ms wake burst appears.
+- `0x60D` heartbeat frames run every about 100 ms.
+- Heater starts after the normal OFF settle (about 15 seconds). It goes `0x08` then `0x09`.
+- `STATUS` shows `ffMode=HEAT`, `ffSpReq=<setpoint>`, `ffSpF=<setpoint>`, `ffSpOor=0`, `roomFresh=1`.
+- `heaterFault=0x00`, `fanConfirmed=yes`.
+- `FRAMES 500 TX` shows HEAT command frames (`0x54` flags `09 05`) for your setpoint.
+- No controller conflict: no other `0x60D`/`0x54` frames from the EasyStart Pro.
+
+### Live follow checks
+
+1. **Firefly OFF:** prompt user to set Firefly to OFF.
+   - Expected within about 15 seconds: bridge sends OFF (`0x54` flags `08 00`), heater stops and returns to idle `0x03`, `heaterFault=0x00`.
+   - Then prompt user to return Firefly to HEAT at the desired setpoint.
+   - Expected: bridge waits the normal OFF settle (15 s) and starts heat again; heater reaches `0x08` then `0x09`.
+2. **Setpoint change (optional):** while heating, prompt user to change setpoint by 10 F.
+   - Expected: bridge keeps the old setpoint for 30 seconds, then sends the new value and re-starts heat. `settleRemS` in status/UI can show the remaining time.
+   - Do not change the setpoint while the heater is off; it should apply directly.
+
+### Stop LIVE normally
+
+```
+PAUSE
+```
+
+Expected:
+- LIVE stops, bridge sends OFF until the heater reports idle.
+- `STATUS` ends `live=0`, `phase=Passive Listen`, heater idle `0x03`, fault `0x00`.
+- Then `STOP_ALL`, `RESET`, `STATUS`.
+
+### Stop immediately if
+
+- Heater fault appears or state is not expected.
+- `txFailed` climbs or bus errors climb.
+- Heater ignores Firefly OFF or will not go idle.
+- Setpoint or mode sent to heater does not match the Firefly.
+- Heater starts when Firefly is OFF, or does not start when Firefly is HEAT and conditions are good.
+- Any unexpected frame, fuel, fan, or heater behavior.
+
+Recovery while LIVE: `PAUSE` stops LIVE and sends OFF; `FORCE_OFF` sends OFF until idle while staying LIVE; `FORCE_OFF_STOP` stops LIVE first, then sends OFF until idle. Use heater power only if unsafe.
+
+---
+
+## Stage 6 - Advanced live rule tests (optional, after Stage 5 passes)
+
+Run one at a time. Each test needs a fresh idle start. Stop on any failure.
+
+### 6a. 250k Firefly loss just after LIVE
+
+1. `PAUSE`, wait idle, `RESET`; Firefly still connected.
+2. `GO LIVE`; within 5 seconds, prompt user to disconnect/cover the Firefly 250k bus (or power it off).
+3. Watch serial/status for 60 s start wait.
+4. Expected: bridge keeps sending; logs `250k` issue; runs accept-all test after the wait; if any frames arrive, waits longer (`LIVE_250K_ANY_WAIT_MS=60 s`); if no frames, logs timeout and stops the heater with OFF.
+5. Pass: heater stops normally and error log has the right entries. `tx500` follows the expected stop.
+
+### 6b. 250k loss after running for a while
+
+1. Go LIVE with Firefly HEAT; let heater heat for at least 30 s.
+2. Prompt user to disconnect the Firefly 250k bus.
+3. Expected: wait 30 s (`LIVE_250K_LOSS_WAIT_MS`), then accept-all test for 12 s.
+4. Any 250k frames: wait 60 s more. No frames: timeout and stop heater.
+5. Reconnect Firefly; expected: bridge logs Firefly return and resumes after the return delay.
+
+### 6c. Missing ambient / room timeout
+
+1. Go LIVE with Firefly HEAT.
+2. Stop ambient frames only (or cover/remove ambient source) while mode/setpoint remain.
+3. Expected: use last ambient value for 20 s, log warning; at 60 s log room timeout and stop heater.
+4. Restore ambient; expected: mode/setpoint timeout wait is 120 s, then control resumes.
+
+### 6d. GO LIVE during a manual heat test (pending LIVE)
+
+1. `RESET`; `LISTEN250KF` for ambient; `TEST_HEAT 75`; wait until heater is heating.
+2. Send `GO LIVE`.
+3. Expected: popup/serial says LIVE is pending; heat test stops with normal OFF-until-idle; when idle, LIVE starts automatically; `livePending` goes `1` then `0`.
+
+---
+
+## Final wrap-up
+
+```
+STOP_ALL
+RESET
+DEBUG ON
+STATUS
+ERRLOG
+```
+
+- Confirm `phase=Passive Listen`, `mcpPhase=MONITOR`, `live=0`, heater idle/fault 0, listening off.
+- Save serial log and note results for each stage.
+- Do not clear the error log unless the user asks.
+- Update `COMPUTER_TRANSFER_BUFFY.md` and `Buffy-bridge/SERIAL_TESTING.md` with the results.
