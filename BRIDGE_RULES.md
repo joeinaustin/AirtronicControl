@@ -561,40 +561,37 @@ and compiling, not by running it on a real Firefly and heater.
 
 ## TODO — open hardware tests
 
-### TODO 1: Heater cold power-up test (open decision: idle with fault value 4)
+### TODO 1: Heater cold power-up and idle fault value 4 (hard to test)
 
-This decision waits for a test on the real heater. Do not add fan-based
-release until the test is done.
+Power wiring limit: the heater supplies power to the EasyStart Pro controller.
+So the heater cannot be power-cycled while the controller stays powered
+without major rewiring or a separate bench supply.
 
-What we need to find out:
+What the captures already show:
 
-- Does the heater send nothing at true cold power-up, and wait for the
-  controller?
-- After heater power returns, does the heater report idle with fault value 4?
-- Does that value 4 clear by itself without a fan command? If yes, after how
-  long?
+- 1259 (heater alone at power-up, no controller): heater sends only 0x625,
+  21,727 frames in 5.65 s, then silent. No 0x2C4 status, so no fault byte.
+- 1305 (OEM plugged into a quiet heater): 0x2C4 state 02, then state 03,
+  fault byte 0x00.
+- 1324 (heater and OEM powered together): 0x2C4 state 02 -> 03, fault 0x00.
+- No capture shows plain idle with fault value 4.
 
-Fuse note:
+Current code: plain idle with fault value 4 is not treated as a real fault.
+It shows a 500k issue, sends no fan commands, and does not heat.
 
-- The heater control box is fed from battery positive through the 20 A
-  heater fuse (F1).
-- The EasyStart Pro has its own 5 A fuse in its control lead. Pulling only
-  that 5 A fuse does NOT power down the heater.
-- The user did not find the 5 A control fuse yet. The fuse pulled so far may
-  have been the 5 A one. Find and pull the 20 A heater fuse (or the heater
-  main power) to do the test.
+Todo only if a bench supply or rewiring is ever available:
 
-Test steps:
+1. Power the EasyStart Pro from a bench supply so it stays on.
+2. Cut heater main power (20 A fuse F1) for 10 s. The heater control box is
+   fed through the 20 A fuse. The 5 A fuse in the controller lead only
+   powers the controller and does not power down the heater.
+3. Restore heater power. Record 500k frames for 2 minutes.
+4. Look for 0x2C4 plain idle (state 0x03, sub-state 0) with fault 0x04.
+   Does it clear by itself? How long does it take?
+5. Decide: keep show-issue-only, or send a fan command (09 02) to release
+   it. Fan-only is currently left out on purpose.
 
-1. Bridge flashed, LIVE on, heater off and asleep.
-2. Pull the 20 A heater fuse. Wait a little. Confirm the heater stops sending
-   all frames.
-3. Put the fuse back. Send nothing from the bridge. Watch the log for at
-   least 2 minutes.
-4. Record: first frame time, state, fault byte. Does idle with fault value 4
-   appear? Does it clear on its own?
-5. If it stays locked, try one wake burst and watch. Then decide between
-   "show issue only" and "release with fan".
+Without that test: keep the current handling (show issue, no fan, no heat).
 
 ### TODO 2: Understand the config set and the 0x62 message
 
@@ -606,7 +603,8 @@ The full 18-message config set is not identical in every OEM event:
   06D,10A. 0x62 = `12 00 00 00 00 00 00 F0`.
 - 10: no full set. Only 0x62: 3 copies of `12 00 00 00 04 00 00 F0`, then
   4 copies of `12 00 00 00 08 00 00 F1`.
-- 0x63 is the same in 01 and 09: `32 00 01 ...`. The bridge now sends that.
+- Old captures 01 and 09 show 0x63 = `32 00 01 ...`; round 1 shows
+  `32 01 01 ...`. The bridge sends the round 1 value.
 - **Round 1 update (2026-12-24, SH-C30G captures):** at cold start/hot-plug
   the OEM uses 4 groups 150 ms apart, order starts `062,063,066,06D,10A,
   05C...`; 0x62 = `12 00 00 00 00 00 01 F1`; 0x63 = `32 01 01 ...`.
@@ -624,29 +622,52 @@ The full 18-message config set is not identical in every OEM event:
   purpose.
   See `OEM_DIFFERENCES.md` section F and `CAPTURE_ANALYSIS_ROUND1.md`.
 
-Test and capture plan to get a better answer (round 2 plan:
-`CAPTURE_PLAN_ROUND2.md` / `CAPTURE_PLAN_ROUND2.txt`):
+Todo for 0x62 / 0x63 (OEM only, clean 500k capture, 15-20 s each):
 
-1. Make a clean passive 500k capture tool that cannot stall. Example: a small
-   ESP32 TWAI listen-only sketch writing timestamped frames to serial, or a
-   PC adapter with an overflow counter. Check that no frame times are missing.
-2. Change one EasyStart Pro setting at a time while capturing: clock/time,
-   preset run time, temperature offset, service interval, timers, fan/heat
-   mode, sensor selection. Write down which message repeats 3 or 4 times at
-   150 ms and which bytes change.
-3. Do a true cold power cycle of controller and heater and capture from the
-   first frame. Record the full set order and 0x62 values. Repeat with one
-   setting different to see what 0x62 tracks.
-4. From the bridge test page (not LIVE, heater off), send one variant at a
-   time. Check the heater replies with heartbeat and status and then takes
-   OFF/HEAT normally. Stop if anything looks wrong.
-5. Use the results to decide whether 0x62 can be a fixed value or must follow
-   a setting. Then update the rules and the burst.
-6. The bridge now uses the OEM steady heartbeat value (`0D 10 79 AC 0A 20 70
-   00`) and the cold-start handshake. On real tests, check that the heater
-   accepts it. Also record why the OEM changes bytes 1 and 2 at controller
-   start and wake.
-7. Watch the command flags too. The OEM uses heat commands starting `09 05`
-   in some runs and `01 05` in others, and OFF starting `08 00` or `00 00`.
-   Note which EasyStart Pro setting or event makes the extra 0x08 bit appear.
+1. A controller cold start is needed to see 0x62 and 0x63. You do not need to
+   cycle heater power. File 1305 shows that unplugging the EasyStart Pro
+   connector and plugging it back in while the heater stays powered sends the
+   full 18-message set. Wait a few seconds between unplug and plug-in.
+2. Change one setting at a time, easiest and most reversible first:
+   a. Temperature units: F <-> C.
+   b. Preset run time / timer: 30 min vs 2 h, or timer off vs on. Old file 10
+      had 0x62 bytes `... 04 00 ...` and `... 08 00 ...`, so a time value is
+      a strong candidate.
+   c. Temperature offset / calibration: 0 vs +2 C.
+   d. Sensor selection / zone, if the panel has it. This may change 0x63.
+   e. Heat level / fan setting / operating mode (try last; these also change
+      0x54 commands).
+3. For each change: write down the change, capture from before replug to
+   15-20 s after. Compare 0x62, 0x63, and set order with round 1
+   (0x62 = `12 00 00 00 00 00 01 F1`, 0x63 = `32 01 01 ...`). Put the setting
+   back before the next test.
+4. If a setting changes a byte, record which setting maps to which byte and
+   decide if the bridge must follow it.
+5. If no user setting changes 0x62 or 0x63, they likely come from a service
+   or factory setting. Keep the fixed round 1 values and close this TODO.
+
+Other open checks for the real heater:
+
+- The bridge now uses the OEM steady heartbeat value (`0D 10 79 AC 0A 20 70
+  00`) and the cold-start handshake. On real tests, check that the heater
+  accepts it. Also record why the OEM changes bytes 1 and 2 at controller
+  start and wake.
+- Watch the command flags too. The OEM uses `09 05` in round 1 for HEAT, `08
+  00` OFF after a run, `00 00` idle OFF. Older captures had `01 05` in some
+  runs. Record which setting or event makes the extra 0x08 bit appear.
+- From the bridge test page (not LIVE, heater off), send one variant at a
+  time. Check the heater replies with heartbeat and status and then takes
+  OFF/HEAT normally. Stop if anything looks wrong.
+
+### TODO 3: Tell the Firefly when a setpoint was clamped
+
+- Firefly values outside 57-97 F are clamped to 57 or 97 F. The clamped value
+  is used as valid and a warning goes to the error log.
+- The Firefly panel still shows its own value and does not know the bridge
+  changed it. The bridge never transmits on the 250k Firefly bus, so there is
+  no message path yet.
+- Todo: find a way to tell the user, for example a clear warning on the Bridge
+  page or a note that the Firefly value was not accepted. No design chosen.
+- Not a safety issue now: the heater always receives a valid in-range
+  setpoint.
 
