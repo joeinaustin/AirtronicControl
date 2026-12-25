@@ -3863,6 +3863,8 @@ void handleStatus() {
   };
   const bool hasThermostat = g_thermostatValid && g_lastThermostatRxMs != 0;
   const bool hasSetpoint = g_hasFireflySetpoint && g_setpointRxMs != 0;
+  const uint16_t ffSpFireflyF = g_fireflyRequestedSetpointValid ? g_fireflyRequestedSetpointF : g_fireflySetpointF;
+  const bool ffSpOor = hasSetpoint && g_fireflyRequestedSetpointValid && (g_fireflyRequestedSetpointF != g_fireflySetpointF);
   const bool hasRoom = g_fireflyRoomValid && g_fireflyRoomRxMs != 0;
   const long ageThermostatMs = ageOf(hasThermostat, g_lastThermostatRxMs);
   const long ageSetpointMs = ageOf(hasSetpoint, g_setpointRxMs);
@@ -3874,11 +3876,11 @@ void handleStatus() {
   const long age500TxMs = ageOf(true, g_500kLastTxMs);
   const long ageTestMs = ageOf(g_lastTestMs != 0, g_lastTestMs);
 
-  static char json[4608];
+  static char json[4800];
   snprintf(json, sizeof(json),
            "{\"phase\":%u,\"phaseName\":\"%s\",\"bussesOk\":\"%s\",\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
-           "\"ffMode\":\"%s\",\"ffSpF\":%u,\"hasSetpoint\":\"%s\",\"roomFresh\":\"%s\",\"hasRoom\":\"%s\",\"roomF\":%.1f,"
+           "\"ffMode\":\"%s\",\"ffSpF\":%u,\"ffSpFireflyF\":%u,\"ffSpOor\":\"%s\",\"hasSetpoint\":\"%s\",\"roomFresh\":\"%s\",\"hasRoom\":\"%s\",\"roomF\":%.1f,"
            "\"hasThermostat\":\"%s\",\"ageThermostatMs\":%ld,\"ageSetpointMs\":%ld,\"ageRoomMs\":%ld,\"age250Ms\":%ld,\"last250Id\":\"%05lX\","
            "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\","
            "\"mcpListening\":\"%s\",\"mcpFiltered\":\"%s\",\"heatTestRunning\":\"%s\",\"stopping\":\"%s\","
@@ -3902,7 +3904,7 @@ void handleStatus() {
            static_cast<unsigned long>(twaiMiss),
            static_cast<unsigned long>(twaiErr),
            static_cast<unsigned long>(rx_overflows),
-           modeText(g_fireflyDesiredMode), g_fireflySetpointF,
+           modeText(g_fireflyDesiredMode), g_fireflySetpointF, ffSpFireflyF, ffSpOor ? "true" : "false",
            hasSetpoint ? "true" : "false", controlRoomFresh(now) ? "true" : "false",
            hasRoom ? "true" : "false", roomF,
            hasThermostat ? "true" : "false", ageThermostatMs, ageSetpointMs, ageRoomMs, age250Ms,
@@ -4480,7 +4482,13 @@ async function refresh(){
     el('fMode').textContent = hasMode ? (s.ffMode + ' (' + fmtAge(s.ageThermostatMs) + ')') : 'no data yet';
     el('fMode').className = 'badge ' + (hasMode ? (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn')) : 'bad');
     el('fLastMode').textContent = fmtAge(s.ageThermostatMs);
-    el('fSpF').textContent = hasSet ? (s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')') : 'no data yet';
+    if (!hasSet) {
+      el('fSpF').textContent = 'no data yet';
+    } else if (s.ffSpOor === 'true') {
+      el('fSpF').innerHTML = '<span style="color:#f87171;font-weight:bold">Firefly ' + s.ffSpFireflyF + ' °F</span> &rarr; using ' + s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')';
+    } else {
+      el('fSpF').textContent = s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')';
+    }
     el('fLastSp').textContent = fmtAge(s.ageSetpointMs);
     el('fRoom').textContent = hasRoom ? (s.roomF + ' °F (' + fmtAge(s.ageRoomMs) + ')') : 'no data yet';
     el('fRoom').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : (hasRoom ? 'warn' : 'bad'));
@@ -4832,7 +4840,13 @@ async function runMcpTest(){
     el('ffMode250k').textContent = hasMode ? (s.ffMode + ' (' + fmtAge(s.ageThermostatMs) + ')') : 'no data yet';
     el('ffMode250k').className = 'badge ' + (hasMode ? (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn')) : 'bad');
     el('lastModeMs250k').textContent = fmtAge(s.ageThermostatMs);
-    el('ffSpF250k').textContent = hasSet ? (s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')') : 'no data yet';
+    if (!hasSet) {
+      el('ffSpF250k').textContent = 'no data yet';
+    } else if (s.ffSpOor === 'true') {
+      el('ffSpF250k').innerHTML = '<span style="color:#f87171;font-weight:bold">Firefly ' + s.ffSpFireflyF + ' °F</span> &rarr; using ' + s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')';
+    } else {
+      el('ffSpF250k').textContent = s.ffSpF + ' °F (' + fmtAge(s.ageSetpointMs) + ')';
+    }
     el('lastSetpointMs250k').textContent = fmtAge(s.ageSetpointMs);
     el('roomF250k').textContent = hasRoom ? (s.roomF + ' °F (' + fmtAge(s.ageRoomMs) + ')') : 'no data yet';
     el('roomF250k').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : (hasRoom ? 'warn' : 'bad'));

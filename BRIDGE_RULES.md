@@ -659,15 +659,26 @@ Other open checks for the real heater:
   time. Check the heater replies with heartbeat and status and then takes
   OFF/HEAT normally. Stop if anything looks wrong.
 
-### TODO 3: Tell the Firefly when a setpoint was clamped
+### TODO 3: Tell the user when a setpoint was clamped
 
 - Firefly values outside 57-97 F are clamped to 57 or 97 F. The clamped value
   is used as valid and a warning goes to the error log.
 - The Firefly panel still shows its own value and does not know the bridge
   changed it. The bridge never transmits on the 250k Firefly bus, so there is
-  no message path yet.
-- Todo: find a way to tell the user, for example a clear warning on the Bridge
-  page or a note that the Firefly value was not accepted. No design chosen.
+  no message path to the panel.
+- **Done (2026-12-25, not flashed):** the Bridge page and 250k page Setpoint
+  stat fields now show `Firefly <value> °F -> using <used> °F` when the value
+  was out of range. The Firefly value is red. When the value is in range the
+  field shows the single used value as before. Status JSON has new fields
+  `ffSpFireflyF` (Firefly value before clamp) and `ffSpOor` (`true` when the
+  Firefly value differs from the used value). `ffSpF` stays the used value.
+- **TODO: check MY OEM controller.** The user thought my own EasyStart Pro
+  goes below 57 F. Check the real panel: find the lowest and highest setpoint
+  it allows (try below 57 F, for example 50 or 55 F). If my panel allows a
+  value below 57 F, capture the 0x54 frame and check what word it sends and
+  whether the heater accepts it. The 57-97 F limit comes from the EasyStart
+  Pro manual range of 14.0-36.0 C. Do not change the clamp until this test is
+  done and the real bus behavior is known.
 - Not a safety issue now: the heater always receives a valid in-range
   setpoint.
 
