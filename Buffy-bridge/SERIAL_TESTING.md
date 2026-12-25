@@ -48,10 +48,11 @@ Optional switches:
 ## Built-in SELFTEST checks
 
 The firmware `SELFTEST` command sends no CAN frame and changes no state. It checks:
-- Setpoint clamp removed (2026-12-25): bridge sends the Firefly setpoint unchanged. OEM controller range is 41-100 F; Firefly UI range is 50-90 F.
-- Test setpoint limit (2026-12-25): the web setpoint box is min 41 / max 100 F. `TEST_HEAT`, `OEM_HEAT`, and `OEM_HEAT_FF` reject an explicit test setpoint below 41 or above 100 F with `Test setpoint <X> F is outside the OEM controller range 41-100 F.` and `[SERIAL] ok=0` (no TX, no clamp). `SELFTEST` checks allow 41/100 and reject 40/101.
+- Setpoint clamp removed (2026-12-25): bridge sends valid setpoints unchanged. OEM controller range is 41-100 F; Firefly UI range is 50-90 F.
+- All setpoints checked (2026-12-25): `setpointInRange()` accepts 41-100 F. Firefly out-of-range is rejected, logs `Firefly <X>F out of range 41-100F; keeping <Y>F` (or `...; ignored` if none), and is not sent. Test commands reject explicit setpoints outside 41-100 F with `Test setpoint <X> F is outside the OEM controller range 41-100 F.` and `[SERIAL] ok=0` (no TX, no clamp). Web setpoint box is min 41 / max 100 F.
 - Raw conversion (no clamp): 40 F -> 45, 41 F -> 50, 65 F -> 184, 70 F -> 212, 75 F -> 239, 100 F -> 378, 110 F -> 434.
-- SELFTEST test-limit lines: `test setpoint limit 41-100F`, `test setpoint reject 40F`, `test setpoint allow 41F`, `test setpoint allow 100F`, `test setpoint reject 101F`.
+- SELFTEST setpoint lines: `test setpoint limit 41-100F`, `setpoint reject 40F`, `setpoint allow 41F`, `setpoint allow 100F`, `setpoint reject 101F`.
+- Test page step buttons (2026-12-25): ▲/▼ beside Setpoint °F step within 41-100 F; ▲/▼ beside Fake ambient °F step within 40-110 F. They are disabled with other test buttons while LIVE or a test runs.
 - Firefly Celsius clamp: -20 C -> 45 F, 50 C -> 99 F.
 - Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF gap 12 s, min change gap 15 s, setpoint settle 30 s.
 - 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.

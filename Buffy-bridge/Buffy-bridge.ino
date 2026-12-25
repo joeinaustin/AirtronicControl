@@ -583,9 +583,9 @@ uint16_t fahrenheitToHeaterSetpointRaw(uint16_t tempF) {
   return static_cast<uint16_t>(raw);
 }
 
-// Test inputs are limited to the real OEM controller setpoint range. This is
-// a start guard, not a clamp: an out-of-range test setpoint is rejected.
-bool testSetpointInRange(int spF) {
+// Every setpoint source is checked against the real OEM controller range.
+// This is a guard, not a clamp: an out-of-range setpoint is rejected.
+bool setpointInRange(int spF) {
   return spF >= static_cast<int>(TEST_SETPOINT_MIN_F) &&
          spF <= static_cast<int>(TEST_SETPOINT_MAX_F);
 }
@@ -1434,6 +1434,7 @@ bool liveBridgeWantsHeat(uint32_t now, uint16_t* spRawOut, uint16_t* roomRawOut)
   // heating with the old value.
   if (g_setpointHoldActive && !g_liveHeatOn) return false;
   const uint16_t spF = g_activeSetpointF != 0 ? g_activeSetpointF : g_fireflySetpointF;
+  if (!setpointInRange(static_cast<int>(spF))) return false;
   *spRawOut = fahrenheitToHeaterSetpointRaw(spF);
   *roomRawOut = g_fireflyRoomRaw;
   return true;
@@ -2388,6 +2389,10 @@ bool mcpStartHeat() {
   // Use fake ambient if set, else fresh Firefly room ambient.
   if (!g_fakeAmbientActive && !controlRoomFresh(now)) {
     Serial.println("REFUSED: Firefly ambient temp not fresh on 250k bus (or set AMBIENT).");
+    return false;
+  }
+  if (!setpointInRange(static_cast<int>(g_fireflySetpointF))) {
+    Serial.println("REFUSED: setpoint is outside the OEM controller range 41-100 F.");
     return false;
   }
   const bool useFfAmbient = !g_fakeAmbientActive;
@@ -3369,6 +3374,22 @@ void printData(const uint8_t* data, uint8_t dlc) {
 }
 
 void updateFireflySetpoint(uint16_t newTempF, uint32_t now) {
+  if (!setpointInRange(static_cast<int>(newTempF))) {
+    if (!g_fireflyRequestedSetpointValid || newTempF != g_fireflyRequestedSetpointF) {
+      g_fireflyRequestedSetpointValid = true;
+      g_fireflyRequestedSetpointF = newTempF;
+      char detail[ERR_DETAIL_MAX];
+      if (g_hasFireflySetpoint) {
+        snprintf(detail, sizeof(detail), "Firefly %uF out of range 41-100F; keeping %uF",
+                 newTempF, g_fireflySetpointF);
+      } else {
+        snprintf(detail, sizeof(detail), "Firefly %uF out of range 41-100F; ignored", newTempF);
+      }
+      logError(ERR_SETPOINT_RANGE, detail);
+      Serial.printf("[FIREFLY] %s\n", detail);
+    }
+    return;
+  }
   g_setpointRxMs = now;
   if (!g_fireflyRequestedSetpointValid || newTempF != g_fireflyRequestedSetpointF) {
     g_fireflyRequestedSetpointValid = true;
@@ -3810,10 +3831,10 @@ void processBridgeCmd(const char* cmd, const char* source) {
     check("raw 65F->184", fahrenheitToHeaterSetpointRaw(65) == 184);
     check("raw 70F->212", fahrenheitToHeaterSetpointRaw(70) == 212);
     check("test setpoint limit 41-100F", TEST_SETPOINT_MIN_F == 41 && TEST_SETPOINT_MAX_F == 100);
-    check("test setpoint reject 40F", !testSetpointInRange(40));
-    check("test setpoint allow 41F", testSetpointInRange(41));
-    check("test setpoint allow 100F", testSetpointInRange(100));
-    check("test setpoint reject 101F", !testSetpointInRange(101));
+    check("setpoint reject 40F", !setpointInRange(40));
+    check("setpoint allow 41F", setpointInRange(41));
+    check("setpoint allow 100F", setpointInRange(100));
+    check("setpoint reject 101F", !setpointInRange(101));
     check("firefly clamp -20C->45F", celsiusToClampedFahrenheit(-20.0f) == 45);
     check("firefly clamp 50C->99F", celsiusToClampedFahrenheit(50.0f) == 99);
     check("room stale 20s", ROOM_STALE_MS == 20000UL);
@@ -4484,7 +4505,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     ambArg.trim();
     if (spArg.length() > 0) {
       const int spF = spArg.toInt();
-      if (!testSetpointInRange(spF)) {
+      if (!setpointInRange(spF)) {
         char emsg[ERR_DETAIL_MAX];
         snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
         setTestResult("test_heat", false, "%s", emsg);
@@ -4547,7 +4568,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     ambArg.trim();
     if (spArg.length() > 0) {
       const int spF = spArg.toInt();
-      if (!testSetpointInRange(spF)) {
+      if (!setpointInRange(spF)) {
         char emsg[ERR_DETAIL_MAX];
         snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
         setTestResult("oem_heat", false, "%s", emsg);
@@ -4599,7 +4620,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     spArg.trim();
     if (spArg.length() > 0) {
       const int spF = spArg.toInt();
-      if (!testSetpointInRange(spF)) {
+      if (!setpointInRange(spF)) {
         char emsg[ERR_DETAIL_MAX];
         snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
         setTestResult("oem_heat_ff", false, "%s", emsg);
@@ -6336,9 +6357,13 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <button class="btn-sec" onclick="act('listen500')">Listen 500k only (10 s, no TX)</button>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <span style="font-size:13px;color:#d1d5db">Setpoint °F</span>
+    <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatSetpointF',-1)" title="Decrease setpoint">▼</button>
     <input type="number" id="heatSetpointF" min="41" max="100" value="80" style="width:70px" title="OEM controller heater range 41-100 F">
+    <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatSetpointF',1)" title="Increase setpoint">▲</button>
     <span style="font-size:13px;color:#d1d5db">Fake ambient °F</span>
+    <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatAmbientF',-1)" title="Decrease fake ambient">▼</button>
     <input type="number" id="heatAmbientF" min="40" max="110" value="65" style="width:70px" title="Fake ambient temp for the heat test (40-110 F)">
+    <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatAmbientF',1)" title="Increase fake ambient">▲</button>
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
     <button class="btn-red" onclick="act('oem_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">OEM start heat</button>
     <button class="btn-red" onclick="act('oem_heat_ff ' + el('heatSetpointF').value)" title="Uses Firefly 250k ambient; ignores fake ambient. Fails to start if no Firefly ambient is available.">OEM heat with FF ambient</button>
@@ -6479,6 +6504,19 @@ async function goLiveTestStop(){
 el('heatSetpointF').addEventListener('input', function(){
   el('heatSpVal').textContent = this.value;
 });
+function stepTemp(id, delta){
+  const inp = el(id);
+  if(!inp) return;
+  const min = parseInt(inp.min, 10);
+  const max = parseInt(inp.max, 10);
+  let v = parseInt(inp.value, 10);
+  if(isNaN(v)) v = isNaN(min) ? 0 : min;
+  v += delta;
+  if(!isNaN(min) && v < min) v = min;
+  if(!isNaN(max) && v > max) v = max;
+  inp.value = v;
+  inp.dispatchEvent(new Event('input', {bubbles:true}));
+}
 async function refresh(){
   try{
     const r = await fetch('/api/status', {cache:'no-store'});

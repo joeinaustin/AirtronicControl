@@ -61,17 +61,20 @@ The Firefly sends many messages. The bridge uses three of them.
 - **Thermostat mode and setpoint** (message `1FFE2`).
   The mode is a small number: 0 = OFF, 1 = COOL, 2 = HEAT. Other values
   (AUTO, FAN ONLY, AUX HEAT) are treated as "not heater heat". The heat
-  setpoint is in whole degrees Fahrenheit. **The bridge does not clamp the
-  setpoint (2026-12-25, user request).** It sends the Firefly value as
-  received. The real OEM controller range is 41-100 °F (user-confirmed), and
-  the Firefly UI range is 50-90 °F, so the   Firefly cannot request an
-  out-of-range value for this heater. The old 57-97 °F clamp code and the
-  Firefly clamp warning were removed. **Test setpoint limit (2026-12-25):**
-  the web setpoint box is limited to 41-100 °F, and `test_heat`, `oem_heat`,
-  and `oem_heat_ff` reject an explicit test setpoint outside 41-100 °F with a
-  plain message and no TX. This is a start guard, not a clamp. The bridge does
-  not send commands to the Firefly in normal firmware. (Rule review
-  2026-12-24; clamp removed and test limit added 2026-12-25.)
+  setpoint is in whole degrees Fahrenheit. **Every setpoint is checked against
+  the real OEM controller range 41-100 °F (user-confirmed; 2026-12-25).** This
+  is a guard, not a clamp: an out-of-range setpoint is never sent to the
+  heater. The old 57-97 °F clamp code is removed.
+  - **Firefly setpoint:** the Firefly UI range is 50-90 °F, inside 41-100 °F,
+    so an out-of-range request is not expected. If one arrives, the bridge
+    rejects it, logs `ERR_SETPOINT_RANGE` (id 1; name `Setpoint out of
+    range`), and keeps the last valid setpoint. If there was no valid
+    setpoint yet, the request is ignored and no heat can start.
+  - **Test setpoint:** the web setpoint box has `min=41 max=100`. `test_heat`,
+    `oem_heat`, and `oem_heat_ff` reject an explicit setpoint outside 41-100
+    °F with a plain message and no TX.
+  The bridge does not send commands to the Firefly in normal firmware. (Rule
+  review 2026-12-24; clamp removed, all-setpoint check added 2026-12-25.)
 - **Room temperature** (message `1FF9C`).
   The room temperature is converted to the scale the heater uses.
   A message that says "sensor not fitted" is ignored.
@@ -892,18 +895,21 @@ Other open checks for the real heater:
 ### TODO 3: Setpoint clamp — REMOVED (2026-12-25)
 
 - **Clamp removed by user request (2026-12-25):** the bridge no longer clamps
-  the Firefly setpoint or the test setpoint to 57-97 F or any other range.
-  The Firefly UI range is 50-90 F, inside the real OEM controller range of
-  41-100 F, so the Firefly cannot request an out-of-range value for this
-  heater.
+  setpoints. The Firefly UI range is 50-90 F, inside the real OEM controller
+  range of 41-100 F, so an out-of-range request is not expected.
 - Removed: `OEM_MIN_SETPOINT_F`/`OEM_MAX_SETPOINT_F`, the raw clamp
-  (`MIN_HEATER_SETPOINT_RAW`/`MAX_HEATER_SETPOINT_RAW`), the clamp blocks in
-  `updateFireflySetpoint`, `test_heat`, `oem_heat`, and `oem_heat_ff`, and the
-  setpoint input min/max attributes. The `0x54` setpoint conversion formula is
-  unchanged; only the limit clamp is gone.
-- The bridge still keeps `ffSpFireflyF`/`ffSpOor` status fields for
-  compatibility, but they will match and `ffSpOor` will be false because no
-  clamp is applied. `ERR_SETPOINT_RANGE` keeps its old id 1 but is no longer
-  logged.
-- Test setpoint limit added 2026-12-25: input `min=41 max=100`; serial test commands reject setpoints outside 41-100 F with no TX. Built S3 1094711 bytes 83%, C3 1197393 bytes 91%; NOT flashed yet (COM5 still holds `cd431f2`); not hardware-tested yet.
+  (`MIN_HEATER_SETPOINT_RAW`/`MAX_HEATER_SETPOINT_RAW`), and the clamp blocks.
+  The `0x54` setpoint conversion formula is unchanged.
+- **All-setpoint guard added (2026-12-25, user request):** `setpointInRange()`
+  checks every source against 41-100 F. Firefly out-of-range: log
+  `ERR_SETPOINT_RANGE` (id 1) and keep last valid setpoint (ignore if none).
+  Test out-of-range: reject with plain message and no TX. Web setpoint box
+  has `min=41 max=100`. `ffSpFireflyF`/`ffSpOor` now show a rejected Firefly
+  value (red on Bridge/250k pages) when a valid previous setpoint exists.
+- **Test page step buttons (2026-12-25, user request):** up/down (▲/▼) buttons
+  next to the Setpoint °F and Fake ambient °F boxes change the value by 1 °F
+  inside each input's min/max (Setpoint 41-100 F, Fake ambient 40-110 F).
+  The Setpoint button text updates at once. Built S3 1096127 bytes 83%, C3
+  1198887 bytes 91%; NOT flashed yet (COM5 still holds `cd431f2`); not
+  hardware-tested yet.
 

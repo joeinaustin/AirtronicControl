@@ -421,8 +421,9 @@ FRAMES 250K
 
 Expected:
 - `ffSpReq=<panel value>`, `ffSpF=<same value>`, `ffSpOor=0`.
-- No `Setpoint out of range` entry in `ERRLOG`.
+- No `Setpoint out of range` entry in `ERRLOG` for values inside 41-100 F.
 - The bridge sends the same setpoint value to the heater (check `FRAMES 500 TX` `0x54` if needed).
+- If a value outside 41-100 F is ever sent, expect `ERRLOG` `Firefly <X>F out of range 41-100F; keeping <Y>F` (or `ignored`), `ffSpOor=1` when a previous valid value exists, and no TX with the bad value.
 - Then set the panel back to the desired value.
 
 ### Stop before LIVE if
