@@ -31,8 +31,16 @@ extern const char SETTINGS_HTML[] PROGMEM;
 // ============================================================================
 // Wi-Fi Access Point
 // ============================================================================
+// The WPA2 access point needs the passphrase in RAM to start. BRIDGE_AP_PASS is
+// the only source. It is never saved to NVS, never returned by an API, and
+// never printed. Only the SSID is saved. Override BRIDGE_AP_PASS at build time
+// to use a different passphrase.
+#ifndef BRIDGE_AP_SSID
 #define BRIDGE_AP_SSID "EsparFireflyBridge"
+#endif
+#ifndef BRIDGE_AP_PASS
 #define BRIDGE_AP_PASS "abcdefgh"
+#endif
 
 // ============================================================================
 // Hardware pin map (ESP32-C3 / ESP32-S3 SuperMini)
@@ -283,7 +291,7 @@ char g_ap_ssid[33] = BRIDGE_AP_SSID;
 char g_ap_pass[65] = BRIDGE_AP_PASS;
 static constexpr char PREFS_NAMESPACE[] = "bridge";
 static constexpr char PREFS_KEY_SSID[] = "ap_ssid";
-static constexpr char PREFS_KEY_PASS[] = "ap_pass";
+// NVS key "ap_pass" from older firmware is removed on boot. Never written again.
 static constexpr char PREFS_KEY_LIVE[] = "live";
 static constexpr char PREFS_KEY_DEBUG[] = "debug";
 
@@ -566,33 +574,29 @@ void recordControlChange(uint32_t now) {
 // AP Settings (NVS)
 // ============================================================================
 void loadApSettings() {
+  // AP passphrase comes only from the compile-time constant, never from NVS.
+  snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", BRIDGE_AP_PASS);
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) {
     snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", BRIDGE_AP_SSID);
-    snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", BRIDGE_AP_PASS);
     return;
   }
+  // Wipe any clear-text AP password left in NVS by older firmware.
+  g_prefs.remove("ap_pass");
   String ssid = g_prefs.getString(PREFS_KEY_SSID, BRIDGE_AP_SSID);
-  String pass = g_prefs.getString(PREFS_KEY_PASS, BRIDGE_AP_PASS);
   g_prefs.end();
   if (ssid.length() == 0 || ssid.length() >= sizeof(g_ap_ssid)) {
     snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", BRIDGE_AP_SSID);
   } else {
     snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", ssid.c_str());
   }
-  if (pass.length() == 0 || pass.length() >= sizeof(g_ap_pass)) {
-    snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", BRIDGE_AP_PASS);
-  } else {
-    snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", pass.c_str());
-  }
 }
 
-bool saveApSettings(const char* ssid, const char* pass) {
+bool saveApSsid(const char* ssid) {
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) return false;
   g_prefs.putString(PREFS_KEY_SSID, ssid);
-  g_prefs.putString(PREFS_KEY_PASS, pass);
+  g_prefs.remove("ap_pass");
   g_prefs.end();
   snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", ssid);
-  snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", pass);
   return true;
 }
 
@@ -4024,7 +4028,10 @@ void handleSettingsPage() {
 
 void handleSettingsSave() {
   String ssid = server.arg("ssid");
-  String pass = server.arg("pass");
+  if (server.hasArg("pass") && server.arg("pass").length() > 0) {
+    server.send(400, "text/plain", "AP password is fixed in firmware and cannot be set or stored here");
+    return;
+  }
   if (ssid.length() == 0) {
     server.send(400, "text/plain", "SSID is required");
     return;
@@ -4040,26 +4047,20 @@ void handleSettingsSave() {
       return;
     }
   }
-  if (pass.length() > 0 && pass.length() < 8) {
-    server.send(400, "text/plain", "Password must be at least 8 chars or left blank");
-    return;
-  }
-  const char* passStr = pass.length() == 0 ? g_ap_pass : pass.c_str();
-  if (!saveApSettings(ssid.c_str(), passStr)) {
+  if (!saveApSsid(ssid.c_str())) {
     server.send(500, "text/plain", "NVS save failed");
     return;
   }
   server.send(200, "text/plain", "OK");
-  // Changing SSID/password necessarily disconnects clients; defer until the
-  // current response has had time to leave the device.
+  // Changing the SSID disconnects clients; defer until the current response
+  // has had time to leave the device.
   g_apReconfigurePending = true;
   g_apReconfigureAtMs = millis() + AP_RECONFIGURE_DELAY_MS;
 }
 
 void handleSettingsReset() {
   snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", BRIDGE_AP_SSID);
-  snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", BRIDGE_AP_PASS);
-  if (!saveApSettings(g_ap_ssid, g_ap_pass)) {
+  if (!saveApSsid(g_ap_ssid)) {
     server.send(500, "text/plain", "NVS reset failed");
     return;
   }
@@ -5710,9 +5711,9 @@ a:hover{text-decoration:underline}
   <form id="settingsForm">
     <label>AP Name (SSID)</label>
     <input id="ssid" name="ssid" maxlength="32" required>
-    <label>AP Password (leave blank to keep current)</label>
-    <input id="pass" name="pass" type="password" maxlength="63">
-    <p class="warn">Changing the AP will disconnect this page. Reconnect to the new network and reopen the bridge URL after saving.</p>
+    <label>AP Password</label>
+    <p>AP password is fixed in firmware for safety. It is never saved in settings, shown here, or changed from this page.</p>
+    <p class="warn">Changing the AP name will disconnect this page. Reconnect to the new network and reopen the bridge URL after saving.</p>
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
       <button class="btn-pri" type="submit">Save & Apply</button>
       <button type="button" class="btn-sec" onclick="location.href='/'">Cancel</button>
@@ -5784,10 +5785,8 @@ async function load(){
 document.getElementById('settingsForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
   const ssid = document.getElementById('ssid').value;
-  const pass = document.getElementById('pass').value;
   const form = new FormData();
   form.append('ssid', ssid);
-  form.append('pass', pass);
   try{
     const r = await fetch('/settings/save', {method:'POST', body:form});
     const t = await r.text();

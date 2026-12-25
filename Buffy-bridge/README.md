@@ -48,7 +48,7 @@ still pending; see `COMPUTER_TRANSFER_BUFFY.md` for the S3 test plan.
 - Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK
   behavior, error frames, counters, and what to check if errors rise
-- `/settings` — AP SSID/password (saved to NVS); Debug ON/OFF stacked
+- `/settings` — AP SSID (saved to NVS); AP password is fixed in firmware and is never saved to NVS, returned by an API, or shown; Debug ON/OFF stacked
   vertically, saved to NVS, default ON, `Cache-Control: no-store`
 - `/debug` — Serial debug placeholder
 
