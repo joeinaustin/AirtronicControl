@@ -380,9 +380,10 @@ Safety reminders on a live bus: keep Stop all / STOP LIVE within reach; never le
    b. Ask first, then flash `FireflyControlTest/FireflyControlTest.ino` to COM5 (replaces Buffy-bridge firmware). Run `listen` first, then test Firefly heat OFF/ON, setpoint reset and furnace commands while the user checks the Firefly UI. Record every result in `FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`.
    c. Flash Buffy-bridge back after the tests.
    d. Review all results together and decide the next steps. Do not change bridge safety logic until the tests are confirmed.
+   e. **Later code change (user request 2026-12-25, after this test session):** add listening to the wake burst test (`burst500`) so it listens for a normal wake burst response after the 87 ms burst and reports what it hears (counts/IDs and PASS/FAIL detail). Do this when we finish the current hardware tests; not in the flashed build yet.
 1. Latest firmware (after review items 1-20) is not flashed or run: flash the S3 and run the live bus test plan above. The S3 currently holds only the earlier 2026-12-25 UI build.
 2. Live-bus checks still open: filter PASS and no foreign IDs, real decode in UI, LIVE follow rules, `MCP Bus Errors (EFLG)` + `!` flag/`/mcp-safety`, browser render of all pages and popups.
-3. 500k ACK-present case and the 90 s no-HEATING safety stop are untested on a real heater.
+3. 500k ACK-present case and the 90 s no-HEATING safety stop are untested on a real heater. 2026-12-25 S3 tests at `2a88526`: `wake500` sent 0x60D with `[NO ACK]`; `burst500` sent 87 ms burst with `[NO ACK]`; `listen500` heard 0 frames in 10 s (FAIL). `500kRX` rose in short bursts right after wake frames (+59 to +63), then stayed steady for the 10 s listen window. Repeating heartbeat could not be ACKed by the heater. Next: check 500k wiring/ground/termination/heater power, then add wake-burst response listening.
 4. Test TX RULE / ACK RULE / flash rule stay in force.
 5. Decide on GO LIVE during a running test: it stays enabled and cancels the test. User has not asked to change it.
 5a. UI lockup / pages that stop responding was seen during live tests; the cause is not found yet. The 4096-byte status buffer is static now, but HTTP blocking is not proven to be the cause. Investigate next.
