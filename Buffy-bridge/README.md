@@ -30,10 +30,11 @@ Latest builds on 2026-12-25 (after Rule 21, the 500k heat-test fix, setpoint
 clamp removal, all-setpoint range check 41-100 F, test page step buttons, and
 OOR test input reset popup): ESP32-S3 flash 1097615 bytes (83%), RAM 63724
 bytes (19%); ESP32-C3 flash 1200375 bytes (91%), RAM 55040 bytes (16%). Both
-compile PASS. **NOT flashed yet; COM5 still holds commit `cd431f2`** (the
-clamp-removal build, flashed 2026-12-25: upload PASS, hash verify PASS, hard
-reset, boot log OK `KILOVER v6 ...`/TWAI ready/AP URL). The all-setpoint check
-and new UI behavior are not heat-tested on hardware yet, and the new UI was not viewed. The C3 is not flashed. The previous Buffy-bridge S3 build
+compile PASS. **The S3 build at commit `c7295dc` (code `8f2d600`) was flashed
+to COM5 on 2026-12-25 after user said "flash it": upload PASS, hash verify
+PASS, hard reset, boot log OK (`KILOVER v6 ...`/TWAI ready/AP URL/STATUS).**
+The all-setpoint check and new UI behavior are not heat-tested on hardware yet,
+and the new UI was not viewed. The C3 is not flashed. The previous Buffy-bridge S3 build
 (OEM start heat test) was 1089799 bytes (83%), RAM 63700 bytes (19%) and was
 flashed on 2026-12-25. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
 silent bus, sent the wake burst, and the heater reported HEATING 0x09 (fault

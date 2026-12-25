@@ -913,6 +913,7 @@ Other open checks for the real heater:
   out-of-range value, it is reset to the min or max and a `Temperature
   adjusted` popup says the old value and the reset value. Server test guards
   still reject OOR serial values with no TX. Built S3 1097615 bytes 83%, C3
-  1200375 bytes 91%; NOT flashed yet (COM5 still holds `cd431f2`); not
+  1200375 bytes 91%; S3 flashed to COM5 as `c7295dc` (code `8f2d600`) on
+  2026-12-25 (upload and hash verify PASS, boot log OK); C3 not flashed; not
   hardware-tested or UI-viewed yet.
 

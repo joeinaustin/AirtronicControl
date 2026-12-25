@@ -296,5 +296,4 @@ the heater.
 - Build, wiring, and board notes are in `README.md` and `BUILD_ESP32S3.md`.
 - Serial commands and the guided bus test plan are in `SERIAL_TESTING.md` and
   `SERIAL_BUS_TEST_PLAN.md`.
-- This guide describes the current code on 2026-12-25. Ask the installer which
-  build is flashed on your board.
+- This guide describes the build flashed on 2026-12-25.
