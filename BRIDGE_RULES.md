@@ -329,9 +329,11 @@ quiet and resets the CAN hardware.
 
 Every test must give a plain result sentence in the UI (Last Test Result on both test pages, via `lastTestMsg`) and print a plain result on serial when DEBUG is ON. This covers old tests, new tests, and later tests.
 
+Test pages must share the same top controls: **Stop all tests** and the Bridge ON/OFF button (**GO LIVE** green when stopped, **STOP LIVE BRIDGE** red when LIVE, same popup on Home, Bridge and both test pages). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out; when stopped, they are enabled and back to normal color; during a running test, Stop all tests stays enabled. **temp-only-bridge is a test**: it is blocked while LIVE, disabled on the 500k page while LIVE, and Stop all tests clears its queued frame.
+
 There are only two stop versions:
-1. **Stop all / `stop_all`** stops any test: old tests, new tests (`burst500`,
-   `listen500`) and future tests. It sends no frame for non-heat tests. For a
+1. **Stop all tests / `stop_all`** stops any test: old tests, new tests (`burst500`,
+   `listen500`, `temp-only-bridge`) and future tests. It sends no frame for non-heat tests. For a
    heat test it sends the safe OFF shutdown until the heater is idle.
 2. **STOP LIVE / `stop_bridge`** stops the LIVE bridge (and any test state).
    When the heater may be running, its popup offers Stop + send OFF, Stop

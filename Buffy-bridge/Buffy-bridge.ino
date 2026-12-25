@@ -3821,9 +3821,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[SERIAL] ok=1");
       return;
     }
+    // Stop all must also drop queued one-shot test frames (for example
+    // temp-only-bridge, wake500, hb500), even when no multi-step test is active.
+    clearTxQueue();
     twaiResetToIdle();
     if (phase == Phase::Running || phase == Phase::Hello) {
-      clearTxQueue();
       phase = Phase::Monitor;
     }
     g_heatTestRunning = false;
@@ -4723,7 +4725,7 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
       <button class="btn-sec" onclick="history.back()">Back</button>
     </div>
     <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-      <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px">GO LIVE (Skip Tests)</button>
+      <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px">GO LIVE</button>
       <button id="btnForceOff" class="btn-red" style="font-size:16px;padding:16px 22px;min-height:52px" onclick="openForceOffConfirm()">FORCE HEATER OFF</button>
     </div>
   </div>
@@ -5014,7 +5016,7 @@ async function refresh(){
       topBtn.onclick = function(){ requestStopBridge(); };
     } else {
       topBtn.disabled = false;
-      topBtn.textContent = 'GO LIVE (Skip Tests)';
+      topBtn.textContent = 'GO LIVE';
       topBtn.className = 'btn-live';
       topBtn.onclick = function(){ requestGoLive(); };
     }
@@ -5166,7 +5168,9 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
   .result.warn{background:#92400e;color:#fde68a}
   .warnflag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:50%;background:#92400e;color:#fde68a;font-weight:900;text-decoration:none;font-size:12px}
   .warnflag:hover{background:#b45309}
-  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+  .live-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .live-controls button{width:auto;min-width:140px;margin:0;padding:16px 20px;min-height:56px;font-size:16px}
 </style>
 </head>
 <body>
@@ -5194,14 +5198,16 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 
 <div class="live-toggle" id="liveToggle250k">
   <span><strong id="liveLabel250k">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn250k" class="btn-live" onclick="requestGoLive()">GO LIVE</button>
+  <div class="live-controls">
+    <button id="stopAllTestsBtn" class="btn-warn" onclick="stopAll()">Stop all tests</button>
+    <button id="liveBtn250k" class="btn-live" onclick="requestGoLive()">GO LIVE</button>
+  </div>
 </div>
 
 <div class="card">
   <h3>MCP2515 (250k) Self-Test</h3>
   <p id="mcpTestDesc">Runs init attempts for 15s. After 10 consecutive failures it tries reset, CS toggle, flag clear, and 100k/500k/1M/10M SPI recovery.</p>
   <p id="testButtonsDesc250k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
-  <button id="stopAllBtn" class="btn-warn" onclick="stopAll()">Stop all</button>
   <button id="mcpTestBtn" class="btn-sec" onclick="runMcpTest()">Run MCP Test (15s)</button>
   <button id="mcpLoopbackBtn" class="btn-sec" onclick="runMcpLoopback()">Run MCP Loopback</button>
   <button id="listen250kfBtn" class="btn-sec" onclick="act('listen250kf')">Listen 250k Filtered (Firefly IDs Only)</button>
@@ -5260,7 +5266,7 @@ function showRunningTestModal(s){
   if(!sig){ runningTestAckedSig = ''; runningTestCurSig = ''; m.style.display = 'none'; return; }
   runningTestCurSig = sig;
   if(sig === runningTestAckedSig) return;
-  document.getElementById('runningTestText').textContent = parts.join(' ') + ' Wait for it to finish, or use Stop all.';
+  document.getElementById('runningTestText').textContent = parts.join(' ') + ' Wait for it to finish, or use Stop all tests.';
   m.style.display = 'flex';
 }
 function ackRunningTest(){
@@ -5416,7 +5422,7 @@ async function runMcpTest(){
     const stopping = (s.stopping === 'true');
     const listen500 = (s.listen500 === 'true');
     const running = testActive || listening || heat || stopping || listen500;
-    ['stopAllBtn','mcpTestBtn','mcpLoopbackBtn','listen250kfBtn','listen250kBtn'].forEach(function(id){
+    ['mcpTestBtn','mcpLoopbackBtn','listen250kfBtn','listen250kBtn'].forEach(function(id){
       const b = el(id);
       if(!b) return;
       if(b.classList.contains('sent')) return;
@@ -5425,16 +5431,16 @@ async function runMcpTest(){
         b.title = 'Bridge is LIVE. Press STOP LIVE first.';
         return;
       }
-      if(id === 'stopAllBtn'){
-        b.disabled = false;
-        b.title = running ? 'Stop the running test' : 'No test is running';
-      } else {
-        b.disabled = running;
-        b.title = running ? 'A test is in progress. Only Stop all is available until it completes.' : '';
-      }
+      b.disabled = running;
+      b.title = running ? 'A test is in progress. Only Stop all tests is available until it completes.' : '';
     });
+    const stopBtn = el('stopAllTestsBtn');
+    if(stopBtn && !stopBtn.classList.contains('sent')){
+      stopBtn.disabled = live;
+      stopBtn.title = live ? 'Bridge is LIVE. Press STOP LIVE first.' : (running ? 'Stop the running test' : 'Stop all tests');
+    }
     const desc = el('testButtonsDesc250k');
-    if(desc) desc.textContent = live ? 'Bridge is LIVE. Test buttons are disabled until STOP LIVE.' : (running ? 'A test is in progress. Only Stop all is available until it completes.' : 'Bridge is IDLE. Test buttons are enabled.');
+    if(desc) desc.textContent = live ? 'Bridge is LIVE. Test buttons are disabled until STOP LIVE.' : (running ? 'A test is in progress. Only Stop all tests is available until it completes.' : 'Bridge is IDLE. Test buttons are enabled.');
   }
   async function refresh(){
   try{
@@ -5530,7 +5536,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   button:active{transform:scale(0.97)}
   button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
   button.sent:after{content:" ▪"}
-  button:disabled{opacity:.4;cursor:not-allowed}
+  button:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(1)}
   .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#4f46e5;color:#fff}
   .btn-warn{background:#d97706;color:#fff}.btn-red{background:#dc2626;color:#fff}
   .btn-live{background:#16a34a;color:#fff}
@@ -5546,7 +5552,9 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   .result.ok{background:#065f46;color:#a7f3d0}
   .result.bad{background:#7f1d1d;color:#fecaca}
   .result.none{background:#374151;color:#9ca3af}
-  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+  .live-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .live-controls button{width:auto;min-width:140px;margin:0;padding:16px 20px;min-height:56px;font-size:16px}
 </style>
 </head>
 <body>
@@ -5574,7 +5582,10 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
 
 <div class="live-toggle" id="liveToggle500k">
   <span><strong id="liveLabel500k">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn500k" class="btn-live" onclick="requestGoLive()">GO LIVE</button>
+  <div class="live-controls">
+    <button id="stopAllTestsBtn" class="btn-warn" onclick="stopAll()">Stop all tests</button>
+    <button id="liveBtn500k" class="btn-live" onclick="requestGoLive()">GO LIVE</button>
+  </div>
 </div>
 
 <div id="testWarnModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:70;align-items:center;justify-content:center;padding:12px">
@@ -5620,7 +5631,6 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
   <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
-  <button id="stopAllBtn500k" class="btn-warn" onclick="stopAll()">Stop all (no TX)</button>
   <button class="btn-sec" onclick="act('listen500')">Listen 500k only (10 s, no TX)</button>
   <div style="display:flex;gap:8px;align-items:center">
     <input type="number" id="heatSetpointF" min="57" max="97" value="80" style="width:70px" title="Heater range 57-97 F">
@@ -5662,7 +5672,7 @@ function showRunningTestModal(s){
   if(!sig){ runningTestAckedSig = ''; runningTestCurSig = ''; m.style.display = 'none'; return; }
   runningTestCurSig = sig;
   if(sig === runningTestAckedSig) return;
-  document.getElementById('runningTestText').textContent = parts.join(' ') + ' Wait for it to finish, or use Stop all.';
+  document.getElementById('runningTestText').textContent = parts.join(' ') + ' Wait for it to finish, or use Stop all tests.';
   m.style.display = 'flex';
 }
 function ackRunningTest(){
@@ -5834,22 +5844,24 @@ async function refresh(){
     const testRunning = (s.mcpTestActive === 'true') || (s.mcpListening === 'true') || listening500 || heatRunning || stopping;
     el('testButtonsDesc500k').textContent = liveMode
       ? 'LIVE BRIDGE is active. Test buttons are disabled until STOP LIVE.'
-      : (stopping ? 'Stop (OFF) sequence in progress. Wait for the heater to report IDLE.' : (testRunning ? (heatRunning ? 'Live HEAT is running. Only Stop all and Heat OFF are available.' : (listening500 ? '500k listen-only test is running for 10 s (no TX). Only Stop all is available.' : 'A test is in progress. Only Stop all is available until it completes.')) : 'Bridge is IDLE. Test buttons are enabled.'));
+      : (stopping ? 'Stop (OFF) sequence in progress. Wait for the heater to report IDLE.' : (testRunning ? (heatRunning ? 'Live HEAT is running. Only Stop all tests and Heat OFF are available.' : (listening500 ? '500k listen-only test is running for 10 s (no TX). Only Stop all tests is available.' : 'A test is in progress. Only Stop all tests is available until it completes.')) : 'Bridge is IDLE. Test buttons are enabled.'));
 
+    const stopBtn = el('stopAllTestsBtn');
+    if(stopBtn){
+      stopBtn.disabled = liveMode;
+      stopBtn.title = liveMode ? 'Bridge is LIVE. Press STOP LIVE first.' : (testRunning ? 'Stop the running test' : 'Stop all tests');
+    }
     const btns = document.querySelectorAll('#testControls500k button');
     btns.forEach(b => {
       if(liveMode){
         b.disabled = true;
         b.title = 'Bridge is LIVE. Press STOP LIVE first.';
-      } else if(b.id === 'stopAllBtn500k'){
-        b.disabled = false;
-        b.title = testRunning ? 'Stop the running test' : 'No test is running';
       } else if(b.id === 'heatOffBtn500k' && heatRunning){
         b.disabled = false;
         b.title = 'Send the 500k OFF stop frame';
       } else {
         b.disabled = testRunning;
-        b.title = testRunning ? 'A test is in progress. Wait until it completes or use Stop all.' : '';
+        b.title = testRunning ? 'A test is in progress. Wait until it completes or use Stop all tests.' : '';
       }
     });
 
@@ -6115,7 +6127,7 @@ const char DEBUG_HTML[] PROGMEM = R"rawliteral(
   .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
   button{border:0;border-radius:10px;padding:12px 20px;font-weight:700;cursor:pointer;font-size:15px;min-height:44px;min-width:120px;display:block;width:100%;margin:8px 0}
   button:active{transform:scale(0.97)}
-  button:disabled{opacity:.4;cursor:not-allowed}
+  button:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(1)}
   .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#4f46e5;color:#fff}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
   .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
