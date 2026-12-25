@@ -1231,10 +1231,19 @@ void serviceFireflyHolds(uint32_t now) {
   }
   if (g_fireflySetpointF != g_pendingSetpointF) {
     g_pendingSetpointF = g_fireflySetpointF;
-    g_setpointHoldStartMs = now;
-    g_setpointHoldActive = true;
-    Serial.printf("[LIVE] Setpoint change to %u F: 30 s hold, sending %u F for now.\n",
-                  g_pendingSetpointF, g_activeSetpointF);
+    if (g_fireflySetpointF == g_activeSetpointF) {
+      // Firefly returned to the value already in use: cancel the hold and
+      // keep sending the active value. Do not restart the 30 s timer.
+      g_setpointHoldActive = false;
+      g_setpointHoldStartMs = 0;
+      Serial.printf("[LIVE] Setpoint returned to %u F: 30 s hold cancelled, no change.\n",
+                    g_activeSetpointF);
+    } else {
+      g_setpointHoldStartMs = now;
+      g_setpointHoldActive = true;
+      Serial.printf("[LIVE] Setpoint change to %u F: 30 s hold, sending %u F for now.\n",
+                    g_pendingSetpointF, g_activeSetpointF);
+    }
   }
   if (g_setpointHoldActive && (now - g_setpointHoldStartMs) >= SETPOINT_SETTLE_MS) {
     g_activeSetpointF = g_pendingSetpointF;
