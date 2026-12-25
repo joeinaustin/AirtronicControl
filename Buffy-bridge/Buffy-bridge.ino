@@ -799,7 +799,23 @@ void faultLedClear() {
 }
 
 void faultLedService(uint32_t now) {
-  if (g_faultLedBlinks == 0) return;
+  if (g_faultLedBlinks == 0) {
+    // No active fault blink. Solid when LIVE and healthy; otherwise one short
+    // flash every 10 s (bridge off / passive / waiting / fault lockout).
+    const bool healthyLive = g_liveMode && phase == Phase::Running &&
+                             !g_heaterFaultLockout && !g_liveHold &&
+                             !g_issue250 && !g_issue500 && !g_forceOffActive;
+    if (healthyLive) {
+      g_faultLedState = true;
+      if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, HIGH);
+    } else {
+      constexpr uint32_t OFF_PULSE_MS = 200;
+      constexpr uint32_t OFF_PERIOD_MS = 10000;
+      g_faultLedState = ((now % OFF_PERIOD_MS) < OFF_PULSE_MS);
+      if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, g_faultLedState ? HIGH : LOW);
+    }
+    return;
+  }
   if (now - g_faultLedStepMs < 250) return;
   g_faultLedStepMs = now;
   const uint8_t onOffSteps = static_cast<uint8_t>(g_faultLedBlinks * 2);
