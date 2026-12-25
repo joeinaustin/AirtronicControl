@@ -325,6 +325,13 @@ quiet and resets the CAN hardware.
 
 ## Rule 15 — Stopping tests
 
+- Stop buttons must work on every test: old tests (`mcp_test`, loopback,
+  `listen250k`, `listen250kf`, `hello`, `test_heat`), new tests (`listen500`,
+  `burst500`) and future tests. `stop_all` cancels all non-heat test state and
+  resets the chips, with no frame sent. If an OFF shutdown (`Stopping`) or
+  FORCE OFF is already running, Stop all keeps that safety shutdown running
+  and says so (ok=1); `STOP_BRIDGE_SILENT` cancels it at once with no frame.
+  `burst500` is only 87 ms long and finishes before a stop can interrupt it.
 - Tests that do not turn on heat: Stop, Cancel, `STOP_BRIDGE` and Stop All
   cancel the test and send no frame, unless the heater may be running (next
   bullet). Test OFF is labelled as sending: it cancels tests and sends an

@@ -3167,7 +3167,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
        cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" || cmdWord == "send_off" || cmdWord == "test_off" ||
        cmdWord == "test_heat" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
        cmdWord == "hello" || cmdWord == "off" || cmdWord == "force_off" || cmdWord == "force_off_stop" ||
-       cmdWord == "golive" || cmdWord == "stop_all" || cmdWord == "stop_all_and_off")) {
+       cmdWord == "golive")) {
     serialPrint("[TEST] Blocked: a stop (OFF) sequence is in progress. Wait for the heater to report IDLE.");
     serialPrint("[SERIAL] ok=0");
     return;
@@ -3539,6 +3539,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "pause" || cmdWord == "stop" || cmdWord == "stop_bridge" || cmdWord == "stop_bridge_silent") {
     const bool silent = (cmdWord == "stop_bridge_silent");
     const bool knownIdle = heaterFresh(now) && heater_state == 0x03 && heater_substate == 0 && heater_fault == 0;
+    // A stop button must work during an OFF shutdown too. Keep the safe OFF
+    // sequence running on a normal stop; cancel it at once on the silent choice.
+    if (!silent && (phase == Phase::Stopping || g_forceOffActive)) {
+      setActionMsg("Already sending OFF until the heater reports IDLE.");
+      serialPrint("[STOP BRIDGE] Already stopping. Sending OFF until the heater reports IDLE.");
+      serialPrint("[SERIAL] ok=1");
+      return;
+    }
     g_pendingLiveAfterTestStop = false;
     g_forceOffActive = false;
     g_wakeActive = false;
@@ -3569,6 +3577,13 @@ void processBridgeCmd(const char* cmd, const char* source) {
         beginStopping("operator stop bridge");
       }
     } else if (phase == Phase::Hello) {
+      clearTxQueue();
+      phase = Phase::Monitor;
+      twaiResetToIdle();
+    } else if (phase == Phase::Stopping) {
+      // Silent stop during an OFF shutdown: cancel it now and send no more frames.
+      g_heatTestRunning = false;
+      g_heatSetpointRaw = 0;
       clearTxQueue();
       phase = Phase::Monitor;
       twaiResetToIdle();
@@ -3758,6 +3773,15 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "stop_all" || cmdWord == "stop_all_and_off") {
     if (g_liveMode) { serialPrint("[STOP ALL] Blocked: bridge is LIVE. Use STOP LIVE first."); serialPrint("[SERIAL] ok=0"); return; }
+    // Stop all must work while any test runs, including the new listen/ burst
+    // tests. If an OFF shutdown is already running, keep that safety shutdown
+    // going and tell the user; a silent cancel is the STOP_BRIDGE popup choice.
+    if (phase == Phase::Stopping || g_forceOffActive) {
+      setActionMsg("Already sending OFF until the heater reports IDLE. Use STOP_BRIDGE_SILENT to stop now.");
+      serialPrint("[STOP ALL] Already sending OFF until the heater reports IDLE. Use STOP_BRIDGE_SILENT to stop now.");
+      serialPrint("[SERIAL] ok=1");
+      return;
+    }
     const bool sendOff = (cmdWord == "stop_all_and_off");
     // A test that turned on heat must stop like an OEM shutdown: keep sending
     // OFF + heartbeat until the heater reports plain IDLE (7 min limit).
