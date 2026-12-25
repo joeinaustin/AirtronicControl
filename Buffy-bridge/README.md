@@ -1,7 +1,8 @@
 # Buffy-Bridge
 
-ESP32-S3 SuperMini + MCP2515 (250k Firefly, normal mode RX-only with hardware
-filters) + TWAI (500k heater, normal mode via SN65HVD230) bridge controller.
+ESP32-S3 SuperMini + MCP2515 (250k Firefly, normal mode with hardware
+filters; one Firefly heat OFF frame only after a LIVE heater failure, Rule 21)
++ TWAI (500k heater, normal mode via SN65HVD230) bridge controller.
 
 `Buffy-bridge/` is a copy of `Kilo-bridge-2ndtry/`. `Kilo-bridge-2ndtry/` was
 left untouched.
@@ -23,11 +24,13 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after stop-path markers, guarded MCP reset, and new OEM start heat test):
-ESP32-S3 flash 1089799 bytes (83%), RAM 63700 bytes (19%); ESP32-C3 flash
-1192235 bytes (90%), RAM 55016 bytes (16%). Both compile PASS. **The ESP32-S3 on
-COM5 now holds this build, flashed on 2026-12-25 with upload and hash verify
-PASS.** The C3 is not flashed. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
+Latest builds on 2026-12-25 (after Rule 21 LIVE heater failure -> Firefly heat
+OFF): ESP32-S3 flash 1094615 bytes (83%), RAM 63716 bytes (19%); ESP32-C3 flash
+1197629 bytes (91%), RAM 55040 bytes (16%). Both compile PASS. **NOT flashed to
+COM5 yet; the S3 on COM5 still holds FireflyControlTest.** Ask the user before
+flashing. The previous Buffy-bridge S3 build (OEM start heat test) was
+1089799 bytes (83%), RAM 63700 bytes (19%) and was flashed on 2026-12-25.
+The C3 is not flashed. On 2026-12-25 `OEM_HEAT 75 65` listened 2 s on a
 silent bus, sent the wake burst, and the heater reported HEATING 0x09 (fault
 0x00); the test was left running. **This test is the proven standard for
 starting heat (user, 2026-12-25).** Also added `OEM heat with FF ambient`
@@ -78,7 +81,7 @@ the Firefly command test, then evaluate all results.
 
 | Bus | Controller | Mode | Pins | Purpose |
 |-----|-----------|------|------|---------|
-| 250k | MCP2515 (SPI) | Normal (RX-only, ACKs; filters active) | CS=10, INT=1, SCK=4, MISO=5, MOSI=6 | Firefly extended frames (ambient, mode, setpoint, cooling) |
+| 250k | MCP2515 (SPI) | Normal (RX + ACKs; filters active; sends one Firefly panel-style heat OFF frame on LIVE heater failure, Rule 21) | CS=10, INT=1, SCK=4, MISO=5, MOSI=6 | Firefly extended frames (ambient, mode, setpoint, cooling) |
 | 500k | TWAI (internal) | Normal | TX=7, RX=3 via SN65HVD230 | Heater standard frames (0x2C4 status, 0x625 alive, 0x54/0x60D TX) |
 
 ## Web Pages
@@ -126,6 +129,23 @@ a 0x54 frame via TWAI. Does **not** start heat. Blocked if ambient is stale.
 It is a test: disabled and greyed while LIVE, enabled when stopped, and
 **Stop all tests** cancels a queued frame too.
 
+## LIVE heater failure rule (Rule 21)
+
+When LIVE and the Firefly asks for HEAT, the bridge watches the start attempt.
+It waits up to 4 minutes for the heater to report HEATING (`0x09`), so the
+heater can try several starts. A heater fault must last 15 seconds to count.
+After HEATING was seen, normal setpoint idle is not a failure; a 15 second
+fault or a 4 minute heater status loss ends the request.
+
+On give-up it stops HEAT, sends the proven Firefly panel-style OFF frame on
+250k (`0x19FEF99B`, SA `0x9B`, data `81 FF FF FF FF FF FF 01`), logs
+`ERR_HEATER_FAULT`/`ERR_HEATER_START_FAIL` and `ERR_FF_HEAT_OFF`, stays LIVE
+(no bridge stop or test fault lockout), and blocks new HEAT for 30 seconds.
+After 30 seconds a new Firefly HEAT is a brand-new attempt with a full new
+4 minute start window. Manual heat tests keep the 90 second rule and the
+test fault lockout. Code: `sendFireflyHeatOff()`, `failLiveHeatRequest()`,
+`serviceLiveHeatFailure()`. Full text: `BRIDGE_RULES.md` Rule 21.
+
 ## 250k Listen Buttons (test-250k page + serial)
 
 | UI button | Serial command | Behavior |
@@ -147,8 +167,9 @@ Every earlier sketch configured the filters and then called
 `setListenOnlyMode()`. The filters were in the registers but had no effect.
 
 Fix in v6: the 250k MCP2515 runs in **NORMAL mode** (filters active). It only
-ACKs Firefly frames and sends no data frames there; TX happens only in the
-explicit loopback test. Filters can be changed only in Configuration mode, so
+ACKs Firefly frames and sends no data frames there, except the one proven
+panel-style Firefly heat OFF frame after a LIVE heater failure (Rule 21); TX
+also happens in the explicit loopback test. Filters can be changed only in Configuration mode, so
 `setMcpFilterConfig()` enters Config mode, writes both masks and all 6 filters,
 reads every register back, then `setNormalMode()` verifies CANSTAT opmode 0x00.
 
@@ -171,7 +192,13 @@ reads every register back, then `setNormalMode()` verifies CANSTAT opmode 0x00.
    before HEAT, rate limits from `canMakeControlChange()`. Manual HEAT test
    path unchanged (still uses `g_heatTestRunning`).
 7. **Safety:** 90 s "no HEATING" stop applies to manual HEAT tests only, not
-   LIVE. `listen250k`/`listen250kf` are blocked while LIVE.
+   LIVE. LIVE uses Rule 21: wait 4 minutes for HEATING (fault grace 15 s, lost
+   heater 4 minutes), then stop HEAT, send Firefly panel-style OFF
+   (`0x19FEF99B`, data `81 FF FF FF FF FF FF 01`), log
+   `ERR_HEATER_FAULT`/`ERR_HEATER_START_FAIL` plus `ERR_FF_HEAT_OFF`, stay LIVE,
+   and allow a brand-new Firefly HEAT attempt after 30 seconds. LIVE fault no
+   longer closes the bridge; manual test fault still sets the fault lockout.
+   `listen250k`/`listen250kf` are blocked while LIVE.
 8. **Loopback test:** uses extended ID `0x19FFE098` (passes the DGN filter) and
    restores Normal mode.
 
@@ -212,8 +239,9 @@ see the last raw EFLG byte. RX overflows are counted separately.
 
 ## TXS0108E bring-up (250k MCP2515)
 
-- MCP2515 is on the 250k Firefly bus, listen-only; TWAI/SN65HVD230 is on the
-  500k heater bus, normal mode.
+- MCP2515 is on the 250k Firefly bus, normal mode (ACK + filters; one Firefly
+  heat OFF frame only on LIVE heater failure, Rule 21); TWAI/SN65HVD230 is on
+  the 500k heater bus, normal mode.
 - Tie TXS0108E OE high to VCCA/3.3V and measure >=2.1V with the MCP2515
   powered. OE low/floating = all channels Hi-Z. OE is referenced to VCCA, never
   5V.
@@ -241,9 +269,12 @@ see the last raw EFLG byte. RX overflows are counted separately.
   `ACCEPT-ALL masks=0 PASS`, `mcp_loopback` PASS, `stop_all` OK, and `wake500`
   printed `[NO ACK] Frame 0x60D ... NOT acknowledged on the 500k bus.` once.
   The "No frame ACK" popup was confirmed in the browser by the user.
-- On ESP32-S3 (COM5) the latest firmware (after review items 1-20) was
-  flashed on 2026-12-25 with user approval. Upload and hash verify passed.
-  The Firefly test tool is compiled only and not flashed. Live CAN traffic,
+- Rule 21 code (LIVE heater failure -> Firefly heat OFF) is compiled for S3
+  and C3 on 2026-12-25, NOT flashed to COM5 yet. The S3 on COM5 currently holds
+  FireflyControlTest (flashed 2026-12-25). The last Buffy-bridge build on COM5
+  was flashed on 2026-12-25 with user approval; upload and hash verify passed.
+  Rule 21 is not tested on the real heater or Firefly yet. The Firefly test tool
+  is flashed on COM5 only, not on C3. Live CAN traffic,
   real DGN decode, LIVE follow behavior, the 500k ACK-present case and the
   90 s safety stop are not tested yet. The 2026-12-26 plan: flash latest Buffy-bridge, test the 500k
   bus and a good heat test button result (`SERIAL_BUS_TEST_PLAN.md` Stages

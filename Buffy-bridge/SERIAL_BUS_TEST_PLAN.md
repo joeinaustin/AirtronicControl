@@ -547,6 +547,15 @@ Run one at a time. Each test needs a fresh idle start. Stop on any failure.
 2. Send `GO LIVE`.
 3. Expected: popup/serial says LIVE is pending; heat test stops with normal OFF-until-idle; when idle, LIVE starts automatically; `livePending` goes `1` then `0`.
 
+### 6e. Rule 21: LIVE heater failure turns Firefly heat OFF (NOT run yet)
+
+1. Code must be flashed first (ask the user). Keep the heater area safe; use a safe way to make the heater fail to start (for example heater fuel/power off with the Firefly still asking HEAT).
+2. `GO LIVE` with Firefly in HEAT, fresh ambient and setpoint. Watch serial for `[LIVE] Heat attempt watch started: waiting for heater HEATING.`
+3. Expected after about 4 minutes with no HEATING: serial `[LIVE] HEATER FAIL: heater did not reach HEATING in 4 min. Firefly heat OFF sent. New Firefly HEAT allowed in 30 s.` and `[FF UI] Sent Firefly heat OFF (panel frame 1FEF9: 81 FF FF FF FF FF FF 01).` The Firefly UI must show heat OFF. `ERRLOG` must show `Heater failed to start, FF off` (id 14) and `Firefly heat set OFF (heater fail)` (id 15).
+4. Expected: bridge stays LIVE (does not go passive or set fault lockout) and sends OFF to the heater. Wait 30 s, set Firefly UI to HEAT again. Expected: a brand-new 4 minute attempt starts, with a new `[LIVE] Heat attempt watch started...` line.
+5. Optional fault case: if the heater reports a fault for 15 s, expected: Firefly heat OFF, `Heater fault` (id 2) and `Firefly heat set OFF (heater fail)` (id 15) in `ERRLOG`, bridge stays LIVE, new Firefly HEAT allowed after 30 s.
+6. Stop safely with `STOP_BRIDGE` / `FORCE_OFF` as needed. Record what the Firefly UI showed.
+
 ---
 
 ## Final wrap-up

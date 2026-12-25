@@ -1,5 +1,7 @@
 # Serial notes — AirtronicControl / Kilo-bridge-2ndtry
 
+> Older Kilo-era notes (COM18). For current Buffy-bridge (ESP32-S3 on COM5), see `Buffy-bridge/SERIAL_TESTING.md` and `Buffy-bridge/SERIAL_BUS_TEST_PLAN.md`. Latest code includes Rule 21 (LIVE heater failure -> Firefly heat OFF; built S3+C3 2026-12-25, not flashed yet).
+
 ## Port & baud
 - Board: ESP32 (CH340 USB), port **COM18**, baud **115200**, 8N1, no flow control.
 - Arduino IDE board: ESP32 Dev Module / "NodeMCU-32S" style; upload speed 115200.

@@ -1,7 +1,7 @@
 # Firefly 250k Control Test Notes
 
 Date: 2026-12-25
-Status: Flashed to ESP32-S3 on COM5 on 2026-12-25 (upload PASS, hash verify PASS, hard reset done). No test results yet.
+Status: Flashed to ESP32-S3 on COM5 on 2026-12-25 (upload PASS, hash verify PASS, hard reset done). Tests were run on 2026-12-25; results are in sections 6 and 7. T-1b `paneloff` is confirmed and is now used by Buffy-bridge Rule 21 to turn Firefly heat OFF after a LIVE heater failure. Other Firefly commands (standard `on`/`off`/`temp`, `furnace off`) are not used by the bridge.
 2026-12-26 plan (user): first flash latest Buffy-bridge and test the 500k bus plus a good heat test button result. Then flash this test tool with user approval, run the listen test first, then ON/OFF, setpoint, out-of-range reset, and furnace tests while the user checks the Firefly UI. Record results in sections 6 and 7. Evaluate all results together after that. Do not change bridge safety logic until the tests are confirmed.
 
 Why this order and design: this test sketch replaces Buffy-bridge on the ESP32-S3 and transmits on the Firefly bus, so the bridge 500k side and heat test are checked first on the latest firmware. Here, MCP2515 NORMAL mode is required to transmit and for filters to work; source address `0x9B` keeps test frames apart from the Firefly panel's `0x9F`; the six-DGN filter stops RX buffer overflow; each command prints TX/RX and a 15 s mode/setpoint check so the user can compare the Firefly screen with the serial lines. The first `listen` check proves the 250k bus and MCP2515 work before any test frame is sent.
@@ -10,8 +10,10 @@ Why this order and design: this test sketch replaces Buffy-bridge on the ESP32-S
 
 Find out whether Buffy-Bridge can send commands to the Firefly panel on the
 250k Firefly bus. If the Firefly accepts commands, the bridge can use them for
-some safety actions later. Do not change any bridge safety logic until the
-tests confirm what works.
+some safety actions later. Tests confirmed one working frame: the panel-style
+OFF (`81 FF FF FF FF FF FF 01`, T-1b). Buffy-bridge Rule 21 now uses only that
+frame, and only to turn Firefly heat OFF after a LIVE heater failure. Do not use
+the other tested commands in bridge logic; they failed or did not set heat.
 
 First tests:
 1. Listen test. Make sure the MCP2515 is connected to a working 250k bus and
@@ -200,11 +202,16 @@ the serial output shows. Update the result table below.
    serial prints `[CHANGE] ... -> OFF` and `[MATCH] ... mode=OFF`.
 6. If no change within 15 s: serial prints `[NO MATCH]`. Go to T-1b.
 
-### T-1b: Panel-style HEAT OFF fallback (only if T-1 fails)
+### T-1b: Panel-style HEAT OFF fallback (only if T-1 fails) — CONFIRMED
 
 1. Put Firefly heat ON again.
 2. Send `paneloff`.
 3. Watch UI and serial for mode OFF within 15 s. Record result.
+
+Result: PASS. The Firefly UI went heat OFF and status changed in 2 ms to
+`81 ... 40` / `91 00`. Buffy-bridge uses this exact frame in Rule 21:
+ID `0x19FEF99B`, SA `0x9B`, data `81 FF FF FF FF FF FF 01`. The bridge sends
+it only after a LIVE heater failure, then allows a new Firefly HEAT after 30 s.
 
 ### T-2: HEAT ON via standard 1FEF9
 
@@ -295,12 +302,17 @@ Append one short entry per command and observation during the live session.
 - 2026-12-25 user asked to put setpoint back to 75 F; sent `temp 75` with instance byte 129 (`81 FF FF 21 25 FF FF FF`): `[TX] OK`, `[NO MATCH]` after 15 s; status stayed raw 9488 (74.0 F). Standard setpoint command still ignored. User noted Firefly UI shows AUTO FAN, not auto heat/cool.
 - 2026-12-25 user reports Firefly UI now shows mode set to AUTO ("You did that"). Cause: `inst 129` + `on` frame `81 F2 FF FF FF FF FF FF`; it changed the mode to Auto/Auto Fan, not HEAT. Do not use `inst 129` + `on` as a heat command. Need to restore Firefly mode with UI or known-good panel-style OFF (`81 FF FF FF FF FF FF 01`); test tool setpoint command cannot set 75 F.
 - 2026-12-25 T-4 UI range 50-90 F. Serial saw panel `1FEF9` from SA 9F setpoint frames: `81 FF FF FF FF FA FF FF` stepped up; `81 FF FF FF FF 20 26 FF` -> 89.3 F; `81 FF FF FF FF 60 23 FF` -> 49.7 F; `81 FF FF FF FF 10 25 FF` -> 74.0 F. Panel puts setpoint in bytes 5-6 and byte0 0x81. Standard `temp 57` at UI 74 F, `temp 100`, and `temp 40` all sent OK and all got `[NO MATCH]`; UI stayed 74 F.
+- 2026-12-25 bridge code change (Rule 21, built S3+C3, NOT flashed): Buffy-bridge now sends the confirmed T-1b panel-style OFF (`ID 0x19FEF99B`, data `81 FF FF FF FF FF FF 01`) after a LIVE heater start failure. It waits 4 minutes for HEATING (fault grace 15 s, lost heater 4 minutes), stops HEAT, logs errors, stays LIVE, and allows a new Firefly HEAT after 30 s as a brand-new attempt. See `BRIDGE_RULES.md` Rule 21. The bridge still does not use the standard Firefly command frames.
 
 ## 8. After the tests
 
 - Record confirmed findings in this file and update `BRIDGE_RULES.md` /
   `OEM_DIFFERENCES.md` only after confirming with the user.
-- Decide with the user whether to use Firefly commands for safety actions.
-  Do not change Buffy-bridge safety logic until tests are confirmed.
-- Flash Buffy-bridge back to the ESP32-S3.
+- Confirmed use: only the panel-style OFF frame (`paneloff`, T-1b) is used by
+  Buffy-bridge Rule 21 for LIVE heater failure. Standard `on`/`off`/`temp` and
+  `inst 129 + on` failed or changed Firefly to AUTO FAN; do not use them.
+- T-6 `furnace off` is still not run. Panel-style ON and panel-style setpoint
+  commands are still not available in the test tool.
+- Flash Buffy-bridge back to the ESP32-S3 (ask the user first). The Rule 21
+  build is compiled but not flashed; COM5 still holds FireflyControlTest.
 - Update `COMPUTER_TRANSFER_BUFFY.md` before any push.

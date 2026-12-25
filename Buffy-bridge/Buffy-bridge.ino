@@ -20,9 +20,9 @@ extern const char TEST_500K_HTML[] PROGMEM;
 extern const char SETTINGS_HTML[] PROGMEM;
 
 // ============================================================================
-// Kilo-Bridge — ESP32-C3/S3 + MCP2515 (250k Firefly listen-only) + TWAI (500k heater)
+// Kilo-Bridge — ESP32-C3/S3 + MCP2515 (250k Firefly RX; one heat OFF frame on LIVE heater failure) + TWAI (500k heater)
 // Per WIRING_ESP32C3_TWAI_MCP2515.md:
-//   MCP2515 (SPI, CS=10)  -> 250k Firefly bus, listen-only, receives extended frames
+//   MCP2515 (SPI, CS=10)  -> 250k Firefly bus, receives extended frames; sends panel-style heat OFF after LIVE heater failure (Rule 21)
 //   TWAI  (internal, TX=7 RX=3) -> 500k heater bus, normal mode, TX+RX standard frames
 // Transceiver: SN65HVD230 on TWAI GPIO 7/3 (direct 3.3V, no shifter) for 500k heater.
 //   MCP2515 on TXS0108E (A1-A4/B1-B4: GPIO 4 SCK, 6 MOSI, 5 MISO, 10 CS, 1 INT) for 250k Firefly.
@@ -126,6 +126,12 @@ constexpr uint32_t MIN_OFF_DWELL_MS = 12000UL;
 constexpr uint32_t MIN_CONTROL_INTERVAL_MS = 15000UL;
 constexpr uint32_t RATE_WINDOW_MS = 60000UL;
 constexpr uint8_t MAX_CONTROL_CHANGES_PER_MIN = 2;
+// LIVE heater-failure rule (user, 2026-12-25): wait through several heater
+// start tries, then turn the Firefly UI heat OFF and allow a new try after 30 s.
+constexpr uint32_t LIVE_HEAT_START_TIMEOUT_MS = 240000UL; // 4 min without HEATING
+constexpr uint32_t LIVE_HEATER_FAULT_GRACE_MS = 15000UL;  // fault must last 15 s
+constexpr uint32_t LIVE_HEATER_LOST_TIMEOUT_MS = 240000UL; // 4 min no heater status
+constexpr uint32_t FF_HEAT_OFF_RETRY_MS = 30000UL;        // new Firefly HEAT after 30 s
 
 constexpr uint8_t RVC_MODE_OFF      = 0;
 constexpr uint8_t RVC_MODE_COOL     = 1;
@@ -216,7 +222,7 @@ bool fan_confirmed = false;
 using namespace mcp250k;
 
 // ============================================================================
-// 250k MCP2515 constants (Firefly listen-only)
+// 250k MCP2515 constants (Firefly RX; one heat OFF TX on LIVE heater failure)
 // ============================================================================
 static constexpr uint8_t MAX_RX_PER_LOOP = 24;
 
@@ -352,7 +358,13 @@ static uint32_t g_lastHeaterFrameMs = 0;  // last 0x625 or 0x2C4 frame
 static uint8_t g_lastHeaterState = 0xFF;  // last state from 0x2C4
 static uint8_t g_lastHeaterSub = 0xFF;
 static uint32_t g_otherCtrlLastMs = 0;    // controller frames heard from another node
-static uint32_t g_heatBlockUntilMs = 0;   // hold HEAT after 250k return / Force OFF
+static uint32_t g_heatBlockUntilMs = 0;   // hold HEAT after 250k return / Force OFF / FF heat OFF
+static uint32_t g_liveHeatAttemptStartMs = 0; // Firefly HEAT ask start time
+static bool g_liveHeatAttemptHeating = false; // heater reported HEATING in this ask
+static uint32_t g_liveHeatFaultSinceMs = 0;   // fault first seen in this ask
+static uint32_t g_liveHeatLostSinceMs = 0;    // heater status lost after HEATING
+static uint32_t g_ffHeatOffLastMs = 0;        // last Firefly heat OFF frame sent
+static uint32_t g_ffHeatOffCount = 0;         // Firefly heat OFF frames sent
 static bool g_wakeActive = false;
 static uint32_t g_wakeStartMs = 0;
 static bool g_wakeBurstActive = false;   // OEM quiet-bus 0x60D wake burst
@@ -691,6 +703,8 @@ enum ErrorLogId : uint16_t {
   ERR_ROOM_GRACE = 11,
   ERR_ROOM_TIMEOUT = 12,
   ERR_THERMOSTAT_TIMEOUT = 13,
+  ERR_HEATER_START_FAIL = 14,
+  ERR_FF_HEAT_OFF = 15,
 };
 constexpr size_t ERR_LOG_MAX = 100;
 constexpr size_t ERR_DETAIL_MAX = 24;
@@ -734,6 +748,8 @@ const char* errorLogName(uint16_t id) {
     case ERR_ROOM_GRACE:       return "Room ambient old, last value";
     case ERR_ROOM_TIMEOUT:     return "Room ambient timeout, heat off";
     case ERR_THERMOSTAT_TIMEOUT: return "Mode/setpoint timeout, heat off";
+    case ERR_HEATER_START_FAIL: return "Heater failed to start, FF off";
+    case ERR_FF_HEAT_OFF:     return "Firefly heat set OFF (heater fail)";
   }
   return "Unknown";
 }
@@ -846,6 +862,7 @@ uint8_t errorBlinkCount(uint16_t id) {
     case ERR_250K_NO_FRAMES: return 7;
     case ERR_ROOM_TIMEOUT: return 8;
     case ERR_THERMOSTAT_TIMEOUT: return 9;
+    case ERR_HEATER_START_FAIL: return 3;
     default: return 0;  // info/recovery entries do not blink
   }
 }
@@ -1037,6 +1054,11 @@ void decodeFireflyFrame(const twai_message_t& msg) {
   g_lastHeaterSub = heater_substate;
   have_status = true;
   last_status_ms = millis();
+  if (heater_state == 0x09 && g_liveMode && !g_heatTestRunning &&
+      !g_liveHeatAttemptHeating && g_liveHeatAttemptStartMs != 0) {
+    g_liveHeatAttemptHeating = true;
+    Serial.println("[LIVE] Heater reports HEATING (0x09): start attempt confirmed.");
+  }
   if (heater_state == 0x09 && !fan_confirmed && phase == Phase::Running) {
     fan_confirmed = true;
     Serial.println("*** Heater reports HEATING (0x09): heat confirmed ***");
@@ -2058,6 +2080,7 @@ void servicePeriodic(uint32_t now) {
 }
 
 void startPendingLive();
+void serviceLiveHeatFailure(uint32_t now);
 
 void serviceSafety(uint32_t now) {
   if (phase == Phase::Hello && now - run_started_ms >= 20000) {
@@ -2071,10 +2094,9 @@ void serviceSafety(uint32_t now) {
     const char* reason = nullptr;
     if (g_liveMode && !g_heatTestRunning) {
       // LIVE: missing 250k/500k data is a WAIT state (serviceLiveIssues holds
-      // TX), not a stop. A heater that is present and reports a fault still stops.
-      if (heaterFresh(now) && isHeaterFaultNow()) {
-        reason = "heater reported a fault";
-      }
+      // TX), not a stop. A heater start failure or heater fault is handled by
+      // serviceLiveHeatFailure(): wait, then set Firefly heat OFF and stay LIVE.
+      serviceLiveHeatFailure(now);
     } else if (!heaterFresh(now) &&
                !(g_heatTestRunning && (now - run_started_ms) < TEST_HEAT_WAKE_GRACE_MS)) {
       reason = "heater status/heartbeat lost";
@@ -2140,6 +2162,120 @@ bool isHeaterFaultNow() {
 
 bool heaterLockedIdle() {
   return heater_state == 0x03 && heater_substate == 0x00 && heater_fault == 0x04;
+}
+
+// Send the proven Firefly panel-style heat OFF frame on the 250k bus.
+// ID 0x19FEF99B (DGN 1FEF9, SA 0x9B), data 81 FF FF FF FF FF FF 01.
+// This is the only 250k frame the bridge sends in normal firmware, and only
+// after a LIVE heater failure.
+bool sendFireflyHeatOff() {
+  if (!g_mcpConfigured || can == nullptr) {
+    Serial.println("[FF UI] FAIL: MCP2515 not configured; cannot send Firefly heat OFF.");
+    return false;
+  }
+  static const uint8_t payload[8] = {0x81, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01};
+  for (uint8_t attempt = 0; attempt < 3; ++attempt) {
+    can_frame tx = {};
+    tx.can_id = 0x19FEF99BUL | CAN_EFF_FLAG;
+    tx.can_dlc = 8;
+    memcpy(tx.data, payload, 8);
+    const MCP2515::ERROR r = can->sendMessage(&tx);
+    if (r == MCP2515::ERROR_OK) {
+      g_ffHeatOffLastMs = millis();
+      g_ffHeatOffCount++;
+      Serial.println("[FF UI] Sent Firefly heat OFF (panel frame 1FEF9: 81 FF FF FF FF FF FF 01).");
+      return true;
+    }
+    delay(2);
+  }
+  Serial.println("[FF UI] FAIL: could not send Firefly heat OFF frame (MCP2515 TX busy/error).");
+  return false;
+}
+
+void resetLiveHeatAttempt() {
+  g_liveHeatAttemptStartMs = 0;
+  g_liveHeatAttemptHeating = false;
+  g_liveHeatFaultSinceMs = 0;
+  g_liveHeatLostSinceMs = 0;
+}
+
+// LIVE heater failure: stop HEAT, send Firefly UI heat OFF, log errors, and
+// block a new Firefly HEAT for 30 s. LIVE stays on. After 30 s a new Firefly
+// HEAT request is treated as a brand-new attempt and gets a full start window.
+void failLiveHeatRequest(uint32_t now, uint16_t errId, const char* logDetail, const char* why) {
+  const bool sent = sendFireflyHeatOff();
+  g_liveHeatOn = false;
+  g_liveOffSinceMs = now;
+  g_heatBlockUntilMs = now + FF_HEAT_OFF_RETRY_MS;
+  resetLiveHeatAttempt();
+  g_offHoldActive = false;
+  g_holdPrevMode = RVC_MODE_OFF;
+  g_setpointHoldActive = false;
+  logError(errId, logDetail);
+  logError(ERR_FF_HEAT_OFF, sent ? "FF heat OFF sent" : "FF heat OFF TX failed");
+  Serial.printf("[LIVE] HEATER FAIL: %s. Firefly heat OFF %s. New Firefly HEAT allowed in %lu s.\n",
+                why, sent ? "sent" : "FAILED",
+                static_cast<unsigned long>(FF_HEAT_OFF_RETRY_MS / 1000));
+  setActionMsg(sent ? "Heater failed: Firefly heat OFF sent. Retry after 30 s."
+                    : "Heater failed: Firefly heat OFF TX failed. Retry after 30 s.");
+}
+
+// Watch each LIVE Firefly HEAT request. Wait through heater start attempts
+// (up to 4 min without HEATING). A lasting fault (15 s) also ends the request.
+// Normal setpoint idle is not a failure. Once HEATING is seen, only a fault or
+// a 4 min heater status loss ends it.
+void serviceLiveHeatFailure(uint32_t now) {
+  if (!g_liveMode || phase != Phase::Running || g_heatTestRunning ||
+      g_forceOffActive || g_liveHold) {
+    resetLiveHeatAttempt();
+    return;
+  }
+  uint16_t spRaw = 0;
+  uint16_t roomRaw = 0;
+  if (!liveBridgeWantsHeat(now, &spRaw, &roomRaw)) {
+    resetLiveHeatAttempt();
+    return;
+  }
+  if (g_liveHeatAttemptStartMs == 0) {
+    g_liveHeatAttemptStartMs = now;
+    g_liveHeatAttemptHeating = false;
+    g_liveHeatFaultSinceMs = 0;
+    g_liveHeatLostSinceMs = 0;
+    Serial.println("[LIVE] Heat attempt watch started: waiting for heater HEATING.");
+  }
+  if (heaterFresh(now) && heater_state == 0x09) g_liveHeatAttemptHeating = true;
+  // Fault must last 15 s. A short fault can clear and the heater can retry.
+  if (heaterFresh(now) && isHeaterFaultNow()) {
+    if (g_liveHeatFaultSinceMs == 0) {
+      g_liveHeatFaultSinceMs = now;
+      Serial.printf("[LIVE] Heater fault seen (state=0x%02X sub=0x%02X fault=0x%02X); waiting %lu s.\n",
+                    heater_state, heater_substate, heater_fault,
+                    static_cast<unsigned long>(LIVE_HEATER_FAULT_GRACE_MS / 1000));
+    }
+    if ((now - g_liveHeatFaultSinceMs) >= LIVE_HEATER_FAULT_GRACE_MS) {
+      failLiveHeatRequest(now, ERR_HEATER_FAULT, "LIVE heater fault; FF off",
+                          "heater fault did not clear");
+      return;
+    }
+  } else {
+    g_liveHeatFaultSinceMs = 0;
+  }
+  if (!g_liveHeatAttemptHeating &&
+      (now - g_liveHeatAttemptStartMs) >= LIVE_HEAT_START_TIMEOUT_MS) {
+    failLiveHeatRequest(now, ERR_HEATER_START_FAIL, "No HEATING 4 min; FF off",
+                        "heater did not reach HEATING in 4 min");
+    return;
+  }
+  if (g_liveHeatAttemptHeating && !heaterFresh(now)) {
+    if (g_liveHeatLostSinceMs == 0) g_liveHeatLostSinceMs = now;
+    if ((now - g_liveHeatLostSinceMs) >= LIVE_HEATER_LOST_TIMEOUT_MS) {
+      failLiveHeatRequest(now, ERR_HEATER_START_FAIL, "Heater lost 4 min; FF off",
+                          "heater stopped answering for 4 min");
+      return;
+    }
+  } else {
+    g_liveHeatLostSinceMs = 0;
+  }
 }
 
 // One of the 4 config-set groups (5, 5, 4, 4 frames) for the non-LIVE
@@ -2263,6 +2399,7 @@ void startLiveRun(bool restored) {
   g_wakeActive = false;
   g_forceOffActive = false;
   g_heatBlockUntilMs = 0;
+  resetLiveHeatAttempt();
   g_otherCtrlLastMs = 0;
   g_bootBurstLeft = 4;
   g_bootBurstNextMs = now + LIVE_INIT_DELAY_MS;
@@ -3663,11 +3800,15 @@ void processBridgeCmd(const char* cmd, const char* source) {
     check("wake burst 87ms", LIVE_WAKE_BURST_US == 87000UL);
     check("error log cap 100", ERR_LOG_MAX == 100);
     check("error rate limit 60s", ERR_RATE_LIMIT_MS == 60000UL);
+    check("LIVE heat start timeout 4 min", LIVE_HEAT_START_TIMEOUT_MS == 240000UL);
+    check("LIVE heater fault grace 15s", LIVE_HEATER_FAULT_GRACE_MS == 15000UL);
+    check("LIVE heater lost timeout 4 min", LIVE_HEATER_LOST_TIMEOUT_MS == 240000UL);
+    check("FF heat OFF retry 30s", FF_HEAT_OFF_RETRY_MS == 30000UL);
     bool allErrNames = true;
-    for (uint16_t id = 1; id <= 13; ++id) {
+    for (uint16_t id = 1; id <= 15; ++id) {
       if (strcmp(errorLogName(id), "Unknown") == 0) allErrNames = false;
     }
-    check("error names set 1-13", allErrNames);
+    check("error names set 1-15", allErrNames);
     Serial.printf("[SELFTEST] SUMMARY pass=%u fail=%u\n", static_cast<unsigned>(pass), static_cast<unsigned>(fail));
     serialPrint(fail == 0 ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
@@ -5117,7 +5258,7 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
 </div>
 <div class="card">
   <h3>250k Firefly CAN Test</h3>
-  <p>RX-only page showing primary Firefly frame status. The MCP2515 runs in Normal mode with filters active. No data TX on the 250k bus.</p>
+  <p>RX page showing primary Firefly frame status. The MCP2515 runs in Normal mode with filters active. No data TX on the 250k bus, except the one Firefly panel-style heat OFF frame after a LIVE heater failure (Rule 21).</p>
   <button class="btn-sec" onclick="location.href='/test-250k'">Open 250k Test Page</button>
 </div>
 <div class="card">
@@ -5748,7 +5889,7 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 
 <div class="card">
   <h2 style="margin-top:0">250k Firefly CAN Test</h2>
-  <p>RX-only page showing the status of primary Firefly frames decoded from the 250k MCP2515 bus. The MCP2515 runs in Normal mode with the acceptance filter active. It sends no data frames on the 250k bus.</p>
+  <p>RX page showing the status of primary Firefly frames decoded from the 250k MCP2515 bus. The MCP2515 runs in Normal mode with the acceptance filter active. It sends no data frames on the 250k bus, except the one Firefly panel-style heat OFF frame after a LIVE heater failure (Rule 21).</p>
 </div>
 
 <div class="nav-row">
@@ -6620,7 +6761,7 @@ const char MCP_SAFETY_HTML[] PROGMEM = R"rawliteral(
 <div class="card">
   <h3>1. What mode does the MCP2515 use now?</h3>
   <p>The 250k MCP2515 runs in <strong>Normal mode</strong>. In this mode the hardware filters work. The bridge sets both masks and six filters for the Firefly DGNs: <code>1FFE2</code>, <code>1FF9C</code>, <code>1FEF9</code>, <code>1FFE0</code>, <code>1FFE3</code>, <code>1FFF9</code>. The mask is <code>0x03FFFF00</code>, so priority and source address are ignored.</p>
-  <p>Normal mode sends no data frames on the 250k bus. It only reads frames. The only 250k transmit is the explicit loopback test, and it is blocked while the bridge is LIVE.</p>
+  <p>In Normal mode the bridge only reads 250k Firefly frames, except the one Firefly panel-style heat OFF frame sent after a LIVE heater failure (Rule 21). The other 250k transmit is the explicit loopback test, and it is blocked while the bridge is LIVE.</p>
   <h3>2. Why did filters fail in older builds?</h3>
   <p>The MCP2515 datasheet (DS20001801K, section 10.3) says: in Listen-Only mode the chip receives all valid and invalid messages, <strong>regardless of filters and masks</strong>. Older code wrote the filters and then selected Listen-Only mode. So the filters were stored but never used. Filters work only in Normal mode.</p>
   <p>Listen-Only mode plus software filtering was rejected. It receives every frame on the bus and floods the receive buffers. The hardware filter in Normal mode stops the flood before the ESP32 reads the frame.</p>

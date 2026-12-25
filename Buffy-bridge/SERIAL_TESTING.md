@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied).
+Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied, plus Rule 21 LIVE heater failure -> Firefly heat OFF compiled for S3 and C3; NOT flashed to COM5 yet, which still holds FireflyControlTest).
 
 Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
 
@@ -54,7 +54,8 @@ The firmware `SELFTEST` command sends no CAN frame and changes no state. It chec
 - Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF gap 12 s, min change gap 15 s, setpoint settle 30 s.
 - 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.
 - Sleep/wake/init timing: idle sleep 10 s, init delay 2 s, wake burst 87 ms.
-- Error log cap 100, rate limit 60 s, and names for ids 1-13.
+- Error log cap 100, rate limit 60 s, and names for ids 1-15 (new id 14 `ERR_HEATER_START_FAIL`, id 15 `ERR_FF_HEAT_OFF`).
+- Rule 21 timers: LIVE HEATING wait 4 minutes, heater fault grace 15 s, lost heater 4 minutes, Firefly heat OFF retry delay 30 s.
 
 ## Guided bus test plan
 
@@ -62,4 +63,4 @@ For tests with the real heater and Firefly buses, use `SERIAL_BUS_TEST_PLAN.md`.
 
 ## Still needs real hardware or a bus
 
-Serial tests cannot verify CAN bus frame exchange, heater response, Firefly decode, live 250k loss behavior, heat test room loss, wake burst timing, or the new red setpoint display. Those need the board on the buses and the hardware test plan in `BRIDGE_RULES.md`.
+Serial tests cannot verify CAN bus frame exchange, heater response, Firefly decode, live 250k loss behavior, heat test room loss, wake burst timing, the new red setpoint display, or Rule 21 (the Firefly heat OFF frame and the 4 minute / 15 s / 30 s LIVE failure timing need the real Firefly and heater). Those need the board on the buses and the hardware test plan in `BRIDGE_RULES.md`.

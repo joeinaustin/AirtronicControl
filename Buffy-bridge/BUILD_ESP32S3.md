@@ -25,4 +25,4 @@
 
 ## Compile
 
-No ESP32 toolchain is installed in this environment, so the sketch has not been compiled locally. Build externally with the Arduino IDE or PlatformIO using the settings above.
+Latest Buffy-bridge build (2026-12-25, Rule 21 LIVE heater failure -> Firefly heat OFF): compiled locally with Arduino CLI and ESP32 core 3.3.12. ESP32-S3 flash 1094615 bytes (83%), RAM 63716 bytes (19%); ESP32-C3 flash 1197629 bytes (91%), RAM 55040 bytes (16%). Both compile PASS. The S3 on COM5 holds FireflyControlTest; the Rule 21 Buffy-bridge build is NOT flashed yet (ask the user first). See `README.md` / `COMPUTER_TRANSFER_BUFFY.md` for the full build and flash state.

@@ -1,6 +1,6 @@
 # OEM trace differences — possible problem list
 
-Last updated: 2026-12-25.
+Last updated: 2026-12-25 (Rule 21 added).
 
 This file lists every known difference between what the factory (OEM)
 EasyStart Pro controller did in the captures and what the Buffy bridge does
@@ -14,20 +14,25 @@ Sources:
   2026-12-24, SH-C30G with diCAN). See `CAPTURE_ANALYSIS_ROUND1.md`.
 - `Buffy-bridge/Buffy-bridge.ino` at current HEAD (2026-12-25, after review
   items 1-20).
-- `BRIDGE_RULES.md` (Rules 1 to 20 and TODO 1 to TODO 3).
+- `BRIDGE_RULES.md` (Rules 1 to 21 and TODO 1 to TODO 3).
 
 Status note: "Applied in code" below means the change is in the current
-source. The latest firmware after review items 1-20 was flashed to the
-ESP32-S3 on COM5 on 2026-12-25 (upload and hash verify passed). It is not
-tested on the live bus yet.
+source. Rule 21 (LIVE heater failure -> Firefly heat OFF, 2026-12-25) is built
+for S3 and C3 but NOT flashed to COM5 yet; COM5 currently holds
+FireflyControlTest. The previous firmware after review items 1-20 was flashed
+to the ESP32-S3 on COM5 on 2026-12-25 (upload and hash verify passed). It is
+not tested on the live bus yet.
 
-Why this file changed on 2026-12-25: C2 removed the external-cooling check
+Why this file changed on 2026-12-25: new C9 for Rule 21 LIVE heater failure ->
+Firefly heat OFF (compiled, not flashed); C5 updated to separate LIVE fault
+handling from manual test fault lockout. C2 removed the external-cooling check
 because that dead code was removed from the firmware; real Firefly zone
 cooling still turns heat off. C2 now uses the 20 s room grace/60 s timeout
 and 120 s thermostat stale rules. C3 now describes the current 250k-loss wait
 (60 s start / 30 s loss), 12 s accept-all test, and no immediate 500k TX
-hold. C5 adds the fault lockout (bridge closes until GO LIVE, RESET_PASSIVE,
-or reboot). The old "not flashed yet" notes became a clear "applied in code;
+hold. C5 adds the fault lockout in manual tests (bridge closes until GO LIVE,
+RESET_PASSIVE, or reboot); in LIVE, Rule 21 turns Firefly heat OFF, stays LIVE
+and allows a new try after 30 s (new C9, 2026-12-25). The old "not flashed yet" notes became a clear "applied in code;
 latest firmware not flashed" status so nobody assumes these changes are on the
 board. Build/flash state lives in `COMPUTER_TRANSFER_BUFFY.md` and README.
 The S3 flash on 2026-12-25 now includes these changes; per-change lines below
@@ -277,10 +282,16 @@ sequences than with the EasyStart Pro. Keep them in mind when diagnosing.
 
 ### C5. Heater fault handling and idle fault value 4
 
-- **Bridge:** any fault state or fault code stops heat and sends OFF, except
-  idle with fault value 4 (shown as a locked-idle issue, no fan release).
-  After a fault stop, the bridge closes and blocks tests until GO LIVE (one
-  retry), RESET_PASSIVE, or a reboot.
+- **Bridge in LIVE (Rule 21, 2026-12-25):** a fault that lasts 15 s ends the
+  Firefly heat request: stop HEAT, send the proven Firefly panel-style heat OFF
+  frame on 250k, log `ERR_HEATER_FAULT` and `ERR_FF_HEAT_OFF`, stay LIVE, and
+  block a new HEAT only 30 s. After 30 s a new Firefly HEAT is a brand-new
+  attempt. A fault shorter than 15 s can clear and the heater can retry.
+- **Bridge in manual tests:** any fault state or fault code stops the test,
+  sends OFF until idle, logs the error, and closes the bridge (fault lockout)
+  until GO LIVE (one retry), RESET_PASSIVE, or a reboot.
+- **Bridge exception:** idle with fault value 4 is shown as a locked-idle
+  issue, not a fault, and no fan command is sent.
 - **OEM:** fault handling and fault-4 behavior are not in the captures.
 - **Risk:** the OEM might clear or handle a fault differently, and might use
   fan mode for the power-up lock. See TODO 1.
@@ -307,6 +318,23 @@ sequences than with the EasyStart Pro. Keep them in mind when diagnosing.
 - **OEM:** no proof it waits when the heater is already idle; it did wait
   about 7 s after a setpoint OFF in captures.
 - **Risk:** slower start, no known heater harm.
+
+### C9. LIVE heater failure turns Firefly heat OFF (Rule 21, 2026-12-25)
+
+- **Bridge:** in LIVE, waits up to 4 minutes for HEATING (`0x09`) so the
+  heater can try several starts. A lasting fault (15 s) or heater status lost
+  for 4 minutes also ends the request. On give-up it stops HEAT, sends the
+  Firefly panel-style OFF frame (`0x19FEF99B`, data
+  `81 FF FF FF FF FF FF 01`) on the 250k bus, logs errors, stays LIVE, and
+  allows a new Firefly HEAT after 30 s as a brand-new attempt. Normal setpoint
+  idle while Firefly still says HEAT is not a failure.
+- **OEM:** the EasyStart Pro is the thermostat itself, so there is no second
+  Firefly UI to turn off. No equivalent trace behavior.
+- **Risk:** intended safety behavior, but this is the only normal-firmware
+  250k data frame the bridge sends. If the Firefly rejects or ignores the
+  frame, the bridge logs `FF heat OFF TX failed` only when MCP2515 TX fails;
+  an accepted frame with no UI change is not confirmed by the bridge (only
+  T-1b on the real Firefly confirmed the frame). Not tested in LIVE yet.
 
 ---
 

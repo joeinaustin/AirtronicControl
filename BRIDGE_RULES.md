@@ -11,7 +11,7 @@ captures, kept as a possible-problem list for fault finding. See
 `CAPTURE_PLAN.md` for how to record clean captures with the DSD SH-C30G and
 diCAN (capture list, wiring, checks, and limits).
 
-Last updated: 2026-12-25.
+Last updated: 2026-12-25 (Rule 21 added).
 
 ## Where these notes come from
 
@@ -40,7 +40,8 @@ about waiting, turning off first, and never guessing.
   small CAN chip called MCP2515.
 - The Espar heater is on the 500 kbit bus. The bridge talks to it with the
   ESP32's built-in CAN controller.
-- The bridge only listens on the Firefly bus. It never sends data there.
+- The bridge listens on the Firefly bus. It sends no data there, except one
+  proven panel-style heat OFF frame after a LIVE heater failure (Rule 21).
   (One self-test uses the CAN chip's own internal loopback, so nothing goes
   on the bus.)
 
@@ -262,12 +263,20 @@ sends OFF.
 
 This check is not used in LIVE mode. In LIVE the heater turns itself off when
 the room reaches the setpoint, while the Firefly still says HEAT. A 90 second
-check would stop a normal, working heater.
+check would stop a normal, working heater. LIVE has its own longer failure
+check in Rule 21 (4 minutes for HEATING, fault grace 15 seconds).
 
 ## Rule 12 — A heater fault means stop
 
 If the heater reports fault state or a fault code, the bridge stops heating
-and sends OFF. This applies in LIVE and in tests.
+and sends OFF.
+
+- In LIVE: a fault that lasts 15 seconds ends the current Firefly heat request
+  by Rule 21: the bridge stops HEAT, turns the Firefly UI heat OFF, logs the
+  error, stays LIVE, and allows a new Firefly HEAT after 30 seconds. It does
+  not close the bridge or set the test fault lockout.
+- In a manual heat test: a fault still stops the test with OFF until idle,
+  logs the error, and sets the fault lockout (GO LIVE retries).
 
 One exception: the heater status says idle, with fault value 4. The other
 project found this is a power-up lock after a heater power cut, not a real
@@ -512,10 +521,58 @@ When the user presses GO LIVE:
   fault stop, 500k bus issue, heat test stopped because room ambient was
   lost, 250k loss stages (filter-off test started, frames but no Firefly, no
   frames/timeout, Firefly frames back), room ambient last-value grace, room
-  ambient timeout, mode/setpoint timeout, and other `addError` messages.
+  ambient timeout, mode/setpoint timeout, heater failed to start in LIVE,
+  Firefly heat set OFF after a heater failure, and other `addError` messages.
+- Error ids 14 and 15 are new in Rule 21: `ERR_HEATER_START_FAIL` (heater did
+  not reach HEATING in 4 minutes, or was lost for 4 minutes) and
+  `ERR_FF_HEAT_OFF` (Firefly heat OFF sent or failed). `ERR_HEATER_FAULT` (id 2)
+  is used when a LIVE heater fault lasts 15 seconds.
 - Read it with serial `ERRLOG` or `GET /api/errlog`; clear it with serial
   `ERRLOG_CLEAR` (old name `ERRCLEAR`). The log prints `[ERRLOG] ...` lines on
   serial when an error is logged.
+
+## Rule 21 — LIVE heater failure turns the Firefly heat OFF
+
+User rule, 2026-12-25. Applies in LIVE when the Firefly asks for HEAT.
+
+- The bridge watches each Firefly HEAT request and waits for the heater to
+  report HEATING (`0x09`). The wait is **4 minutes** (`LIVE_HEAT_START_TIMEOUT_MS`),
+  so the heater can try to start several times.
+- A heater fault must last **15 seconds** (`LIVE_HEATER_FAULT_GRACE_MS`) before
+  it counts. A short fault can clear and the heater can keep trying.
+- After HEATING has been seen once, normal setpoint idle (heater turns itself
+  off at setpoint while Firefly still says HEAT) is not a failure. A fault
+  lasting 15 seconds, or heater status lost for **4 minutes**
+  (`LIVE_HEATER_LOST_TIMEOUT_MS`), ends the request.
+- When the bridge gives up, it does these steps:
+  1. Stop HEAT and keep sending OFF to the heater.
+  2. Send the proven Firefly panel-style heat OFF frame on the 250k bus:
+     ID `0x19FEF99B` (DGN `1FEF9`, source address `0x9B`), data
+     `81 FF FF FF FF FF FF 01`. In plain words: byte 1 is `FF` (not a standard
+     mode), last byte `01` means heat OFF (the proven T-1b frame; `81` is the
+     panel-style header, not a heat ON order). This is the only 250k data
+     frame the bridge sends in normal firmware.
+  3. Log errors: `ERR_HEATER_FAULT` (id 2) for a fault, or
+     `ERR_HEATER_START_FAIL` (id 14) for no HEATING / lost heater, plus
+     `ERR_FF_HEAT_OFF` (id 15) for the Firefly OFF frame (sent or TX failed).
+     Serial prints `[LIVE] HEATER FAIL: ... Firefly heat OFF sent ...` and
+     `[FF UI] Sent Firefly heat OFF ...`.
+  4. Stay LIVE. Do not stop the bridge, do not enter the stop sequence, and
+     do not set the heater fault lockout.
+  5. Block a new heater HEAT command for **30 seconds**
+     (`FF_HEAT_OFF_RETRY_MS`) using the normal HEAT delay.
+- Do not block the Firefly UI from commanding heat ON again after about
+  30 seconds. At or after 30 seconds, the next Firefly HEAT is a **brand-new
+  attempt**: the start watch resets and the heater gets a full new 4 minute
+  chance to start. The 12 second OFF gap is already satisfied by the 30 second
+  wait.
+- The 15 second Firefly OFF settle is bypassed for this forced OFF; old Firefly
+  HEAT request state is cleared so it cannot keep sending HEAT.
+- If the 250k MCP2515 is not configured or the Firefly OFF frame fails to send,
+  the bridge still logs `ERR_FF_HEAT_OFF` with `FF heat OFF TX failed`, stops
+  HEAT, and still allows a new Firefly HEAT after 30 seconds.
+- This rule does not change manual heat tests: they keep the 90 second
+  no-HEATING stop, and a fault stop there still closes the bridge (Rule 12).
 
 ---
 
@@ -569,7 +626,7 @@ runner hardened.
 
 **Matches the rules:**
 
-- Rules 1 to 20 are in the code (Rule 19 is the Force OFF button, Rule 20 is the error log).
+- Rules 1 to 21 are in the code (Rule 19 is the Force OFF button, Rule 20 is the error log, Rule 21 is the LIVE heater failure -> Firefly heat OFF rule).
 - Rule 4: LIVE now uses a microsecond transmit scheduler. Heartbeat every
   100 ms; command group every 200 ms about 10 ms later; group frames 0.5 ms
   apart; burst frames 0.85 ms apart; status burst 4 identical frames 150 ms
@@ -596,8 +653,16 @@ runner hardened.
 - Rule 10: wake with heartbeat + OFF (no config set), 60 s issue timer;
   quiet-bus wake burst as in Rule 4. No wake while Firefly says OFF; bridge
   idle sleep applies instead.
-- Rule 12: heater fault stops and sends OFF. Idle with fault value 4 is shown
-  as a locked-idle issue, not a fault.
+- Rule 12: in LIVE, a heater fault lasting 15 s stops heat, turns Firefly heat
+  OFF, logs, stays LIVE and allows a new try after 30 s (Rule 21). In manual
+  tests, a heater fault stops the test, sends OFF, and sets the fault lockout.
+  Idle with fault value 4 is shown as a locked-idle issue, not a fault.
+- Rule 21: LIVE heat attempt wait 4 minutes for HEATING; fault grace 15 s;
+  lost heater 4 minutes; then send Firefly panel-style OFF (`0x19FEF99B`, data
+  `81 FF FF FF FF FF FF 01`), log `ERR_HEATER_FAULT`/`ERR_HEATER_START_FAIL`
+  plus `ERR_FF_HEAT_OFF`, stay LIVE, block new HEAT 30 s, then treat the next
+  Firefly HEAT as a brand-new attempt. Compiled for S3 and C3 on 2026-12-25;
+  NOT flashed to the S3 yet (COM5 still holds FireflyControlTest).
 - Rule 18: 250k Firefly loss waits 60 s after GO LIVE or 30 s after frames
   worked, then runs a 12 s MCP accept-all test. Any 250k frame = wait longer
   (60 s, logged). No frames = timeout, heat off, running heater stopped with
@@ -683,6 +748,9 @@ runner hardened.
 - Force OFF from the Bridge page, in LIVE and idle.
 - Other controller detection with a real EasyStart Pro.
 - 30 s heater-lost detection while heating.
+- Rule 21 on the real heater: force/observe a failed start, confirm Firefly UI
+  goes heat OFF, error log has the new entries, HOT stays off, and a new
+  Firefly HEAT after 30 s starts a fresh 4 minute attempt.
 - Frame timing measured on a scope or CAN analyzer: heartbeat 100 ms, command
   group 200 ms about 10 ms after heartbeat, 0.5 ms group spacing, 0.85 ms
   burst spacing. The scheduler compiles but has not been measured on hardware.

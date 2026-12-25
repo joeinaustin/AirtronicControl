@@ -4,7 +4,7 @@
 - Port: COM18 @ 115200, 8N1, USB CDC (ESP32-S3). Note: the board is now on COM5; COM18 is the old port from these 2026-12-24 tests.
 - Method: PowerShell serial capture, single driver (serial only; UI not used concurrently)
 - Note: serial commands are gated on `DEBUG ON` (default ON, saved in NVS). With DEBUG OFF, `STATUS`/tests are rejected ("Debug mode is disabled").
-- Why COM18 is still shown here: this file is the record of the 2026-12-24 tests on the old port. The board is now on COM5. Keep the old record as history and use COM5 for new tests. These results do not cover review items 1-20; those changes were flashed to the S3 on COM5 on 2026-12-25 and are not live-tested yet.
+- Why COM18 is still shown here: this file is the record of the 2026-12-24 tests on the old port. The board is now on COM5. Keep the old record as history and use COM5 for new tests. These results do not cover review items 1-20 or Rule 21 (LIVE heater failure -> Firefly heat OFF; built S3+C3 2026-12-25, NOT flashed yet); later changes were flashed to the S3 on COM5 on 2026-12-25 and are not live-tested yet.
 
 ## Summary: all non-energizing tests PASS
 
