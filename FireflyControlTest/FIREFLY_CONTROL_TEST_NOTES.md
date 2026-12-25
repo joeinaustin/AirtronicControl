@@ -1,0 +1,288 @@
+# Firefly 250k Control Test Notes
+
+Date: 2026-12-25
+Status: Test tool prepared and built. Not flashed. No test results yet.
+Main TODO for tomorrow (2026-12-26): flash this test tool with user approval, run the listen test first, then ON/OFF, setpoint, out-of-range reset, and furnace tests while the user checks the Firefly UI. Record results in sections 6 and 7. Do not change bridge safety logic until the tests are confirmed.
+
+## 1. Goal
+
+Find out whether Buffy-Bridge can send commands to the Firefly panel on the
+250k Firefly bus. If the Firefly accepts commands, the bridge can use them for
+some safety actions later. Do not change any bridge safety logic until the
+tests confirm what works.
+
+First tests:
+1. Listen test. Make sure the MCP2515 is connected to a working 250k bus and
+   sees Firefly status frames.
+2. Heat ON and Heat OFF. See whether a command from the bridge can set the
+   Firefly heat status both ways.
+3. Setpoint command. See whether the bridge can set the Firefly heat setpoint.
+   Also test resetting an out-of-range setpoint back to a heater-allowed value.
+4. Other heat commands. Furnace command OFF, and the captured panel-style OFF
+   frame as a fallback.
+
+## 2. Test hardware and firmware
+
+- Test sketch: `FireflyControlTest/FireflyControlTest.ino`
+- Board: ESP32-S3 SuperMini, same pins as Buffy-bridge.
+- MCP2515 pins: CS 10, SCK 4, MISO 5, MOSI 6, crystal 8 MHz.
+- Bus: 250 kbit/s, MCP2515 in NORMAL mode. NORMAL mode is needed to transmit
+  and to use filters. Frames are ACKed in NORMAL mode.
+- Serial: USB CDC, 115200 baud, line commands ending in newline.
+- Test source address: `0x9B`. Firefly status uses SA `0x9A`; the Firefly panel
+  uses SA `0x9F` for button commands.
+- Test priority: 6.
+- Thermostat instance byte: default `0`. Change with `inst <value>` if needed.
+- Filters: only six climate DGNs are accepted:
+  `1FFE2`, `1FEF9`, `1FF9C`, `1FFE3`, `1FFE4`, `1FFE0`.
+  This keeps the two MCP2515 receive buffers from overflowing.
+- Build result (S3): flash 321796 bytes (24%), RAM 22704 bytes (6%).
+
+Important: the test sketch replaces Buffy-bridge on the ESP32-S3 while loaded.
+It transmits on the 250k Firefly bus. Use it on a bench or with the bus
+isolated first. Flash Buffy-bridge back after the tests.
+
+## 3. Background from RV-C and local captures
+
+### RV-C THERMOSTAT_COMMAND_1 (DGN 1FEF9)
+
+From the RV-C specification section 6.16.4:
+
+- A second display or service tool can use `1FEF9` to send user intentions to a
+  thermostat that has its own user interface.
+- Default priority 6. Sent as needed.
+- ACK/NAK: NAK or `THERMOSTAT_STATUS_1` (`1FFE2`).
+- Layout is the same family as `THERMOSTAT_STATUS_1`:
+  - Byte 0: instance.
+  - Byte 1 bits 0-3: operating mode.
+    - 0 = Off
+    - 1 = Cool
+    - 2 = Heat
+    - 3 = Auto
+    - 4 = Fan only
+    - 5 = Aux heat
+  - Byte 1 bits 4-5: fan mode. `11b` = no change.
+  - Byte 1 bits 6-7: unused, filled with 1s.
+  - Byte 2: fan speed.
+  - Bytes 3-4: heat setpoint, RV-C 16-bit temperature, little-endian.
+  - Bytes 5-6: cool setpoint.
+  - `0xFF` in a field or byte means "no change / not available".
+- RV-C temperature format: `degC = raw * 0.03125 - 273.15`.
+- Example: `raw = 9416` (`0x24C8`) is 21.11 degC, 70.0 degF, bytes `C8 24`.
+
+### Captured Firefly panel frame
+
+The local capture `fireflybridge/capturesandanalysis/Claudeheatframesummary.txt`
+shows the Firefly panel sending `0x19FEF99F` (SA `0x9F`) when a button is
+pressed on the 250k bus:
+
+- Heat ON: `81 FF FF FF FF FF FF 81`
+- Heat OFF: `81 FF FF FF FF FF FF 01`
+- Setpoint up: `81 FF FF FF FF FA FF FF` (about +0.5 degC per press)
+- Fan setting: `81 CF 00 FF FF FF FF FF`
+
+This is a vendor layout. Byte 1 is `0xFF`, not a standard operating mode.
+Our bridge currently treats `1FEF9` as diagnostic only.
+
+Firefly status in the same capture (`0x19FFE29A`, SA `0x9A`):
+
+- Pairs every 2 s, plus a pair on change.
+- Frame with byte 0 = `0x91`: byte 1 is `0x00` when off, `0x02` when heating.
+- Frame with byte 0 = `0x81`: byte 7 is `0x40` when off, `0x01` when on.
+- Setpoint in bytes 3-4 little-endian, repeated in bytes 5-6.
+- Ambient in `0x19FF9C9A` (SA `0x9A`), byte 0 = `0x01` is the valid sensor.
+
+### Other candidate heat-related DGNs
+
+- `1FFE3 FURNACE_COMMAND`: external control of furnace, same layout as
+  `FURNACE_STATUS`. Instance 0 applies to all furnace instances. Values `255`
+  mean "do not change". Default priority 6. ACK: NAK or `FURNACE_STATUS`
+  (`1FFE4`). Off payload used by the test tool is a best effort:
+  `00 FC FF FF FF FF FF FF` (mode bits 0-1 = 0 OFF, other fields no change).
+  Unverified.
+- `1FEF8 THERMOSTAT_COMMAND_2`: manual setpoint adjustment methods (for
+  example relative steps). Could be an alternative setpoint path. Not tested.
+- `1FFE0 AIR_CONDITIONER_COMMAND`: cooling control, not heat. Only useful if
+  cooling must be turned off to let heat run. Not tested.
+- `1FFE2` and `1FF9C` are status frames from Firefly, not commands.
+
+### Web references
+
+- RV-C specification 6.16.2 / 6.16.4 / 6.15.3:
+  https://www.rvia.org/system/files/media/file/RV-C%20Specification%20Full%20Layer%202-20-26_Final_v2.pdf
+- RV-C DGN table: http://www.rvia.org/rv-c/rv-c-dgn-table
+- Victron community 1FEF9 example (mode OFF/COOL, byte 1 upper bits 0xF0,
+  other bytes 0xFF): https://community.victronenergy.com/t/feature-request-rv-c/46225
+- RV-C thermostat command amendment (6 = Window Defrost/Dehumidify):
+  https://www.rvia.org/rv-c/1631/amendment-thermostatcommand1/thermostatstatus1
+
+## 4. Serial commands in FireflyControlTest
+
+All commands end with newline. Tags:
+
+- `[CMD]` your command echoed.
+- `[TX]` frame sent by the test sketch, with DGN, 29-bit ID, and 8 data bytes.
+- `[RX]` frame received from the bus.
+- `[CHANGE]` Firefly mode or setpoint changed from the last `1FFE2`.
+- `[MATCH]` Firefly reported the requested mode or setpoint in time.
+- `[NO MATCH]` Firefly did not report the requested value within 15 s.
+- `[LISTEN]`, `[STATUS]`, `[ERR]`, `[CFG]`, `[CLEAR]`, `[INIT]`, `[CAN]`.
+
+Commands:
+
+| Command | Action |
+| --- | --- |
+| `listen` | Listen 10 s, no TX. Prints counts and PASS/FAIL. |
+| `status` | Last Firefly `1FFE2` status and all counters. |
+| `on` | Send standard `1FEF9` mode HEAT. |
+| `off` | Send standard `1FEF9` mode OFF. |
+| `paneloff` | Send captured panel-style OFF `81 FF FF FF FF FF FF 01`. |
+| `temp 70` | Send `1FEF9` set heat setpoint only (70 degF). |
+| `tempraw 9416` | Same, direct RV-C raw value. |
+| `furnace off` | Send `1FFE3 FURNACE_COMMAND` OFF request. |
+| `inst 1` | Change thermostat instance byte for `1FEF9` (default 0). |
+| `clear` | Clear counters and pending checks. |
+| `help` | Show commands. |
+
+### Exact frames sent by the test tool
+
+Source address is `0x9B`, priority 6.
+
+- Standard HEAT OFF:
+  - DGN `1FEF9`, ID `0x19FEF99B`, data `00 F0 FF FF FF FF FF FF`.
+  - Byte 0 instance 0, byte 1 `0xF0` = mode 0 (OFF), fan mode 11b (no change).
+- Standard HEAT ON:
+  - DGN `1FEF9`, ID `0x19FEF99B`, data `00 F2 FF FF FF FF FF FF`.
+  - Byte 1 `0xF2` = mode 2 (HEAT), fan mode 11b (no change).
+- Set heat setpoint only:
+  - DGN `1FEF9`, ID `0x19FEF99B`, data `II FF FF <lo> <hi> FF FF FF`.
+  - `II` = instance byte, default `00`.
+  - Byte 1 `0xFF` = mode/fan no change.
+  - Bytes 3-4 = heat setpoint raw, little-endian.
+  - 70 degF -> raw 9416 = `0x24C8` -> bytes `C8 24`.
+  - 57 degF -> raw 9185 = `0x23E1` -> bytes `E1 23`.
+  - 97 degF -> raw 9896 = `0x26A8` -> bytes `A8 26`.
+  - 100 degF -> raw 9950 = `0x26DE` -> bytes `DE 26`.
+  - 40 degF -> raw 8883 = `0x22B3` -> bytes `B3 22`.
+- Panel-style HEAT OFF:
+  - DGN `1FEF9`, ID `0x19FEF99B`, data `81 FF FF FF FF FF FF 01`.
+- FURNACE_COMMAND OFF:
+  - DGN `1FFE3`, ID `0x19FFE39B`, data `00 FC FF FF FF FF FF FF`.
+
+## 5. Test procedure
+
+Run tests in order. After each command, record what Firefly UI shows and what
+the serial output shows. Update the result table below.
+
+### LT-1: Listen test (no TX)
+
+1. Flash `FireflyControlTest` to the ESP32-S3. Open serial at 115200.
+2. Wait for `[INIT] OK`.
+3. Send `listen`.
+4. Wait 10 s for `[LISTEN] PASS` or `[LISTEN] FAIL`.
+5. Check counts: `status1FFE2` should be about 10 frames in 10 s, from SA 9A.
+   `ambient1FF9C` should also be non-zero.
+6. If PASS: bus and MCP2515 are good; continue.
+   If FAIL: stop. Check power, 250k wiring, termination, CS/SPI pins, and that
+   the Firefly bus is active.
+
+### T-1: HEAT OFF via standard 1FEF9
+
+1. Make sure Firefly UI shows heat ON. Serial should show `1FFE2` mode=HEAT(2).
+2. If Firefly is already OFF, ask user to turn heat ON in the Firefly UI.
+   Note: turning heat on in Firefly UI may send `1FEF9` panel frame; serial
+   prints `[RX] 1FEF9 from=0x9F` when a button is pressed.
+3. Send `off`.
+4. Look for `[TX] standard HEAT OFF` then `[TX] OK`.
+5. Watch Firefly UI. Expected if accepted: heat status changes to OFF, and
+   serial prints `[CHANGE] ... -> OFF` and `[MATCH] ... mode=OFF`.
+6. If no change within 15 s: serial prints `[NO MATCH]`. Go to T-1b.
+
+### T-1b: Panel-style HEAT OFF fallback (only if T-1 fails)
+
+1. Put Firefly heat ON again.
+2. Send `paneloff`.
+3. Watch UI and serial for mode OFF within 15 s. Record result.
+
+### T-2: HEAT ON via standard 1FEF9
+
+1. Make sure Firefly UI shows heat OFF (or use `off` if T-1 works).
+2. Send `on`.
+3. Watch Firefly UI. Expected if accepted: heat status changes to ON, and
+   serial prints `[CHANGE] ... -> HEAT` and `[MATCH] ... mode=HEAT`.
+4. Also watch whether the heater starts or only the Firefly status changes.
+   The heater is on the separate 500k bus, so this test only checks Firefly.
+
+### T-3: Set heat setpoint in range via standard 1FEF9
+
+1. Note the current Firefly setpoint in UI and serial.
+2. Send `temp 70`.
+3. Expected if accepted: Firefly UI shows about 70 degF and serial shows
+   `[MATCH] ... heat setpoint raw=... (70.0 F)`.
+4. Check that heat mode stays the same (byte 1 was `0xFF`, "no change").
+   If mode changes to OFF, record that.
+5. Try `temp 57` and `temp 97` to test the allowed heater range edges
+   (57-97 degF, raw heater range 140-360 = 14.0-36.0 degC).
+
+### T-4: Out-of-range setpoint and reset to allowed value
+
+1. Use the Firefly UI to raise/lower the heat setpoint as far as it will go.
+   Record the lowest and highest value Firefly UI allows.
+2. If Firefly UI allows a value outside 57-97 degF (for example 55 or 99),
+   send `temp 57` or `temp 97` to try to reset it to a heater-allowed value.
+3. Also test `temp 100` and `temp 40` from serial to see whether Firefly
+   accepts an out-of-range setpoint from the bridge or clamps/rejects it.
+4. Record: does Firefly display change? Does `1FFE2` report the new value?
+   Does mode stay the same?
+
+### T-5: Instance byte check (only if T-1/T-2 fail)
+
+1. Try another instance byte: send `inst 1`, then `off` or `on`.
+2. Also check the status frame byte 0 (`0x81` or `0x91`). Try values equal to
+   those bytes if needed: `inst 129` (`0x81`), `inst 145` (`0x91`).
+3. Record which instance value works, if any. Reset to `inst 0` when done.
+
+### T-6: FURNACE_COMMAND OFF
+
+1. Put Firefly heat ON.
+2. Send `furnace off`.
+3. Watch Firefly UI, serial `1FFE4` furnace status frames, and the heater.
+4. Record any change. This may do nothing if Firefly does not control a
+   furnace device on this bus.
+
+### T-7: THERMOSTAT_COMMAND_2 (not in sketch yet)
+
+Not included in the current test tool. Add only if needed after the tests
+above. It is the manual setpoint adjustment command.
+
+## 6. Results table
+
+Fill one row per test during the session. Record exact serial lines and what
+the Firefly UI showed.
+
+| Test | Command(s) | Frame (DGN / ID / data) | Firefly UI before | Firefly UI after | Serial evidence | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| LT-1 Listen | `listen` | none (RX only) | n/a | n/a | Pending | Pending |
+| T-1 HEAT OFF | `off` | 1FEF9 / 19FEF99B / 00 F0 FF FF FF FF FF FF | Pending | Pending | Pending | Pending |
+| T-1b Panel OFF | `paneloff` | 1FEF9 / 19FEF99B / 81 FF FF FF FF FF FF 01 | Pending | Pending | Pending | Pending |
+| T-2 HEAT ON | `on` | 1FEF9 / 19FEF99B / 00 F2 FF FF FF FF FF FF | Pending | Pending | Pending | Pending |
+| T-3 Setpoint 70F | `temp 70` | 1FEF9 / 19FEF99B / 00 FF FF C8 24 FF FF FF | Pending | Pending | Pending | Pending |
+| T-3 Setpoint 57F/97F | `temp 57`, `temp 97` | 1FEF9 / 19FEF99B / 00 FF FF E1 23 FF FF FF, then A8 26 | Pending | Pending | Pending | Pending |
+| T-4 OOR setpoint | UI then `temp 57`/`temp 97`/`temp 100`/`temp 40` | 1FEF9 / 19FEF99B / 00 FF FF <raw LE> FF FF FF | Pending | Pending | Pending | Pending |
+| T-5 Instance check | `inst 1`, etc. | 1FEF9 / 19FEF99B with different byte 0 | Pending | Pending | Pending | Pending |
+| T-6 Furnace OFF | `furnace off` | 1FFE3 / 19FFE39B / 00 FC FF FF FF FF FF FF | Pending | Pending | Pending | Pending |
+
+## 7. Session log
+
+Append one short entry per command and observation during the live session.
+
+- Pending.
+
+## 8. After the tests
+
+- Record confirmed findings in this file and update `BRIDGE_RULES.md` /
+  `OEM_DIFFERENCES.md` only after confirming with the user.
+- Decide with the user whether to use Firefly commands for safety actions.
+  Do not change Buffy-bridge safety logic until tests are confirmed.
+- Flash Buffy-bridge back to the ESP32-S3.
+- Update `COMPUTER_TRANSFER_BUFFY.md` before any push.

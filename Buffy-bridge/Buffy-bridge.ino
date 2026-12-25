@@ -1138,6 +1138,8 @@ void checkErrorFlags(uint32_t now) {
   }
 }
 
+void mcpResetToIdle();
+
 void beginStopping(const char* reason) {
   if (phase != Phase::Running) return;
   Serial.printf("Stopping: %s. Sending OFF until heater reports IDLE.\n", reason);
@@ -1155,6 +1157,9 @@ void beginStopping(const char* reason) {
   g_liveSleeping = false;
   g_liveOffSinceMs = millis();
   g_liveHold = false;
+  g_mcpListening = false;
+  g_mcpFiltered = false;
+  mcpResetToIdle();  // every stop path leaves the 250k chip in clean idle
   saveLiveState(false);
   clearTxQueue();
   burst_index = 0;
