@@ -1,0 +1,71 @@
+# Buffy-Bridge Serial Testing
+
+Updated: 2026-12-26. Applies to current Buffy-bridge firmware (review items 1-20 applied, Rule 21 LIVE heater failure -> Firefly heat OFF, the 2026-12-25 500k heat-test fix, unlimited `listen500`, notify LED/error codes, review fixes 2-5, and the Firefly `0x81` decode fix). S3 COM5 now holds the decoder-fix build flashed on 2026-12-26 (upload and hash verify PASS, boot log OK). Automated LIVE tests passed T0 (Firefly HEAT stability), T4 (Force OFF), and test-mode stability (`listen250kf`, zero mode flips); cleanup stopped LIVE safely and the bridge went passive. T5 (250k loss/recovery) and T6 (Rule 21 heater fault) were skipped by user request. C3 not flashed. Review item 1 and RX overflow blink auto-clear (3b) remain open. See `COMPUTER_TRANSFER_BUFFY.md`.
+
+
+Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
+
+## How to run
+
+From the project root in PowerShell:
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Buffy-bridge\test_serial.ps1 -Port COM5
+```
+
+The script saves the raw serial log to `Buffy-bridge/SERIAL_TEST_LAST_RUN.log` and exits 1 if any check fails. It collects serial output continuously while it waits; lines are not discarded.
+
+When DEBUG is ON (default), results of tests and commands started from the web UI also print on serial with `[SERIAL] ok=...` and `[TEST ...]` lines. So one serial monitor shows the result of every button test (old tests, `burst500`, `listen500`, stops, and async results like `[MCP TEST]`/`[TEST LISTEN500]`). Every test also stores a plain result sentence (`lastTestMsg`) and the UI shows it in Last Test Result on both test pages. With DEBUG OFF, web-triggered output is not printed on serial.
+
+Default run sends no CAN frame. It resets the board once, sets `DEBUG ON`, waits for passive/idle before the cleanup reset, and restores `DEBUG ON` and passive listen at the end.
+
+Optional switches:
+- `-SkipMcpTest`: skip the 15 s MCP2515 self-test.
+- `-IncludeTx`: also run 500k TX probes (`hb500`, `wake500`, `send_off`, `test_off`) and check that `tx500` and `noAckSeq` rise and `[NO ACK]` lines appear. Use only when a no-heater / no-ACK test is safe.
+- `-ClearErrLog`: clear the saved error log, then check it is empty.
+- `-TestErrLogReboot`: wait for idle, reset the board and check the error log entry count survives. It runs before `-ClearErrLog`, so both options can be used together.
+
+## Default checks (no TX)
+
+1. Version: `KILOVER v6`.
+2. Debug gate: `DEBUG OFF` blocks `STATUS` and `SELFTEST` with `ok=0`; `KILOVER` and `HELP` still work; `DEBUG ON` restores.
+3. `HELP` lists every serial command and ends with `ok=1`.
+4. `SELFTEST` runs built-in checks and reports `fail=0`; pass line count matches summary.
+5. `STATUS` has fields `twaiMiss`, `twaiErr`, `noAckSeq`, `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
+6. `ERRLOG` reads and ends with `ok=1`; optional `ERRLOG_CLEAR` and reset survival checks.
+7. `FRAMES 250K`, `FRAMES 500` and `FRAMES 500 TX` run; bad arg gives usage and `ok=0`; `CLEAR_FRAMES` clears frame buffers.
+8. `SIM_COOLING ON/OFF` changes `coolSim` in `STATUS`.
+9. `STEP_NEXT` moves phase to `Wake Verify`; `STEP_PREV` and `RESET_PASSIVE` work; `RESET_PASSIVE` returns to passive listen.
+   `RESET_PASSIVE` is a manual-only hard reset. It cancels a run or stop at once and sends no OFF frames. The old names `RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR` and `TEST COOL` still work.
+10. Unknown command returns `ok=0`.
+11. `TEST HEAT` is blocked with no fresh Firefly ambient and no fake ambient (`ok=0`). It no longer needs fresh heater status or plain idle. When it starts it uses the same proven OEM path as `oem_heat` (2 s listen, wake burst, OEM rhythm).
+12. `TEMP-ONLY-BRIDGE` is blocked with no fresh Firefly ambient (`ok=0`).
+13. `MCP LOOPBACK` passes.
+14. `LISTEN250KF` sets filtered listen; `LISTEN250K` sets accept-all; `STOP_ALL` stops listening and sends no frame; `STOP_ALL` with nothing running says so.
+15. `MCP TEST` (unless skipped): starts, blocks `MCP LOOPBACK` and a second start while running, then finishes `PASS`.
+16. New `burst500` command: sends the 87 ms 0x60D cold-start wake burst (10 78 when the heater is silent), listens for the wake response, and reports PASS/FAIL (TX; use only when that bus test is safe). Not in the default script run. `wake500` sends one cold-start wake frame (`0D 10 78 AC 0A 20 70 00`).
+17. New `listen500` command: listens to the 500k bus with no TX and no time limit until Stop all; it then reports frames heard by type. Not in the default script run.
+
+## Built-in SELFTEST checks
+
+The firmware `SELFTEST` command sends no CAN frame and changes no state. It checks:
+- Setpoint clamp removed (2026-12-25): bridge sends valid setpoints unchanged. OEM controller range is 41-100 F; Firefly UI range is 50-90 F.
+- All setpoints checked (2026-12-25): `setpointInRange()` accepts 41-100 F. Firefly out-of-range is rejected, logs `Firefly <X>F out of range 41-100F; keeping <Y>F` (or `...; ignored` if none), and is not sent. Test commands reject explicit setpoints outside 41-100 F with `Test setpoint <X> F is outside the OEM controller range 41-100 F.` and `[SERIAL] ok=0` (no TX, no clamp). Web setpoint box is min 41 / max 100 F.
+- Raw conversion (no clamp): 40 F -> 45, 41 F -> 50, 65 F -> 184, 70 F -> 212, 75 F -> 239, 100 F -> 378, 110 F -> 434.
+- SELFTEST setpoint lines: `test setpoint limit 41-100F`, `setpoint reject 40F`, `setpoint allow 41F`, `setpoint allow 100F`, `setpoint reject 101F`.
+- Test page step buttons (2026-12-25): ▲/▼ beside Setpoint °F step within 41-100 F; ▲/▼ beside Fake ambient °F step within 41-100 F (same OEM range). They are disabled with other test buttons while LIVE or a test runs. If the user types a value outside the range, it is reset to min or max and a `Temperature adjusted` popup gives a plain note. Serial test values (setpoint and fake ambient) reject OOR with a plain message and no TX, and keep the old fake ambient value.
+- Firefly Celsius clamp: -20 C -> 45 F, 50 C -> 99 F.
+- Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF gap 12 s, min change gap 15 s, setpoint settle 30 s.
+- 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.
+- Sleep/wake/init timing: idle sleep 10 s, init delay 2 s, wake burst 87 ms.
+- Error log cap 100, rate limit 60 s, and names for ids 1-23 (ids 14-15 from Rule 21; ids 16-23 for MCP2515, TWAI, Wi-Fi AP, low heap, abnormal reset).
+- Notify LED: `notify_pin` is GPIO 2, the blink codes are set (1-17; `ERR_FF_HEAT_OFF` does not blink), and the flash rate default is 0.5 s (0.1-5.0 s, saved in NVS `bridge`/`led_rate`). Multiple current errors use 3x the normal gap (6x rate instead of 2x rate). Serial `STATUS` shows `notifyBlinks=`.
+- Rule 21 timers: LIVE HEATING wait 4 minutes, heater fault grace 15 s, lost heater 4 minutes, Firefly heat OFF retry delay 30 s.
+
+## Guided bus test plan
+
+For tests with the real heater and Firefly buses, use `SERIAL_BUS_TEST_PLAN.md`. It covers 500k passive watch, wake/keep-alive response, manual `TEST_HEAT`, 250k checks with a Firefly heat prompt, LIVE bridge checks, and advanced live loss/timeout tests. It has stop rules for every stage.
+
+## Still needs real hardware or a bus
+
+Serial tests cannot verify CAN bus frame exchange, heater response, Firefly decode, live 250k loss behavior, heat test room loss, wake burst timing, the new red setpoint display, or Rule 21 (the Firefly heat OFF frame and the 4 minute / 15 s / 30 s LIVE failure timing need the real Firefly and heater). Those need the board on the buses and the hardware test plan in `BRIDGE_RULES.md`.

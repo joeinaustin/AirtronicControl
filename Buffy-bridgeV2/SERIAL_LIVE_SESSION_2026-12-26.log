@@ -1,0 +1,301 @@
+eap=247264 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=247264 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=247264 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[UI] Queued 0x60D wakeup frame on 500k heater bus.
+[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).
+[SERIAL] ok=1
+[NO ACK] Frame 0x60D (0x60D wake) was sent but NOT acknowledged on the 500k bus.
+[TWAI] Reset to idle (500k normal, queues clear).
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=57 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245588 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=124 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245588 largest=204788
+[TWAI] Reset to idle (500k normal, queues clear).
+[NO ACK] Wake burst frames were sent but NOT acknowledged on the 500k bus.
+[UI] Wake burst done: heater wake response heard.
+[TEST WAKEBURST] PASS: Sent 366 0x60D frames in 87 ms (no ACK flag). Heard heater wake response in 1.5 s: status 0x2C4 7, alive 0x625 14, other 62.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=150 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=223 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=252 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=252 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=252 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=275 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=348 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=377 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=377 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=377 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=377 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=377 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=377 TX=367 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=200692
+[TWAI] Reset to idle (500k normal, queues clear).
+[NO ACK] Wake burst frames were sent but NOT acknowledged on the 500k bus.
+[UI] Wake burst done: heater wake response heard.
+[TEST WAKEBURST] PASS: Sent 259 0x60D frames in 87 ms (no ACK flag). Heard heater wake response in 1.5 s: status 0x2C4 7, alive 0x625 14, other 67.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=399 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=242020 largest=196596
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=472 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245584 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=504 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=504 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245580 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=504 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=504 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=504 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=504 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=568 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=629 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=629 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=629 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=629 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=629 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=629 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=629 TX=626 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245592 largest=200692
+[UI] OEM start heat: listening on 500k first, then OEM start sequence.
+[OEM HEAT] OK: listening 2 s first, then OEM start sequence setpoint=80F fake ambient=65F
+[SERIAL] ok=1
+[OEM HEAT] Listen done: 0 500k frames in 2000 ms. Silent bus.
+[OEM HEAT] Bus silent. Start 87 ms 0x60D wake burst like OEM.
+[OEM HEAT] Wake burst done: 121 frames in 90 ms.
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=631 TX=753 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=702 TX=924 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=775 TX=1074 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=849 TX=1224 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=921 TX=1374 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=994 TX=1524 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1067 TX=1675 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1140 TX=1825 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1212 TX=1979 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1285 TX=2129 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1358 TX=2279 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1431 TX=2429 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1503 TX=2579 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1576 TX=2729 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1649 TX=2879 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1722 TX=3033 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1794 TX=3187 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=1867 TX=3337 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STOP PATH] beginStopping: enter reason=heater did not report HEATING within 90 s
+Stopping: heater did not report HEATING within 90 s. Sending OFF until heater reports IDLE.
+[STOP PATH] beginStopping: clearing state flags
+[STOP PATH] beginStopping: MCP reset skipped (chip not initialized)
+[STOP PATH] beginStopping: before saveLiveState
+[STOP PATH] beginStopping: after saveLiveState
+[STOP PATH] beginStopping: done, phase=Stopping
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=1940 TX=3484 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+Heater is IDLE again after 1001 ms. Monitoring only.
+[TWAI] Reset to idle (500k normal, queues clear).
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2012 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2021 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2021 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2021 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2021 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2021 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2021 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245356 largest=204788
+[STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=web phase=Passive Listen heat=0 mcpCfg=0
+[STOP PATH] stop_all: clearing test flags
+[STOP PATH] stop_all: flags cleared heatRunning=0 any=0
+[STOP PATH] stop_all: MCP reset skipped (chip not initialized)
+[STOP PATH] stop_all: before clearTxQueue/twaiResetToIdle
+[TWAI] Reset to idle (500k normal, queues clear).
+[STOP PATH] stop_all: after twaiResetToIdle
+[UI] Nothing was running. All tests are stopped.
+[STOP ALL] OK: nothing was running. All tests are stopped.
+[SERIAL] ok=1
+[STOP PATH] stop_all: done
+[STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=web phase=Passive Listen heat=0 mcpCfg=0
+[STOP PATH] stop_all: clearing test flags
+[STOP PATH] stop_all: flags cleared heatRunning=0 any=0
+[STOP PATH] stop_all: MCP reset skipped (chip not initialized)
+[STOP PATH] stop_all: before clearTxQueue/twaiResetToIdle
+[TWAI] Reset to idle (500k normal, queues clear).
+[STOP PATH] stop_all: after twaiResetToIdle
+[UI] Nothing was running. All tests are stopped.
+[STOP ALL] OK: nothing was running. All tests are stopped.
+[SERIAL] ok=1
+[STOP PATH] stop_all: done
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=2021 TX=3506 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[TEST HEAT] ok=1 setpoint=80.0F fake ambient=65.0F; heater silent, wake burst first like OEM (OEM start: listen 2 s, wake burst, OEM rhythm, continuous until OFF/STOP_BRIDGE)
+[UI] Test HEAT running — continuous heat + ambient forwarding until OFF/STOP_BRIDGE.
+[SERIAL] ok=1
+[OEM HEAT] Listen done: 0 500k frames in 2001 ms. Silent bus.
+[OEM HEAT] Bus silent. Start 87 ms 0x60D wake burst like OEM.
+[OEM HEAT] Wake burst done: 122 frames in 90 ms.
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2023 TX=3634 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2094 TX=3805 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2167 TX=3955 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2240 TX=4105 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2312 TX=4255 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2385 TX=4405 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2459 TX=4556 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2532 TX=4706 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2604 TX=4860 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245004 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2677 TX=5010 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2750 TX=5160 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2823 TX=5310 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2895 TX=5460 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=2968 TX=5610 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3041 TX=5760 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3113 TX=5910 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3186 TX=6068 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3259 TX=6218 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STOP PATH] beginStopping: enter reason=heater did not report HEATING within 90 s
+Stopping: heater did not report HEATING within 90 s. Sending OFF until heater reports IDLE.
+[STOP PATH] beginStopping: clearing state flags
+[STOP PATH] beginStopping: MCP reset skipped (chip not initialized)
+[STOP PATH] beginStopping: before saveLiveState
+[STOP PATH] beginStopping: after saveLiveState
+[STOP PATH] beginStopping: done, phase=Stopping
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=3332 TX=6365 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+Heater is IDLE again after 1001 ms. Monitoring only.
+[TWAI] Reset to idle (500k normal, queues clear).
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3404 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[FRAMES] Usage: FRAMES 250K | RX | 500 [RX|TX]
+[SERIAL] ok=0
+[FRAMES] 500 RX 0x625 age=146504ms: 25 00 CF BA 0D 54 5C 06
+[FRAMES] 500 RX 0x2C4 age=145532ms: 03 00 00 00 51 02 00 00
+[FRAMES] 500 TX 0x60D age=151398ms: 0D 10 79 AC 0A 20 70 00
+[FRAMES] 500 TX 0x054 age=151486ms: 08 00 FE FF FE FF 00 00
+[FRAMES] 500 TX 0x055 age=151479ms: 10 27 00 00 00 00 00 00
+[FRAMES] 500 TX 0x056 age=151472ms: 10 27 00 00 00 00 00 00
+[FRAMES] 500 TX 0x057 age=151465ms: 00 00 FE FF FE FF 00 00
+[FRAMES] 500 TX 0x065 age=164757ms: AB 02 03 00 00 00 00 00
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=200692
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=3418 tx500=6387 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=3
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=206762 heaterAlive=207734 rx500=206762 tx500=212628
+STATUS lastAction=Test HEAT running — continuous heat + ambient forwarding until OFF/STOP_BRIDGE.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=3418 TX=6387 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245312 largest=204788
+[UI] OEM start heat: listening on 500k first, then OEM start sequence.
+[OEM HEAT] OK: listening 2 s first, then OEM start sequence setpoint=80F fake ambient=65F
+[SERIAL] ok=1
+[OEM HEAT] Listen done: 0 500k frames in 2000 ms. Silent bus.
+[OEM HEAT] Bus silent. Start 87 ms 0x60D wake burst like OEM.
+[OEM HEAT] Wake burst done: 6 frames in 90 ms.
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3420 TX=6399 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+*** Heater reports HEATING (0x09): heat confirmed ***
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3491 TX=6570 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3564 TX=6720 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3637 TX=6870 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3709 TX=7020 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3782 TX=7170 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3855 TX=7320 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=3929 TX=7471 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4001 TX=7625 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4074 TX=7775 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4147 TX=7925 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4220 TX=8075 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4292 TX=8225 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4365 TX=8375 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4438 TX=8525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4510 TX=8675 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4583 TX=8829 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4656 TX=8983 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4729 TX=9133 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4801 TX=9283 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4874 TX=9433 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=4947 TX=9583 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5020 TX=9733 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5092 TX=9883 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5165 TX=10037 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5238 TX=10187 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5311 TX=10337 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5383 TX=10487 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5456 TX=10637 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=200692
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5529 TX=10787 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5601 TX=10937 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245296 largest=204788
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5674 TX=11091 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5747 TX=11241 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=5 MCP=RUNNING | 250kRX=0 500kRX=5820 TX=11391 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=web phase=Step Live Test heat=1 mcpCfg=0
+[STOP PATH] stop_all: clearing test flags
+[STOP PATH] stop_all: flags cleared heatRunning=1 any=1
+[STOP PATH] stop_all: MCP reset skipped (chip not initialized)
+[STOP PATH] stop_all: before beginStopping
+[STOP PATH] beginStopping: enter reason=operator stop all
+Stopping: operator stop all. Sending OFF until heater reports IDLE.
+[STOP PATH] beginStopping: clearing state flags
+[STOP PATH] beginStopping: MCP reset skipped (chip not initialized)
+[STOP PATH] beginStopping: before saveLiveState
+[STOP PATH] beginStopping: after saveLiveState
+[STOP PATH] beginStopping: done, phase=Stopping
+[STOP PATH] stop_all: after beginStopping
+[UI] Heat test stopped. Sending OFF until the heater reports IDLE.
+[STOP ALL] OK: heat test stopped. Sending OFF until heater reports IDLE (normal shutdown).
+[SERIAL] ok=1
+[STOP PATH] stop_all: heat branch done
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=5892 TX=11539 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=5965 TX=11686 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6038 TX=11836 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6111 TX=11986 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6183 TX=12136 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6256 TX=12285 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6329 TX=12435 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6402 TX=12585 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6474 TX=12735 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6547 TX=12882 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6620 TX=13030 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6693 TX=13180 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245048 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6765 TX=13330 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6838 TX=13479 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6911 TX=13629 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=6983 TX=13779 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245308 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7056 TX=13929 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7129 TX=14078 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7202 TX=14225 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7274 TX=14374 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7347 TX=14524 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7420 TX=14673 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7493 TX=14823 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7565 TX=14973 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7638 TX=15123 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245304 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7711 TX=15272 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7784 TX=15420 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7856 TX=15568 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=7929 TX=15718 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8002 TX=15867 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8074 TX=16017 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8147 TX=16167 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8220 TX=16317 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8293 TX=16466 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8366 TX=16615 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8439 TX=16762 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8512 TX=16912 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8585 TX=17061 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8657 TX=17211 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8730 TX=17361 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8803 TX=17511 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8876 TX=17660 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246256 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=8948 TX=17810 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245288 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=9021 TX=17957 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245296 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=9094 TX=18106 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=9167 TX=18255 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=0 500kRX=9239 TX=18405 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+Heater is IDLE again after 235926 ms. Monitoring only.
+[TWAI] Reset to idle (500k normal, queues clear).
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=9312 TX=18525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=9366 TX=18525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=9366 TX=18525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=9366 TX=18525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=9366 TX=18525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=9366 TX=18525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=9366 TX=18525 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245300 largest=200692
