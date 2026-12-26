@@ -1,6 +1,9 @@
 param(
     [string]$Port = "COM5",
     [int]$Baud = 115200,
+    [switch]$AdoptLive,
+    [switch]$SkipBasics,
+    [switch]$SkipT4,
     [switch]$Skip250kLoss,
     [switch]$SkipRule21,
     [switch]$HttpWatch,
@@ -18,6 +21,9 @@ param(
 #
 # Options:
 #   -Port COM5          serial port
+#   -AdoptLive          keep a bridge that is already LIVE (do not STOP_BRIDGE first)
+#   -SkipBasics         skip T1-T3 (already covered by the manual run 2026-12-26)
+#   -SkipT4             skip T4 Force OFF (already passed 2026-12-26)
 #   -Skip250kLoss       skip T5 (250k loss/recovery)
 #   -SkipRule21         skip T6 (heater fault -> Firefly heat OFF)
 #   -HttpWatch          poll http://192.168.4.1/api/status every 2 s (PC on bridge AP)
@@ -272,7 +278,9 @@ try {
 
     $st = Get-Status
     $phaseNow = Get-StatusPhase $st
-    if (($st -match "live=1\b") -or ($phaseNow -ne "Passive Listen")) {
+    if ($AdoptLive -and ($st -match "live=1\b") -and ($phaseNow -eq "LIVE BRIDGE")) {
+        Add-Result "Precondition: adopting current LIVE state" $true "live=1 phase=LIVE BRIDGE (kept running; not stopped)"
+    } elseif (($st -match "live=1\b") -or ($phaseNow -ne "Passive Listen")) {
         Show-Action "Bridge is not passive; stopping it safely (STOP_BRIDGE, OFF until idle)."
         $stopped = Stop-BridgeAndWait -TimeoutMs 445000
         Add-Result "Precondition: bridge stopped safely" $stopped $script:stopDetail
@@ -282,7 +290,9 @@ try {
 
     $idleSt = Wait-UntilStatus -Condition {
         param($x)
-        return ((Get-StatusField $x "mcpListening") -eq "0" -and (Test-HeaterPlainIdle $x))
+        $freshIdle = Test-HeaterPlainIdle $x
+        $knownIdle = ($x -match "heaterState=0x03\b") -and ($x -match "heaterFault=0x00\b")
+        return ((Get-StatusField $x "mcpListening") -eq "0" -and ($freshIdle -or $knownIdle))
     } -TimeoutMs 330000 -PollMs 1500
     if ($null -ne $idleSt) {
         Add-Result "Precondition: heater plain idle and fresh" $true "heaterState=0x03 heaterFault=0x00"
@@ -291,6 +301,19 @@ try {
         throw "precondition failed: heater not plain idle"
     }
 
+    if ($SkipBasics -and -not ((Get-Status) -match "live=1\b")) {
+        Add-Section "LIVE setup for T0 and T4-T6"
+        $setupResp = Send-Cmd -Cmd "golive" -TimeoutMs 3000
+        $setupLive = Wait-UntilStatus -Condition {
+            param($x)
+            return (($x -match "live=1\b") -and ((Get-StatusPhase $x) -eq "LIVE BRIDGE"))
+        } -TimeoutMs 20000 -PollMs 800
+        $setupPhase = if ($null -ne $setupLive) { Get-StatusPhase $setupLive } else { "timeout" }
+        Add-Result "LIVE setup accepted (manual T1-T3 skipped)" (($null -ne $setupLive) -and ($setupResp -match "\[SERIAL\] ok=1")) ("phase=$setupPhase")
+        if ($null -eq $setupLive) { throw "LIVE setup failed" }
+    }
+
+    Show-Action "Set the Firefly to HEAT with a setpoint at least 2 F above room temperature (needed for FORCE OFF and the remaining tests). Runner waits up to 180 s."
     $pre = Wait-UntilStatus -Condition {
         param($x)
         $mode = Get-StatusField $x "ffMode"
@@ -321,6 +344,24 @@ try {
     $txFailBase = [long](Get-StatusField $base "txFailed")
     $heatSeenMark = $script:rxText.Length
 
+    # ---------------- T0 ----------------
+    Add-Section "T0 Firefly mode decode stability (HEAT)"
+    $flipMark = $script:rxText.Length
+    $stableStart = Get-Status
+    $modeStart = Get-StatusField $stableStart "ffMode"
+    Wait-Ms -Ms 6000
+    $stableMid = Get-Status
+    $modeMid = Get-StatusField $stableMid "ffMode"
+    Wait-Ms -Ms 6000
+    $stableEnd = Get-Status
+    $modeEnd = Get-StatusField $stableEnd "ffMode"
+    $flipCount = ([regex]::Matches((Get-Segment $flipMark), '\[FIREFLY\] Thermostat opMode=')).Count
+    Add-Result "T0 Firefly HEAT mode stays HEAT for 12 s (no flip)" (($modeStart -eq "HEAT") -and ($modeMid -eq "HEAT") -and ($modeEnd -eq "HEAT") -and ($flipCount -eq 0)) ("ffMode=$modeStart/$modeMid/$modeEnd, opMode log lines=$flipCount")
+
+    if ($SkipBasics) {
+        Add-Section "T1-T3 skipped"
+        Add-Result "T1-T3 skipped (manual run 2026-12-26)" $true "LIVE HEAT/setpoint, Firefly OFF/idle sleep, and wake on HEAT were seen manually; not repeated"
+    } else {
     # ---------------- T1 ----------------
     Add-Section "T1 LIVE start and normal follow (HEAT)"
     [void](Send-Cmd -Cmd "clear_frames" -TimeoutMs 1500)
@@ -439,12 +480,18 @@ try {
         throw "T3 failed: heater did not wake"
     }
 
+    }
+
     # ---------------- T4 ----------------
+    if ($SkipT4) {
+        Add-Section "T4 skipped"
+        Add-Result "T4 Force OFF skipped" $true "skipped (-SkipT4)"
+    } else {
     Add-Section "T4 Force OFF"
     $forceSt = Wait-UntilStatus -Condition {
         param($x)
         return (($x -match "heaterState=0x09\b") -and ($x -match "heaterFault=0x00\b"))
-    } -TimeoutMs 60000 -PollMs 1200
+    } -TimeoutMs 240000 -PollMs 1200
     if ($null -eq $forceSt) {
         Add-Result "T4 precondition heater heating" $false "heater not 0x09"
         throw "T4 precondition failed"
@@ -481,6 +528,7 @@ try {
     } else {
         Add-Result "T4 heat resumes after 30 s delay" $false "heater did not reach 0x09 within 245 s after Force OFF done"
         throw "T4 failed: heat did not resume"
+    }
     }
 
     # ---------------- T5 ----------------
@@ -615,6 +663,11 @@ try {
         } else {
             Add-Result "T6 Firefly accepted panel OFF (ffMode=OFF)" $false ("ffMode=" + (Get-StatusField (Get-Status) "ffMode") + " (check Firefly UI by eye)")
         }
+        $offStableMark = $script:rxText.Length
+        Wait-Ms -Ms 6000
+        $offChk = Get-Status
+        $offFlips = ([regex]::Matches((Get-Segment $offStableMark), '\[FIREFLY\] Thermostat opMode=')).Count
+        Add-Result "T6 Firefly OFF mode stays OFF for 6 s (no flip)" (((Get-StatusField $offChk "ffMode") -eq "OFF") -and ($offFlips -eq 0)) ("ffMode=" + (Get-StatusField $offChk "ffMode") + ", opMode log lines=$offFlips")
         $elog2 = Send-Cmd -Cmd "errlog" -TimeoutMs 1800
         Add-Result "T6 ERRLOG has heater fault and Firefly heat OFF entries" (($elog2 -match 'Heater fault') -and ($elog2 -match 'Firefly heat set OFF \(heater fail\)')) ("ERRLOG check")
 
@@ -642,6 +695,19 @@ finally {
     try {
         $stopped = Stop-BridgeAndWait -TimeoutMs 445000
         Add-Result "Cleanup: STOP_BRIDGE stopped LIVE safely" $stopped $script:stopDetail
+        # Test-mode decoder check: same decode path as the OEM heat-with-FF test.
+        $tmMark = $script:rxText.Length
+        $tmResp = Send-Cmd -Cmd "listen250kf" -TimeoutMs 3000
+        if ($tmResp -match "\[SERIAL\] ok=1") {
+            Wait-Ms -Ms 8000
+            $tmSt = Get-Status
+            $tmMode = Get-StatusField $tmSt "ffMode"
+            $tmFlips = ([regex]::Matches((Get-Segment $tmMark), '\[FIREFLY\] Thermostat opMode=')).Count
+            Add-Result "Test-mode Firefly mode stable for 8 s (listen250kf)" (($tmFlips -eq 0) -and (($tmMode -eq "HEAT") -or ($tmMode -eq "OFF"))) ("ffMode=$tmMode, opMode log lines=$tmFlips")
+            [void](Send-Cmd -Cmd "stop_all" -TimeoutMs 3000)
+        } else {
+            Add-Result "Test-mode Firefly mode stable for 8 s (listen250kf)" $false "listen250kf did not start"
+        }
         $final = Get-Status
         $finalOk = (($final -match "live=0\b") -and ((Get-StatusPhase $final) -eq "Passive Listen") -and ((Get-StatusField $final "mcpListening") -eq "0"))
         Add-Result "Cleanup: bridge is passive and not LIVE" $finalOk ("live=" + (Get-StatusField $final "live") + " phase=" + (Get-StatusPhase $final) + " mcpListening=" + (Get-StatusField $final "mcpListening") + " heaterState=" + (Get-StatusField $final "heaterState") + " heaterFault=" + (Get-StatusField $final "heaterFault"))

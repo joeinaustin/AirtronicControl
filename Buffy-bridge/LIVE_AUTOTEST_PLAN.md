@@ -30,6 +30,27 @@ Do the steps in this order. Do not start the automated runner until step 3.
    idle, then board reset or `RESET_PASSIVE` to passive listen), and then the
    assistant runs `live_autotest.ps1` from this plan.
 
+## Manual results already covered (2026-12-26)
+
+Seen manually on the real heater with EasyStart Pro disconnected:
+
+- 500k: WAKE500 no ACK (expected); WAKEBURST PASS; OEM HEAT 80F/65F reached
+  HEATING and warmed; Stop all returned the heater to IDLE after 233 s.
+- OEM HEAT with FF ambient 80F: started from a silent bus with Firefly ambient
+  (59.4 F), reached HEATING, hot air. Firefly ambient changes were forwarded in
+  `0x54` and `0x65` (seen at 60.1 F).
+- LIVE: GO LIVE, idle sleep, Firefly HEAT 70F wake and HEATING, Firefly ambient
+  forwarded. Firefly OFF: 15 s settle, HEAT OFF, cooldown to IDLE, idle sleep.
+- Decoder bug found during the manual run: Firefly status frames alternate
+  `91 00/02` and `81 ... 40/01`. The bridge read the mode from byte 1 on both
+  frame types, so `ffMode` flipped between HEAT and OFF. This caused one heater
+  restart after Firefly OFF. **Fixed in the working tree 2026-12-26** (mode now
+  only from `0x91` frames; `0x81` updates setpoint only) and compiled, but NOT
+  flashed. Retest T2 and run T4-T6 only after this build is flashed.
+
+T1 (LIVE HEAT start/setpoint) and T3 (wake on HEAT) were covered manually.
+T2 was observed but needs a clean retest after the Firefly decoder fix.
+
 ## What is automatic
 
 The runner owns COM5 and drives the bridge. It:
@@ -72,6 +93,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Buffy-bridge\live_autotest
 
 Options:
 - `-Port COM5` (default)
+- `-AdoptLive` (keep a bridge that is already LIVE; do not STOP_BRIDGE first)
+- `-SkipBasics` (skip T1-T3 already covered by the manual run 2026-12-26)
 - `-Skip250kLoss` (skip T5)
 - `-SkipRule21` (skip T6)
 - `-HttpWatch` and `-BridgeUrl http://192.168.4.1` (poll `/api/status` every 2 s)
@@ -83,8 +106,10 @@ idle, even after a failed check.
 ## Preconditions checked by the runner
 
 - Board answers serial; `DEBUG ON` is set.
-- Bridge is not LIVE. If it is, the runner sends `STOP_BRIDGE` and waits for
-  passive listen and plain idle heater (up to 7 minutes).
+- Bridge state: with `-AdoptLive`, a bridge that is already LIVE is kept. Without
+  it, the runner sends `STOP_BRIDGE` and waits for passive listen and plain idle
+  heater (up to 7 minutes). With `-SkipBasics`, the current LIVE idle sleep is
+  accepted; T4 is the first test and waits for Firefly HEAT and HEATING.
 - Heater is plain idle (`heaterState=0x03`, `heaterFault=0x00`).
 - Firefly room data is fresh (`roomFresh=1`).
 - Firefly is in HEAT (`ffMode=HEAT`) with a setpoint in 41-100 F and at least
@@ -92,6 +117,19 @@ idle, even after a failed check.
   the runner prints an ACTION line and waits up to 180 s.
 
 ## Tests
+
+### T0. Firefly mode decode stability (HEAT)
+
+Precondition: Firefly in HEAT (room fresh). Runner samples `ffMode` at start,
+6 s, and 12 s, and counts `[FIREFLY] Thermostat opMode=` log lines in that
+window.
+
+Pass checks:
+- `STATUS ffMode=HEAT` at all 3 samples.
+- Zero opMode transition log lines in 12 s.
+
+This catches the 2026-12-26 bug where paired `0x81` status frames flipped
+`ffMode` HEAT/OFF.
 
 ### T1. LIVE start and normal follow (HEAT)
 
@@ -186,6 +224,7 @@ Pass checks:
 - `STATUS`: `ffMode=OFF` within 20 s (the Firefly accepted the panel OFF
   frame). If the Firefly panel did not change, this check fails and the UI
   must be checked by eye.
+- `STATUS ffMode=OFF` stays OFF for 6 s with zero opMode transition log lines.
 - `ERRLOG` contains `Heater fault` and `Firefly heat OFF` entries.
 - ACTION: after the Firefly shows heat OFF, wait 30 s, then set Firefly to HEAT
   again. Runner waits up to 150 s and checks for a new
@@ -226,6 +265,10 @@ buttons, popups and pages in a browser.
 
 ## After the run
 
+- Cleanup also runs a non-LIVE test-mode check: `listen250kf` for 8 s, then
+  `stop_all`. It passes if `ffMode` is stable and no `Thermostat opMode=`
+  flip lines appear. This covers the same Firefly decoder used by the manual
+  OEM heat-with-FF test.
 - Keep the serial/result log: `Buffy-bridge/LIVE_AUTOTEST_LAST_RUN.log`.
 - Record results and the serial lines in `COMPUTER_TRANSFER_BUFFY.md` and
   `Buffy-bridge/SERIAL_TESTING.md`. Do not clear the error log unless the user

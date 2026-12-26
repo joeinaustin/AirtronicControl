@@ -3581,10 +3581,21 @@ void processThermostatFrame(uint32_t dgn, uint8_t dlc, const uint8_t* data, uint
     g_lastCommand1RxMs = now;
     return;
   }
-  // Real capture DGN 0x1FFE2 THERMOSTAT_STATUS_1:
-  //   data[0] = 0x81/0x91 (older layout: instance 0)
-  //   data[1] & 0x0F = opMode (0 OFF, 1 COOL, 2 HEAT, ...)
-  //   data[3..4] = heat setpoint (RV-C temp), data[5..6] = cool setpoint
+  // Real capture DGN 0x1FFE2 THERMOSTAT_STATUS_1 comes as a pair:
+  //   data[0] = 0x91: byte 1 low nibble = opMode (0 OFF, 1 COOL, 2 HEAT, ...).
+  //   data[0] = 0x81: byte 7 = 0x40 OFF / 0x01 ON; byte 1 is NOT opMode
+  //                   (it can be 0x02 while the Firefly is OFF).
+  // Use only 0x91 (and old-style instance 0..2) for mode/cooling. The 0x81
+  // pair still carries the setpoint in bytes 3-4, so keep updating that.
+  if (data[0] == 0x81) {
+    const uint16_t heatRaw81 = static_cast<uint16_t>(data[3]) | (static_cast<uint16_t>(data[4]) << 8);
+    if (rvcTempValid(heatRaw81)) {
+      updateFireflySetpoint(celsiusToClampedFahrenheit(rvcRawToCelsius(heatRaw81)), now);
+    }
+    g_thermostatValid = true;
+    g_lastThermostatRxMs = now;
+    return;
+  }
   const uint8_t opMode = data[1] & 0x0F;
   // Cooling zones: old frames put zone 0..2 in data[0]. Real frames use
   // 0x81/0x91; low two bits give zone 1.
