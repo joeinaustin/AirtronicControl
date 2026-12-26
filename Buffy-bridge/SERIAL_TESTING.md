@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied, Rule 21 LIVE heater failure -> Firefly heat OFF, and 2026-12-25 500k heat-test fix: all heat tests now share the proven OEM start path). Built for S3 and C3; S3 build (commit `36f2701`) flashed to COM5 on 2026-12-25 (upload and hash verify PASS, boot log OK), C3 not flashed. Not hardware-tested yet.
+Updated: 2026-12-26. Applies to current Buffy-bridge firmware (review items 1-20 applied, Rule 21 LIVE heater failure -> Firefly heat OFF, the 2026-12-25 500k heat-test fix, and unlimited `listen500`). Built for S3 and C3; S3 build at commit `1b719dc` flashed to COM5 on 2026-12-25 (upload and hash verify PASS, boot log OK), C3 not flashed. Not hardware-tested yet. The working tree also has unflashed review fixes 2-5 (serial `HELP` text, fake ambient OEM 41-100 F range, one-shot LIVE timeout logs, `ERR_250K_RESTORED` on every 250k recovery); see `COMPUTER_TRANSFER_BUFFY.md`.
 
 Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
 
@@ -52,12 +52,13 @@ The firmware `SELFTEST` command sends no CAN frame and changes no state. It chec
 - All setpoints checked (2026-12-25): `setpointInRange()` accepts 41-100 F. Firefly out-of-range is rejected, logs `Firefly <X>F out of range 41-100F; keeping <Y>F` (or `...; ignored` if none), and is not sent. Test commands reject explicit setpoints outside 41-100 F with `Test setpoint <X> F is outside the OEM controller range 41-100 F.` and `[SERIAL] ok=0` (no TX, no clamp). Web setpoint box is min 41 / max 100 F.
 - Raw conversion (no clamp): 40 F -> 45, 41 F -> 50, 65 F -> 184, 70 F -> 212, 75 F -> 239, 100 F -> 378, 110 F -> 434.
 - SELFTEST setpoint lines: `test setpoint limit 41-100F`, `setpoint reject 40F`, `setpoint allow 41F`, `setpoint allow 100F`, `setpoint reject 101F`.
-- Test page step buttons (2026-12-25): ▲/▼ beside Setpoint °F step within 41-100 F; ▲/▼ beside Fake ambient °F step within 40-110 F. They are disabled with other test buttons while LIVE or a test runs. If the user types a value outside the range, it is reset to min or max and a `Temperature adjusted` popup gives a plain note. Serial test values still reject OOR with no TX.
+- Test page step buttons (2026-12-25): ▲/▼ beside Setpoint °F step within 41-100 F; ▲/▼ beside Fake ambient °F step within 41-100 F (same OEM range). They are disabled with other test buttons while LIVE or a test runs. If the user types a value outside the range, it is reset to min or max and a `Temperature adjusted` popup gives a plain note. Serial test values (setpoint and fake ambient) reject OOR with a plain message and no TX, and keep the old fake ambient value.
 - Firefly Celsius clamp: -20 C -> 45 F, 50 C -> 99 F.
 - Rule timers: room stale 20 s, room timeout 60 s, thermostat stale 120 s, test room lost 15 s (<= room stale), OFF gap 12 s, min change gap 15 s, setpoint settle 30 s.
 - 250k waits: start 60 s, loss 30 s, accept-all 12 s, any-frames 60 s, retest 60 s, and their order rules.
 - Sleep/wake/init timing: idle sleep 10 s, init delay 2 s, wake burst 87 ms.
-- Error log cap 100, rate limit 60 s, and names for ids 1-15 (new id 14 `ERR_HEATER_START_FAIL`, id 15 `ERR_FF_HEAT_OFF`).
+- Error log cap 100, rate limit 60 s, and names for ids 1-23 (ids 14-15 from Rule 21; ids 16-23 for MCP2515, TWAI, Wi-Fi AP, low heap, abnormal reset).
+- Notify LED: `notify_pin` is GPIO 2, the blink codes are set (1-17; `ERR_FF_HEAT_OFF` does not blink), and the flash rate default is 0.5 s (0.1-5.0 s, saved in NVS `bridge`/`led_rate`). Multiple current errors use 3x the normal gap (6x rate instead of 2x rate). Serial `STATUS` shows `notifyBlinks=`.
 - Rule 21 timers: LIVE HEATING wait 4 minutes, heater fault grace 15 s, lost heater 4 minutes, Firefly heat OFF retry delay 30 s.
 
 ## Guided bus test plan

@@ -362,7 +362,7 @@ quiet and resets the CAN hardware.
   OFF, no config set, no heat. Checks ACK/listens for wake response, resets
   TWAI to idle, and reports PASS or FAIL with a plain sentence in the UI.
 - **Listen 500k only** / `listen500`: listen-only test (flashed to S3
-  2026-12-25 in `36f2701`, not hardware-tested yet) directly under Stop all. Watches the 500k bus until Stop all tests; it has no time limit, sends no frame, and when stopped manually reports elapsed time and frames heard by type (heater status, heartbeat, other IDs) as a plain sentence in the UI and serial when DEBUG is ON. Stop all ends it with no frame sent.
+  2026-12-25 in `1b719dc`, not hardware-tested yet) directly under Stop all. Watches the 500k bus until Stop all tests; it has no time limit, sends no frame, and when stopped manually reports elapsed time and frames heard by type (heater status, heartbeat, other IDs) as a plain sentence in the UI and serial when DEBUG is ON. Stop all ends it with no frame sent.
 - **Temp-Only Bridge**: sends the Firefly room temperature to the heater in a
   `0x54` message with "don't care" command bytes. It does not start heat.
 - **HELLO**: sends the 18-message config set, heartbeat and OFF for 20
@@ -546,7 +546,16 @@ When the user presses GO LIVE:
   lost, 250k loss stages (filter-off test started, frames but no Firefly, no
   frames/timeout, Firefly frames back), room ambient last-value grace, room
   ambient timeout, mode/setpoint timeout, heater failed to start in LIVE,
-  Firefly heat set OFF after a heater failure, and other `addError` messages.
+  Firefly heat set OFF after a heater failure, MCP2515 init/bus/RX overflow,
+  TWAI init/reset, Wi-Fi AP failure, ESP32 low heap, ESP32 abnormal reset,
+  and other `addError` messages.
+- Error ids 16-23 (2026-12-26): `ERR_MCP_INIT` (16, MCP2515 init failed),
+  `ERR_MCP_BUS` (17, MCP2515 EFLG bus error), `ERR_MCP_OVR` (18, MCP2515 RX
+  overflow), `ERR_TWAI_INIT` (19, 500k TWAI init failed), `ERR_TWAI_RESET`
+  (20, 500k TWAI reset failed), `ERR_WIFI_AP` (21, softAP failed or no IP),
+  `ERR_LOW_HEAP` (22, free heap under 20 kB; re-arm above 30 kB),
+  `ERR_ESP_RESET` (23, abnormal reset reason: brownout, panic, or watchdog).
+  The rate-limit table now covers ids 0-31.
 - Error ids 14 and 15 are new in Rule 21: `ERR_HEATER_START_FAIL` (heater did
   not reach HEATING in 4 minutes, or was lost for 4 minutes) and
   `ERR_FF_HEAT_OFF` (Firefly heat OFF sent or failed). `ERR_HEATER_FAULT` (id 2)
@@ -597,6 +606,45 @@ User rule, 2026-12-25. Applies in LIVE when the Firefly asks for HEAT.
   HEAT, and still allows a new Firefly HEAT after 30 seconds.
 - This rule does not change manual heat tests: they keep the 90 second
   no-HEATING stop, and a fault stop there still closes the bridge (Rule 12).
+
+## Rule 22 — Notify LED (`notify_pin`)
+
+User request, 2026-12-26. The ESP32-S3 GPIO 2 drives a status LED. `notify_pin = 2`,
+active HIGH (HIGH = LED on, LOW = LED off). Wiring: GPIO 2 -> 330 Ω resistor ->
+red LED anode; LED cathode -> GND (about 4 mA). S3 only (GPIO 2 is a strapping
+pin on the ESP32-C3).
+
+- Normal states (no active error blink):
+  - **Solid ON** when LIVE is healthy: `g_liveMode && phase == Running &&
+    !g_heaterFaultLockout && !g_liveHold && !g_issue250 && !g_issue500 &&
+    !g_forceOffActive`.
+  - **One short flash (200 ms) every 10 s** in every other state (passive/off,
+    waiting, fault lockout).
+- Error blink: `logError()` calls `notifyNote(id)`. Current errors are this
+  boot's error log entries with a non-zero blink count, in the order they were
+  first logged (oldest first; the same blink code is kept once). Flash rate:
+  set on the Settings page ("Notify LED flash rate", seconds per blink), saved
+  in NVS `bridge` / `led_rate` as milliseconds. Default 0.5 s, range 0.1-5.0 s,
+  stored in 0.1 s steps. One blink is half the rate ON and half OFF (0.25 s
+  each at the default). Gap after each code: 2 x the rate when one error is
+  current (1 s at default); 6 x the rate when more than one error is current
+  (3x the normal gap; 3 s at default). The sequence repeats from the first
+  code until `ERRLOG_CLEAR` or reboot. A new error rebuilds the list and
+  restarts at the oldest current code. Info/recovery entries do not blink.
+- Settings API: `GET /api/settings` returns `ssid` and `ledRate` (seconds).
+  `POST /settings/save` accepts `ssid` and `notifyRate` (0.1-5.0 s). The AP
+  reconfigures only when the SSID changed; saving the rate alone does not
+  disconnect the AP.
+- Blink codes: 1 setpoint out of range, 2 other error, 3 heater fault or heater
+  start fail, 4 250k Firefly loss, 5 500k bus issue, 6 test room lost, 7 250k
+  no frames, 8 room ambient timeout, 9 thermostat timeout, 10 MCP2515 init
+  failed, 11 MCP2515 bus error, 12 MCP2515 RX overflow, 13 TWAI 500k init
+  failed, 14 TWAI 500k reset failed, 15 Wi-Fi AP failed, 16 ESP32 low heap,
+  17 ESP32 abnormal reset.
+- No blink: `ERR_250K_FILTER_TEST` (7), `ERR_250K_ANY_FRAMES` (8),
+  `ERR_250K_RESTORED` (10), `ERR_ROOM_GRACE` (11), `ERR_FF_HEAT_OFF` (15).
+- `ERRLOG_CLEAR` calls `notifyClear()` and returns the LED to the normal state.
+- Serial `STATUS` shows `notifyBlinks=`.
 
 ---
 
@@ -906,8 +954,7 @@ Other open checks for the real heater:
   value (red on Bridge/250k pages) when a valid previous setpoint exists.
 - **Test page step buttons and OOR reset (2026-12-25, user request):** up/down
   (▲/▼) buttons next to the Setpoint °F and Fake ambient °F boxes change the
-  value by 1 °F inside each input's min/max (Setpoint 41-100 F, Fake ambient
-  40-110 F). The Setpoint button text updates at once. If the user types an
+  value by 1 °F inside each input's min/max (Setpoint 41-100 F, Fake ambient 41-100 F; the OEM range is the master for both). The Setpoint button text updates at once. If the user types an
   out-of-range value, it is reset to the min or max and a `Temperature
   adjusted` popup says the old value and the reset value. Server test guards
   still reject OOR serial values with no TX. Built S3 1097615 bytes 83%, C3

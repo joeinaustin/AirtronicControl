@@ -275,7 +275,7 @@ STATUS
 
 ### Start test
 
-Pick the setpoint you want, for example 75 F. Use a value in the OEM controller range 41-100 F (Firefly UI range 50-90 F). A test setpoint below 41 F or above 100 F is rejected with a plain message and `ok=0` (no TX). Fake ambient is optional; set `AMBIENT 65` for fake ambient, or leave Firefly ambient fresh.
+Pick the setpoint you want, for example 75 F. Use a value in the OEM controller range 41-100 F (Firefly UI range 50-90 F). A test setpoint below 41 F or above 100 F is rejected with a plain message and `ok=0` (no TX). Fake ambient is optional; set `AMBIENT 65` for fake ambient (OEM range 41-100 F; out of range is rejected with `ok=0`), or leave Firefly ambient fresh.
 
 ```
 CLEAR_FRAMES
@@ -516,6 +516,11 @@ Recovery while LIVE: `STOP_BRIDGE` stops LIVE and sends OFF; `FORCE_OFF` sends O
 ## Stage 6 - Advanced live rule tests (optional, after Stage 5 passes)
 
 Run one at a time. Each test needs a fresh idle start. Stop on any failure.
+
+The LIVE tests below can be driven by the automated runner `live_autotest.ps1`
+(plan: `LIVE_AUTOTEST_PLAN.md`). It sends the serial commands, waits for
+physical actions, polls `STATUS`/`ERRLOG`, and writes PASS/FAIL to
+`LIVE_AUTOTEST_LAST_RUN.log`.
 
 ### 6a. 250k Firefly loss just after LIVE
 

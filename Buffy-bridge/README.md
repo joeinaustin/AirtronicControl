@@ -26,7 +26,9 @@ left untouched.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
 
-Latest builds on 2026-12-25 (after Rule 21, the 500k heat-test fix, setpoint
+Flashed build 2026-12-26 (notify LED on `notify_pin = 2` + error ids 16-23 + multi-error sequencing + flash rate setting): S3 flash 1107907 bytes (84%), RAM 63828 bytes (19%); C3 flash 1211541 bytes (92%), RAM 55160 bytes (16%). Both compile PASS. **The S3 on COM5 was flashed on 2026-12-26 after user said "flash it": upload PASS, hash verify PASS, hard reset, boot log OK (`KILOVER v6 ...`, AP URL, TWAI ready, ERRLOG boot 29, heap 247272).** Settings UI and LED behavior are not tested or viewed on hardware. C3 is compiled only, not flashed.
+
+Latest flashed build on 2026-12-25 (after Rule 21, the 500k heat-test fix, setpoint
 clamp removal, all-setpoint range check 41-100 F, test page step buttons,
 OOR test input reset popup, and unlimited `listen500` with manual stop):
 ESP32-S3 flash 1097907 bytes (83%), RAM 63724 bytes (19%); ESP32-C3 flash
@@ -54,9 +56,9 @@ loop). STOP_ALL marker path not tested yet. Error frames: `twaiErr=339`
 likely came from the wake burst on the still-silent heater; not isolated yet.
 The ESP32-C3 bench was serial-tested earlier at commit `c6199f8` (filter PASS,
 NORMAL mode, loopback PASS, no-ACK print); see
-`COMPUTER_TRANSFER_BUFFY.md` for the test plan. The 2026-12-26 plan is: test
-the 500k bus and heat test button with latest Buffy-bridge first, then run
-the Firefly command test, then evaluate all results.
+`COMPUTER_TRANSFER_BUFFY.md` for the test plan. Next: real-heater tests on
+the 500k bus and the heat test button (S3 holds `1b719dc`), plus the remaining
+Firefly tests (`T-6 Furnace OFF`, panel-style ON/setpoint).
 
 ### Why the 2026-12-25 review changes
 
@@ -95,7 +97,7 @@ the Firefly command test, then evaluate all results.
 - `/` — Home: status grid + nav to all sub-pages
 - `/bridge` — Bridge UI: heater status, firefly status, telemetry, commissioning steps, recent frames; GO LIVE / STOP LIVE only
 - `/test-250k` — 250k Firefly test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Run MCP Test, loopback, Listen filtered/listen all. Results show in the command box, MCP result box, and Last Test Result (`testResult250k`).
-- `/test-500k` — 500k heater test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Listen 500k only (no TX, runs until Stop all tests), Test Live HEAT, **OEM start heat**, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge** (a test too). Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`). **All heat tests now use the proven OEM start path (2026-12-25 fix):** `Test Live HEAT`, serial `HEAT`, **OEM start heat** (`oem_heat [F] [AMB]`) and **OEM heat with FF ambient** (`oem_heat_ff [F]`) share `beginOemHeatRun()` / `serviceOemHeat()`. Each listens 2 s on 500k with no TX; if the bus is silent it sends the OEM 87 ms 0x60D cold-start wake burst, then the OEM microsecond rhythm (100 ms heartbeat, 200 ms HEAT command group 09 05, 0x65 status burst, 4 config groups 150 ms apart from about 2 s). If the bus is active it skips the wake burst. Only the setpoint and ambient source differ (fake ambient box or live Firefly ambient). The old queued path with 3 ms/4 ms timing and no cold-start wake is no longer used for any heat test. A manual heat test is a test, not LIVE, so bridge rules (fresh heater status, plain IDLE, settle, holds) do not block it; fake ambient or fresh Firefly ambient is needed. `burst500` sends the cold-start 10 78 burst when the heater is silent and listens 1.5 s for the wake response (`0x2C4`/`0x625`). `wake500` sends one cold-start wake frame (`0D 10 78 AC 0A 20 70 00`). The Test setpoint box is limited to the OEM controller range 41-100 F; serial test commands reject a setpoint outside 41-100 F with a plain message and no TX. ▲/▼ buttons beside the Setpoint °F and Fake ambient °F boxes step each value by 1 °F inside its limits (Setpoint 41-100 F, Fake ambient 40-110 F). If the user types an out-of-range value, it is reset to the min or max and a popup note says the old value and the reset value; serial test values still reject OOR with no TX. Every Firefly setpoint is also checked against 41-100 F; an out-of-range Firefly value is rejected and logged, not clamped.
+- `/test-500k` — 500k heater test: common top bar with **Stop all tests** and the Bridge ON/OFF button, then Listen 500k only (no TX, runs until Stop all tests), Test Live HEAT, **OEM start heat**, Heat OFF (send OFF frame), Send heartbeat wakeup, Send wake burst (87 ms 0x60D burst), **temp-only-bridge** (a test too). Every test shows a plain-sentence PASS/FAIL in Last Test Result (`lastTestMsg`). **All heat tests now use the proven OEM start path (2026-12-25 fix):** `Test Live HEAT`, serial `HEAT`, **OEM start heat** (`oem_heat [F] [AMB]`) and **OEM heat with FF ambient** (`oem_heat_ff [F]`) share `beginOemHeatRun()` / `serviceOemHeat()`. Each listens 2 s on 500k with no TX; if the bus is silent it sends the OEM 87 ms 0x60D cold-start wake burst, then the OEM microsecond rhythm (100 ms heartbeat, 200 ms HEAT command group 09 05, 0x65 status burst, 4 config groups 150 ms apart from about 2 s). If the bus is active it skips the wake burst. Only the setpoint and ambient source differ (fake ambient box or live Firefly ambient). The old queued path with 3 ms/4 ms timing and no cold-start wake is no longer used for any heat test. A manual heat test is a test, not LIVE, so bridge rules (fresh heater status, plain IDLE, settle, holds) do not block it; fake ambient or fresh Firefly ambient is needed. `burst500` sends the cold-start 10 78 burst when the heater is silent and listens 1.5 s for the wake response (`0x2C4`/`0x625`). `wake500` sends one cold-start wake frame (`0D 10 78 AC 0A 20 70 00`). The Test setpoint box is limited to the OEM controller range 41-100 F; serial test commands reject a setpoint or fake ambient outside 41-100 F with a plain message and no TX. ▲/▼ buttons beside the Setpoint °F and Fake ambient °F boxes step each value by 1 °F inside its limits (Setpoint 41-100 F, Fake ambient 41-100 F). If the user types an out-of-range value, it is reset to the min or max and a popup note says the old value and the reset value; serial test values still reject OOR with no TX. Every Firefly setpoint is also checked against 41-100 F; an out-of-range Firefly value is rejected and logged, not clamped.
 - Test gating: while a test or stop sequence runs (`mcpTestActive`, `mcpListening`, `listen500`, `heatTestRunning`, `stopping`), only Stop all tests stays enabled (plus Heat OFF while live heat runs on the 500k page). While the bridge is LIVE, all test buttons and Stop all tests are disabled and greyed out. When the bridge is stopped, they are enabled and back to normal color.
 - Bridge ON/OFF: Home, Bridge and both test pages use the same button labels and states: **GO LIVE** (green) when stopped, **STOP LIVE BRIDGE** (red) when LIVE, with the same STOP LIVE popup. Stop all tests is common on both test pages and sends no frame for non-heat tests.
 - **FORCE HEATER OFF** is an emergency button on the Bridge page, not a test. It is excluded from all test rules: it stays enabled while LIVE and during tests, and test gating never blocks it.
@@ -105,7 +107,7 @@ the Firefly command test, then evaluate all results.
 - Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK
   behavior, error frames, counters, and what to check if errors rise
-- `/settings` — AP SSID (saved to NVS); AP password is fixed in firmware and is never saved to NVS, returned by an API, or shown; Debug ON/OFF stacked
+- `/settings` — AP SSID (saved to NVS), Notify LED flash rate (0.1-5.0 s, default 0.5 s, saved in NVS `bridge`/`led_rate`), Debug ON/OFF stacked; AP password is fixed in firmware and is never saved to NVS, returned by an API, or shown
   vertically, saved to NVS, default ON, `Cache-Control: no-store`
 - `/debug` — Serial debug placeholder
 
@@ -151,6 +153,31 @@ After 30 seconds a new Firefly HEAT is a brand-new attempt with a full new
 4 minute start window. Manual heat tests keep the 90 second rule and the
 test fault lockout. Code: `sendFireflyHeatOff()`, `failLiveHeatRequest()`,
 `serviceLiveHeatFailure()`. Full text: `BRIDGE_RULES.md` Rule 21.
+
+## Notify LED (Rule 22)
+
+ESP32-S3 `GPIO 2` is `notify_pin`. Wire: GPIO 2 -> 330 Ω resistor -> red LED
+anode (long leg); LED cathode (short leg) -> GND. Active HIGH, about 4 mA.
+
+- No error blink: solid ON when LIVE is healthy; one 200 ms flash every 10 s
+  when idle, passive, waiting, or in fault lockout.
+- Error blink: flash rate is set on the Settings page (seconds per blink,
+  default 0.5 s, range 0.1-5.0 s, saved in NVS `bridge`/`led_rate`). One
+  blink is half the rate ON and half OFF (250 ms each at default). One current
+  error: gap of 2x the rate (1 s at default) then repeat. More than one
+  current error (logged this boot): codes flash in the order first logged,
+  oldest first, with a gap of 6x the rate (3 s at default = 3x normal) between
+  codes; the full sequence repeats until `ERRLOG_CLEAR` or reboot.
+  Codes 1-9 are the old table (1 range, 2 other, 3 heater fault or
+  start fail, 4 250k loss, 5 500k issue, 6 test room lost, 7 250k no frames,
+  8 room timeout, 9 thermostat timeout). New codes: 10 MCP2515 init failed,
+  11 MCP2515 bus error, 12 MCP2515 RX overflow, 13 TWAI 500k init failed,
+  14 TWAI 500k reset failed, 15 Wi-Fi AP failed, 16 ESP32 low heap, 17 ESP32
+  abnormal reset.
+- New error ids 16-23 and hooks are listed in `BRIDGE_RULES.md` Rule 20/22.
+  Serial `STATUS` field is `notifyBlinks=` (was `faultLedBlinks=`).
+- Wiring: `fireflybridge/WIRING_ESP32C3_TWAI_MCP2515.md` section 2c. LED
+  meanings in plain words: `USER_GUIDE.md` section "Notify LED".
 
 ## 250k Listen Buttons (test-250k page + serial)
 
@@ -282,11 +309,10 @@ see the last raw EFLG byte. RX overflows are counted separately.
   fixed heat tests are not tested on the real heater or Firefly yet. The
   Firefly test tool is not on COM5 now; it is not on C3. Live CAN traffic,
   real DGN decode, LIVE follow behavior, the 500k ACK-present case and the
-  90 s safety stop are not tested yet. The 2026-12-26 plan: flash latest Buffy-bridge, test the 500k
-  bus and a good heat test button result (`SERIAL_BUS_TEST_PLAN.md` Stages
-  0-3), then flash and run the Firefly 250k command test
-  (`FireflyControlTest/FIREFLY_CONTROL_TEST_NOTES.md`), then evaluate all
-  results. See `COMPUTER_TRANSFER_BUFFY.md`.
+  90 s safety stop are not tested yet. Next step: real-heater tests
+  (`SERIAL_BUS_TEST_PLAN.md`, `BRIDGE_RULES.md` TODO 1-2) and the remaining
+  Firefly tests. The working tree also has unflashed review fixes 2-5 (see
+  `COMPUTER_TRANSFER_BUFFY.md`).
 
 ## Git
 

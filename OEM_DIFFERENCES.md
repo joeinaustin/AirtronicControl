@@ -18,9 +18,11 @@ Sources:
 
 Status note: "Applied in code" below means the change is in the current
 source. Rule 21 (LIVE heater failure -> Firefly heat OFF) and the fixed 500k
-heat tests (2026-12-25, commit `36f2701`) are built for S3 and C3. The S3 build
-was flashed to COM5 on 2026-12-25 (upload and hash verify passed, boot log OK);
-C3 is not flashed. Not tested on the live bus yet.
+heat tests (2026-12-25, commit `36f2701`) are built for S3 and C3. The later S3
+build at commit `1b719dc` (with unlimited `listen500`) was flashed to COM5 on
+2026-12-25 (upload and hash verify passed, boot log OK); C3 is not flashed.
+The working tree also has unflashed review fixes 2-5 (see
+`COMPUTER_TRANSFER_BUFFY.md`). Not tested on the live bus yet.
 
 Why this file changed on 2026-12-25: new C9 for Rule 21 LIVE heater failure ->
 Firefly heat OFF (flashed to S3 COM5 2026-12-25 in `36f2701`); C5 updated to separate LIVE fault

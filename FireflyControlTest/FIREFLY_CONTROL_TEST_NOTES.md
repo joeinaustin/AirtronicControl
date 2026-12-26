@@ -2,7 +2,7 @@
 
 Date: 2026-12-25
 Status: Flashed to ESP32-S3 on COM5 on 2026-12-25 (upload PASS, hash verify PASS, hard reset done). Tests were run on 2026-12-25; results are in sections 6 and 7. T-1b `paneloff` is confirmed and is now used by Buffy-bridge Rule 21 to turn Firefly heat OFF after a LIVE heater failure. Other Firefly commands (standard `on`/`off`/`temp`, `furnace off`) are not used by the bridge.
-2026-12-26 plan (user): first flash latest Buffy-bridge and test the 500k bus plus a good heat test button result. Then flash this test tool with user approval, run the listen test first, then ON/OFF, setpoint, out-of-range reset, and furnace tests while the user checks the Firefly UI. Record results in sections 6 and 7. Evaluate all results together after that. Do not change bridge safety logic until the tests are confirmed.
+2026-12-26 status: Buffy-bridge was flashed to the S3 on COM5 at commit `1b719dc` on 2026-12-25. A good real-heater heat test result is still pending. This test tool was flashed and run on 2026-12-25 (listen passed; panel-style OFF T-1b passed; standard ON/OFF/setpoint and `inst 129 + on` failed or changed mode; T-6 Furnace OFF pending). Buffy-bridge is back on the S3 now. Evaluate results together; do not change bridge safety logic until real tests are confirmed.
 
 Why this order and design: this test sketch replaces Buffy-bridge on the ESP32-S3 and transmits on the Firefly bus, so the bridge 500k side and heat test are checked first on the latest firmware. Here, MCP2515 NORMAL mode is required to transmit and for filters to work; source address `0x9B` keeps test frames apart from the Firefly panel's `0x9F`; the six-DGN filter stops RX buffer overflow; each command prints TX/RX and a 15 s mode/setpoint check so the user can compare the Firefly screen with the serial lines. The first `listen` check proves the 250k bus and MCP2515 work before any test frame is sent.
 
@@ -314,6 +314,7 @@ Append one short entry per command and observation during the live session.
 - T-6 `furnace off` is still not run. Panel-style ON and panel-style setpoint
   commands are still not available in the test tool.
 - Flash Buffy-bridge back to the ESP32-S3 (ask the user first). The Rule 21
-  S3 build `36f2701` (Rule 21 + fixed 500k heat tests) was flashed to COM5 on
-  2026-12-25; C3 is compiled only and not flashed.
+  S3 holds Buffy-bridge `1b719dc` (flashed to COM5 on 2026-12-25); the
+  working tree has unflashed review fixes 2-5. C3 is compiled only and not
+  flashed.
 - Update `COMPUTER_TRANSFER_BUFFY.md` before any push.

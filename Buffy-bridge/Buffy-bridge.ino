@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <driver/twai.h>
+#include <esp_system.h>
 #include <mcp2515.h>
 
 // Forward declarations for PROGMEM HTML pages (defined near end of file)
@@ -120,6 +121,8 @@ constexpr uint32_t SETPOINT_SETTLE_MS = 30000UL;
 constexpr uint32_t OFF_SETTLE_MS = 15000UL;      // Firefly OFF settle before OFF
 constexpr uint16_t TEST_SETPOINT_MIN_F = 41;     // OEM controller range (user-confirmed)
 constexpr uint16_t TEST_SETPOINT_MAX_F = 100;
+constexpr uint16_t TEST_AMBIENT_MIN_F = 41;      // same OEM controller range for fake ambient
+constexpr uint16_t TEST_AMBIENT_MAX_F = 100;
 constexpr uint32_t MIN_OFF_DWELL_MS = 12000UL;
 constexpr uint32_t MIN_CONTROL_INTERVAL_MS = 15000UL;
 constexpr uint32_t RATE_WINDOW_MS = 60000UL;
@@ -303,6 +306,13 @@ static constexpr char PREFS_KEY_SSID[] = "ap_ssid";
 // NVS key "ap_pass" from older firmware is removed on boot. Never written again.
 static constexpr char PREFS_KEY_LIVE[] = "live";
 static constexpr char PREFS_KEY_DEBUG[] = "debug";
+static constexpr char PREFS_KEY_NOTIFY_RATE[] = "led_rate"; // notify LED rate, ms per blink cycle
+
+// Notify LED flash rate (seconds per blink cycle; saved in NVS). Default 0.5 s.
+constexpr uint16_t NOTIFY_RATE_DEFAULT_MS = 500;
+constexpr uint16_t NOTIFY_RATE_MIN_MS = 100;
+constexpr uint16_t NOTIFY_RATE_MAX_MS = 5000;
+static uint16_t g_notifyRateMs = NOTIFY_RATE_DEFAULT_MS;
 
 // Bridge state
 enum class BridgePhase : uint8_t {
@@ -351,6 +361,10 @@ static char g_issue500Msg[80] = "";
 static uint32_t g_lastMcpRetryMs = 0;
 static uint32_t g_lastTwaiRetryMs = 0;
 static uint32_t g_liveStartMs = 0;   // LIVE start time; gives the 250k side 5 s for first frames
+// One-shot LIVE timeout logs: log once when a problem starts, reset when it clears.
+static bool g_loggedRoomGrace = false;
+static bool g_loggedRoomTimeout = false;
+static bool g_loggedThermostatTimeout = false;
 
 // Heater quiet / wake / force-OFF state.
 static uint32_t g_lastHeaterFrameMs = 0;  // last 0x625 or 0x2C4 frame
@@ -589,6 +603,11 @@ bool setpointInRange(int spF) {
          spF <= static_cast<int>(TEST_SETPOINT_MAX_F);
 }
 
+bool ambientInRange(int ambF) {
+  return ambF >= static_cast<int>(TEST_AMBIENT_MIN_F) &&
+         ambF <= static_cast<int>(TEST_AMBIENT_MAX_F);
+}
+
 uint16_t celsiusToClampedFahrenheit(float tempC) {
   long f = lroundf((tempC * 9.0f / 5.0f) + 32.0f);
   if (f < 45L) f = 45L;
@@ -680,11 +699,23 @@ void loadLiveState() {
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) return;
   g_liveMode = g_prefs.getBool(PREFS_KEY_LIVE, false);
   g_debugMode = g_prefs.getBool(PREFS_KEY_DEBUG, true);
+  g_notifyRateMs = g_prefs.getUShort(PREFS_KEY_NOTIFY_RATE, NOTIFY_RATE_DEFAULT_MS);
   g_prefs.end();
+  if (g_notifyRateMs < NOTIFY_RATE_MIN_MS || g_notifyRateMs > NOTIFY_RATE_MAX_MS) {
+    g_notifyRateMs = NOTIFY_RATE_DEFAULT_MS;
+  }
   if (g_liveMode) {
     g_phase = BridgePhase::LIVE;
     Serial.println("[NVS] Restored LIVE bridge state.");
   }
+}
+
+bool saveNotifyRateMs(uint16_t ms) {
+  if (ms < NOTIFY_RATE_MIN_MS || ms > NOTIFY_RATE_MAX_MS) return false;
+  if (!g_prefs.begin(PREFS_NAMESPACE, false)) return false;
+  g_prefs.putUShort(PREFS_KEY_NOTIFY_RATE, ms);
+  g_prefs.end();
+  return true;
 }
 
 // ============================================================================
@@ -706,11 +737,20 @@ enum ErrorLogId : uint16_t {
   ERR_THERMOSTAT_TIMEOUT = 13,
   ERR_HEATER_START_FAIL = 14,
   ERR_FF_HEAT_OFF = 15,
+  ERR_MCP_INIT = 16,
+  ERR_MCP_BUS = 17,
+  ERR_MCP_OVR = 18,
+  ERR_TWAI_INIT = 19,
+  ERR_TWAI_RESET = 20,
+  ERR_WIFI_AP = 21,
+  ERR_LOW_HEAP = 22,
+  ERR_ESP_RESET = 23,
 };
 constexpr size_t ERR_LOG_MAX = 100;
 constexpr size_t ERR_DETAIL_MAX = 24;
 constexpr uint16_t ERR_LOG_MAGIC = 0xE109;
 constexpr uint32_t ERR_RATE_LIMIT_MS = 60000UL; // same id updates at most once per minute
+constexpr uint16_t ERR_ID_RATE_MAX = 32; // ids 0..31 have a rate-limit slot
 struct ErrorLogEntry {
   uint16_t id;
   uint16_t count;
@@ -731,7 +771,7 @@ static ErrorLogEntry g_errLog[ERR_LOG_MAX];
 static ErrorLogBlob g_errBlob;
 static size_t g_errLogCount = 0;
 static uint16_t g_errBoot = 0;
-static uint32_t g_errLastCallMs[16] = {0};
+static uint32_t g_errLastCallMs[ERR_ID_RATE_MAX] = {0};
 static Preferences g_errPrefs;
 
 const char* errorLogName(uint16_t id) {
@@ -751,6 +791,14 @@ const char* errorLogName(uint16_t id) {
     case ERR_THERMOSTAT_TIMEOUT: return "Mode/setpoint timeout, heat off";
     case ERR_HEATER_START_FAIL: return "Heater failed to start, FF off";
     case ERR_FF_HEAT_OFF:     return "Firefly heat set OFF (heater fail)";
+    case ERR_MCP_INIT:        return "MCP2515 init failed";
+    case ERR_MCP_BUS:         return "MCP2515 bus error";
+    case ERR_MCP_OVR:         return "MCP2515 RX overflow";
+    case ERR_TWAI_INIT:       return "TWAI 500k init failed";
+    case ERR_TWAI_RESET:      return "TWAI 500k reset failed";
+    case ERR_WIFI_AP:         return "WiFi AP failed";
+    case ERR_LOW_HEAP:        return "ESP32 low memory";
+    case ERR_ESP_RESET:       return "ESP32 abnormal reset";
   }
   return "Unknown";
 }
@@ -788,7 +836,8 @@ void errorLogBegin() {
                 static_cast<unsigned>(g_errLogCount), static_cast<unsigned>(g_errBoot));
 }
 
-void faultLedNote(uint16_t id);
+void notifyNote(uint16_t id);
+void addErrorId(uint16_t id, const char* message);
 
 // Same error id within 60 s is ignored (rate limit). A repeat in the same boot
 // bumps count and last time on that boot's entry. A repeat in a later boot
@@ -796,9 +845,9 @@ void faultLedNote(uint16_t id);
 // The log is saved only when an entry really changes.
 bool logError(uint16_t id, const char* detail) {
   const uint32_t nowMs = millis();
-  if (id < 16 && g_errLastCallMs[id] != 0 &&
+  if (id < ERR_ID_RATE_MAX && g_errLastCallMs[id] != 0 &&
       (nowMs - g_errLastCallMs[id]) < ERR_RATE_LIMIT_MS) return false;
-  if (id < 16) g_errLastCallMs[id] = nowMs;
+  if (id < ERR_ID_RATE_MAX) g_errLastCallMs[id] = nowMs;
   const uint32_t nowS = nowMs / 1000UL + 1; // 1-based uptime seconds within this boot
   const char* detailStr = detail != nullptr ? detail : "";
   ErrorLogEntry* found = nullptr;
@@ -835,92 +884,182 @@ bool logError(uint16_t id, const char* detail) {
     changed = true;
   }
   if (changed) errorLogSave();
-  faultLedNote(id);  // LED stub: called for every logged error even if unchanged
+  notifyNote(id);  // notify LED: called for every logged error even if unchanged
   Serial.printf("[ERRLOG] %s x%u (boot %u +%lus): %s\n", errorLogName(id),
                 static_cast<unsigned>(cnt), static_cast<unsigned>(g_errBoot),
                 static_cast<unsigned long>(nowS - 1), detailStr);
   return true;
 }
 
-// Fault LED stub. The user will add an LED on a GPIO later. Each error type
-// has a blink count. The pattern repeats until the error log is cleared
-// (ERRLOG_CLEAR) or the board reboots. TODO: set FAULT_LED_PIN to the real GPIO.
-constexpr int8_t FAULT_LED_PIN = -1;  // TODO: set the GPIO for the fault LED
-static uint8_t g_faultLedErrorId = 0;
-static uint8_t g_faultLedBlinks = 0;
-static uint8_t g_faultLedStep = 0;
-static uint32_t g_faultLedStepMs = 0;
-static bool g_faultLedState = false;
+// Notify LED on notify_pin (GPIO 2 on the ESP32-S3; active-high LED with a
+// 330 ohm resistor to GND). Each error type has a blink count. Current errors
+// (logged in this boot) are flashed in order, oldest first. A blink cycle is
+// 2 x half-rate (ON then OFF), or g_notifyRateMs total (default 0.5 s, set on
+// the Settings page). With one error the gap is 2 x rate (1 s at default).
+// With more than one error the gap is 6 x rate (3 s at default = 3x normal).
+// The sequence repeats until ERRLOG_CLEAR or reboot. No active blink: solid
+// when LIVE is healthy, otherwise one short flash every 10 s.
+constexpr int8_t notify_pin = 2;
+constexpr uint8_t NOTIFY_SEQ_MAX = 24;
+constexpr uint8_t NOTIFY_GAP_FACTOR = 2;        // 2 x rate = 1.0 s at default
+constexpr uint8_t NOTIFY_MULTI_GAP_FACTOR = 6;  // 6 x rate = 3.0 s = 3x normal
+static uint8_t g_notifySeq[NOTIFY_SEQ_MAX] = {0};
+static uint8_t g_notifySeqLen = 0;
+static uint8_t g_notifySeqIdx = 0;
+static uint8_t g_notifyBlinks = 0;
+static uint8_t g_notifyBlinkNo = 0;
+static uint8_t g_notifyPhase = 0;  // 0=gap, 1=LED on, 2=off between blinks
+static uint32_t g_notifyStepMs = 0;
+static uint32_t g_notifyGapMs = 0;
+static bool g_notifyState = false;
 
-uint8_t errorBlinkCount(uint16_t id) {
+uint8_t notifyBlinkCount(uint16_t id) {
   switch (id) {
     case ERR_SETPOINT_RANGE: return 1;
     case ERR_OTHER: return 2;
     case ERR_HEATER_FAULT: return 3;
+    case ERR_HEATER_START_FAIL: return 3;
     case ERR_250K_LOST: return 4;
     case ERR_500K_ISSUE: return 5;
     case ERR_TEST_ROOM_LOST: return 6;
     case ERR_250K_NO_FRAMES: return 7;
     case ERR_ROOM_TIMEOUT: return 8;
     case ERR_THERMOSTAT_TIMEOUT: return 9;
-    case ERR_HEATER_START_FAIL: return 3;
+    case ERR_MCP_INIT: return 10;
+    case ERR_MCP_BUS: return 11;
+    case ERR_MCP_OVR: return 12;
+    case ERR_TWAI_INIT: return 13;
+    case ERR_TWAI_RESET: return 14;
+    case ERR_WIFI_AP: return 15;
+    case ERR_LOW_HEAP: return 16;
+    case ERR_ESP_RESET: return 17;
     default: return 0;  // info/recovery entries do not blink
   }
 }
 
-void faultLedNote(uint16_t id) {
-  const uint8_t n = errorBlinkCount(id);
-  if (n == 0) return;
-  g_faultLedErrorId = static_cast<uint8_t>(id);
-  g_faultLedBlinks = n;
-  g_faultLedStep = 0;
-  g_faultLedStepMs = millis();
-  g_faultLedState = false;
-  if (FAULT_LED_PIN >= 0) { pinMode(FAULT_LED_PIN, OUTPUT); digitalWrite(FAULT_LED_PIN, LOW); }
+void notifyWrite(bool on) {
+  g_notifyState = on;
+  digitalWrite(notify_pin, on ? HIGH : LOW);
 }
 
-void faultLedClear() {
-  g_faultLedErrorId = 0;
-  g_faultLedBlinks = 0;
-  g_faultLedStep = 0;
-  g_faultLedState = false;
-  if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, LOW);
+// Build the blink-code list from current-boot error log entries, in the order
+// they were first logged. Same blink code is kept once.
+void notifyBuildSequence() {
+  g_notifySeqLen = 0;
+  for (size_t i = 0; i < g_errLogCount && g_notifySeqLen < NOTIFY_SEQ_MAX; ++i) {
+    const ErrorLogEntry& e = g_errLog[i];
+    if (e.boot != g_errBoot) continue;
+    const uint8_t n = notifyBlinkCount(e.id);
+    if (n == 0) continue;
+    bool dup = false;
+    for (uint8_t j = 0; j < g_notifySeqLen; ++j) {
+      if (g_notifySeq[j] == n) { dup = true; break; }
+    }
+    if (!dup) g_notifySeq[g_notifySeqLen++] = n;
+  }
 }
 
-void faultLedService(uint32_t now) {
-  if (g_faultLedBlinks == 0) {
+void notifyStartCode() {
+  g_notifyBlinks = g_notifySeq[g_notifySeqIdx];
+  g_notifyBlinkNo = 0;
+  g_notifyPhase = 1;
+  g_notifyStepMs = millis();
+  notifyWrite(true);
+}
+
+void notifyNote(uint16_t id) {
+  if (notifyBlinkCount(id) == 0) return;
+  notifyBuildSequence();
+  if (g_notifySeqLen == 0) return;
+  g_notifySeqIdx = 0;
+  notifyStartCode();
+}
+
+void notifyClear() {
+  g_notifySeqLen = 0;
+  g_notifySeqIdx = 0;
+  g_notifyBlinks = 0;
+  g_notifyBlinkNo = 0;
+  g_notifyPhase = 0;
+  g_notifyGapMs = 0;
+  notifyWrite(false);
+}
+
+void notifyService(uint32_t now) {
+  if (g_notifySeqLen == 0) {
     // No active fault blink. Solid when LIVE and healthy; otherwise one short
     // flash every 10 s (bridge off / passive / waiting / fault lockout).
     const bool healthyLive = g_liveMode && phase == Phase::Running &&
                              !g_heaterFaultLockout && !g_liveHold &&
                              !g_issue250 && !g_issue500 && !g_forceOffActive;
     if (healthyLive) {
-      g_faultLedState = true;
-      if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, HIGH);
+      notifyWrite(true);
     } else {
       constexpr uint32_t OFF_PULSE_MS = 200;
       constexpr uint32_t OFF_PERIOD_MS = 10000;
-      g_faultLedState = ((now % OFF_PERIOD_MS) < OFF_PULSE_MS);
-      if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, g_faultLedState ? HIGH : LOW);
+      const bool on = ((now % OFF_PERIOD_MS) < OFF_PULSE_MS);
+      if (on != g_notifyState) notifyWrite(on);
     }
     return;
   }
-  if (now - g_faultLedStepMs < 250) return;
-  g_faultLedStepMs = now;
-  const uint8_t onOffSteps = static_cast<uint8_t>(g_faultLedBlinks * 2);
-  const uint8_t totalSteps = static_cast<uint8_t>(onOffSteps + 4);  // 4 x 250 ms gap
-  if (g_faultLedStep >= totalSteps) g_faultLedStep = 0;
-  g_faultLedState = (g_faultLedStep < onOffSteps) && ((g_faultLedStep & 1) == 0);
-  g_faultLedStep++;
-  if (FAULT_LED_PIN >= 0) digitalWrite(FAULT_LED_PIN, g_faultLedState ? HIGH : LOW);
+  const uint32_t elapsed = now - g_notifyStepMs;
+  const uint32_t halfMs = g_notifyRateMs / 2;  // ON time and OFF time per blink
+  if (g_notifyPhase == 1) {
+    // LED is ON. Wait for the ON half of the blink.
+    if (elapsed < halfMs) return;
+    g_notifyBlinkNo++;
+    notifyWrite(false);
+    g_notifyStepMs = now;
+    if (g_notifyBlinkNo >= g_notifyBlinks) {
+      g_notifyPhase = 0;  // gap after this code
+      g_notifyGapMs = static_cast<uint32_t>(g_notifyRateMs) *
+                      (g_notifySeqLen > 1 ? NOTIFY_MULTI_GAP_FACTOR : NOTIFY_GAP_FACTOR);
+    } else {
+      g_notifyPhase = 2;  // OFF half between blinks
+    }
+  } else if (g_notifyPhase == 2) {
+    // LED is OFF between two blinks of the same code.
+    if (elapsed < halfMs) return;
+    notifyWrite(true);
+    g_notifyPhase = 1;
+    g_notifyStepMs = now;
+  } else {
+    // Gap after a code. With more than one error this is 3x the normal gap.
+    if (elapsed < g_notifyGapMs) return;
+    g_notifySeqIdx++;
+    if (g_notifySeqIdx >= g_notifySeqLen) g_notifySeqIdx = 0;
+    notifyStartCode();
+  }
+}
+
+// ESP32 low memory watch. Log once when free heap drops below 20 kB; re-arm
+// after it recovers above 30 kB.
+static bool g_lowHeapActive = false;
+static uint32_t g_lowHeapNextMs = 0;
+void serviceHeapCheck(uint32_t now) {
+  if (static_cast<int32_t>(now - g_lowHeapNextMs) < 0) return;
+  g_lowHeapNextMs = now + 5000UL;
+  const uint32_t freeHeap = ESP.getFreeHeap();
+  if (!g_lowHeapActive && freeHeap < 20480UL) {
+    g_lowHeapActive = true;
+    char detail[ERR_DETAIL_MAX];
+    snprintf(detail, sizeof(detail), "free heap %lu B", static_cast<unsigned long>(freeHeap));
+    logError(ERR_LOW_HEAP, detail);
+  } else if (g_lowHeapActive && freeHeap > 30720UL) {
+    g_lowHeapActive = false;
+  }
 }
 
 void applyApSettings() {
   // Disable modem sleep for a more reliable always-on softAP.
   WiFi.setSleep(false);
-  WiFi.softAP(g_ap_ssid, g_ap_pass, 1, 0, 4);
+  const bool apOk = WiFi.softAP(g_ap_ssid, g_ap_pass, 1, 0, 4);
+  const IPAddress apIp = WiFi.softAPIP();
+  if (!apOk || apIp == IPAddress(0, 0, 0, 0)) {
+    logError(ERR_WIFI_AP, apOk ? "softAP has no IP" : "softAP start failed");
+  }
   Serial.printf("[AP] SSID=%s URL=http://%s/\n",
-                g_ap_ssid, WiFi.softAPIP().toString().c_str());
+                g_ap_ssid, apIp.toString().c_str());
 }
 
 // ============================================================================
@@ -951,7 +1090,7 @@ bool twaiResetToIdle() {
     Serial.println("[TWAI] Reset to idle (500k normal, queues clear).");
   } else {
     Serial.println("[TWAI] Reset to idle FAILED.");
-    addError("TWAI reset failed");
+    addErrorId(ERR_TWAI_RESET, "TWAI reset failed");
   }
   return g_fireflyTwaiReady;
 }
@@ -1242,6 +1381,9 @@ void checkErrorFlags(uint32_t now) {
       g_mcpErrActive = true;
       Serial.printf("WARN: MCP2515 bus error flags=0x%02X (events=%lu); see /mcp-safety\n",
                     flags, static_cast<unsigned long>(g_mcpErrEvents));
+      char detail[ERR_DETAIL_MAX];
+      snprintf(detail, sizeof(detail), "EFLG=0x%02X", flags);
+      logError(ERR_MCP_BUS, detail);
     }
   } else {
     g_mcpErrActive = false;
@@ -1250,6 +1392,7 @@ void checkErrorFlags(uint32_t now) {
     rx_overflows++;
     can->clearRXnOVRFlags();
     Serial.printf("WARN: MCP2515 RX overflow (flags=0x%02X); frames were lost.\n", flags);
+    logError(ERR_MCP_OVR, "RX overflow");
   }
   if (flags & MCP2515::EFLG_TXBO) {
     Serial.printf("WARN: MCP2515 bus-off (flags=0x%02X).\n", flags);
@@ -2490,7 +2633,8 @@ void startPendingLive() {
     Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
   } else {
     mcpResetToIdle();
-    Serial.println("MCP2515 init failed on pending GO LIVE; LIVE will wait and retry.");
+          Serial.println("MCP2515 init failed on pending GO LIVE; LIVE will wait and retry.");
+    logError(ERR_MCP_INIT, "MCP2515 init failed");
   }
   twaiResetToIdle();
   g_simCoolingTest = false;
@@ -2552,9 +2696,9 @@ void printStatus() {
                 isCoolingActive(now) ? 1 : 0, g_simCoolingTest ? 1 : 0,
                 static_cast<unsigned long>(g_totalErrorCount),
                 static_cast<unsigned long>(g_lastErrRepeatCount));
-  Serial.printf("STATUS heaterState=0x%02X heaterFault=0x%02X fanConfirmed=%s faultLockout=%d faultLedBlinks=%u\n",
+  Serial.printf("STATUS heaterState=0x%02X heaterFault=0x%02X fanConfirmed=%s faultLockout=%d notifyBlinks=%u\n",
                 heater_state, heater_fault, fan_confirmed ? "yes" : "no",
-                g_heaterFaultLockout ? 1 : 0, static_cast<unsigned>(g_faultLedBlinks));
+                g_heaterFaultLockout ? 1 : 0, static_cast<unsigned>(g_notifyBlinks));
   auto ageText = [&](bool valid, uint32_t ts) -> long {
     if (!valid || ts == 0) return -1;
     return static_cast<long>(now - ts);
@@ -2833,6 +2977,9 @@ void serviceLiveIssues(uint32_t now) {
     g_live250NextTestMs = 0;
     g_live250AnySeen = false;
     g_250StopHeat = false;
+    g_loggedRoomGrace = false;
+    g_loggedRoomTimeout = false;
+    g_loggedThermostatTimeout = false;
     return;
   }
   if (g_forceOffActive) {
@@ -2879,7 +3026,6 @@ void serviceLiveIssues(uint32_t now) {
     if (g_live250AcceptAllActive) {
       mcpInitOn(*can, true);
       g_live250AcceptAllActive = false;
-      logError(ERR_250K_RESTORED, "Firefly frames back; filter restored");
     }
     g_live250NextTestMs = 0;
     g_live250AnySeen = false;
@@ -2925,16 +3071,36 @@ void serviceLiveIssues(uint32_t now) {
     }
   }
   // Last known room ambient value is used up to ROOM_TIMEOUT_MS, then heat off.
+  // Log once per outage (one-shot flags), not again every loop.
   if (g_fireflyRoomValid) {
     const uint32_t roomAge = now - g_fireflyRoomRxMs;
     if (roomAge > ROOM_STALE_MS && roomAge <= ROOM_TIMEOUT_MS) {
-      logError(ERR_ROOM_GRACE, "Room ambient old; using last value");
+      g_loggedRoomTimeout = false;
+      if (!g_loggedRoomGrace) {
+        g_loggedRoomGrace = true;
+        logError(ERR_ROOM_GRACE, "Room ambient old; using last value");
+      }
     } else if (roomAge > ROOM_TIMEOUT_MS) {
-      logError(ERR_ROOM_TIMEOUT, "Room ambient missing 60 s; heat off");
+      g_loggedRoomGrace = false;
+      if (!g_loggedRoomTimeout) {
+        g_loggedRoomTimeout = true;
+        logError(ERR_ROOM_TIMEOUT, "Room ambient missing 60 s; heat off");
+      }
+    } else {
+      g_loggedRoomGrace = false;
+      g_loggedRoomTimeout = false;
     }
+  } else {
+    g_loggedRoomGrace = false;
+    g_loggedRoomTimeout = false;
   }
   if (g_thermostatValid && (now - g_lastThermostatRxMs) > THERMOSTAT_STALE_MS) {
-    logError(ERR_THERMOSTAT_TIMEOUT, "Mode/setpoint missing 120 s; heat off");
+    if (!g_loggedThermostatTimeout) {
+      g_loggedThermostatTimeout = true;
+      logError(ERR_THERMOSTAT_TIMEOUT, "Mode/setpoint missing 120 s; heat off");
+    }
+  } else {
+    g_loggedThermostatTimeout = false;
   }
   // 500k side: retry TWAI install every 5 s if the driver is not ready.
   if (!g_fireflyTwaiReady && now - g_lastTwaiRetryMs >= 5000) {
@@ -2998,10 +3164,11 @@ void serviceLiveIssues(uint32_t now) {
     i500 = true;
     snprintf(m500, sizeof(m500), "Heater is locked idle after a power cut (fault value 4). Wait or power-cycle the heater.");
   }
-  // When the 250k Firefly bus comes back, delay HEAT for 30 s.
+  // When the 250k Firefly bus comes back, log it once and delay HEAT for 30 s.
   if (g_issue250 && !i250) {
     g_heatBlockUntilMs = now + HEAT_RETURN_DELAY_MS;
     g_liveOffSinceMs = now;
+    logError(ERR_250K_RESTORED, "Firefly frames back; heat delayed 30 s");
     Serial.println("[LIVE] 250k Firefly frames are back. HEAT delayed 30 s.");
   }
   const bool holdNow = hold500;
@@ -3513,9 +3680,9 @@ bool isBufferError(const char* message) {
          strstr(message, "buffer") != nullptr;
 }
 
-void addError(const char* message) {
+void addErrorId(uint16_t id, const char* message) {
   g_totalErrorCount++;
-  logError(ERR_OTHER, message);
+  logError(id, message);
   if (strcmp(message, g_lastErrText) == 0) {
     g_lastErrRepeatCount++;
     snprintf(g_lastActionMsg, sizeof(g_lastActionMsg),
@@ -3530,6 +3697,10 @@ void addError(const char* message) {
   g_lastErrRepeatCount = 1;
   Serial.printf("ERROR: %s\n", g_lastErrText);
   snprintf(g_lastActionMsg, sizeof(g_lastActionMsg), "ERR: %s", g_lastErrText);
+}
+
+void addError(const char* message) {
+  addErrorId(ERR_OTHER, message);
 }
 
 // ============================================================================
@@ -3786,7 +3957,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX; manual only)");
       Serial.println("HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX; HB500 is manual only)");
       Serial.println("BURST500            - Send one 87 ms 0x60D wake burst like OEM LIVE wake (TX)");
-      Serial.println("LISTEN500           - Listen to the 500k bus for 10 s, no TX, then show what was heard");
+      Serial.println("LISTEN500           - Listen to the 500k bus, no TX, until Stop all tests, then show what was heard");
       Serial.println("TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX; manual only)");
       Serial.println("SEND_OFF            - Queue 500k OFF command group (TX)");
       Serial.println("FORCE_OFF           - Start OFF-until-idle sequence (TX)");
@@ -3794,7 +3965,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)");
       Serial.println("OEM_HEAT [F] [AMB]  - OEM start heat: listen 2 s first, then OEM start sequence at F with fake ambient AMB (TX)");
       Serial.println("OEM_HEAT_FF [F]     - OEM heat with FF ambient: listen 2 s and check Firefly ambient; fails to start if none (TX)");
-      Serial.println("AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (40-110 F; no TX)");
+      Serial.println("AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (41-100 F; no TX)");
       Serial.println("TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)");
       Serial.println("SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)");
       Serial.println("GO LIVE / GOLIVE    - Start LIVE bridge (500k TX; tests disabled)");
@@ -3860,10 +4031,16 @@ void processBridgeCmd(const char* cmd, const char* source) {
     check("LIVE heater lost timeout 4 min", LIVE_HEATER_LOST_TIMEOUT_MS == 240000UL);
     check("FF heat OFF retry 30s", FF_HEAT_OFF_RETRY_MS == 30000UL);
     bool allErrNames = true;
-    for (uint16_t id = 1; id <= 15; ++id) {
+    for (uint16_t id = 1; id <= 23; ++id) {
       if (strcmp(errorLogName(id), "Unknown") == 0) allErrNames = false;
     }
-    check("error names set 1-15", allErrNames);
+    check("error names set 1-23", allErrNames);
+    check("notify_pin GPIO 2", notify_pin == 2);
+    check("notify blink codes 1-17", notifyBlinkCount(ERR_SETPOINT_RANGE) == 1 &&
+          notifyBlinkCount(ERR_MCP_INIT) == 10 && notifyBlinkCount(ERR_ESP_RESET) == 17 &&
+          notifyBlinkCount(ERR_FF_HEAT_OFF) == 0);
+    check("notify rate default 0.5s", NOTIFY_RATE_DEFAULT_MS == 500 && NOTIFY_RATE_MIN_MS == 100 && NOTIFY_RATE_MAX_MS == 5000);
+    check("notify multi gap 3x", NOTIFY_MULTI_GAP_FACTOR == NOTIFY_GAP_FACTOR * 3);
     Serial.printf("[SELFTEST] SUMMARY pass=%u fail=%u\n", static_cast<unsigned>(pass), static_cast<unsigned>(fail));
     serialPrint(fail == 0 ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
@@ -3893,7 +4070,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     memset(g_errLog, 0, sizeof(g_errLog));
     memset(g_errLastCallMs, 0, sizeof(g_errLastCallMs));
     errorLogSave();
-    faultLedClear();
+    notifyClear();
     serialPrint("[ERRLOG] Cleared.");
     serialPrint("[SERIAL] ok=1");
     return;
@@ -4038,6 +4215,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
         // init is retried every 5 s while LIVE waits.
         mcpResetToIdle();
         Serial.println("MCP2515 init failed on GO LIVE; LIVE will wait and retry.");
+        logError(ERR_MCP_INIT, "MCP2515 init failed");
       }
       twaiResetToIdle();
     }
@@ -4484,8 +4662,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[FAKE AMBIENT] OFF; using Firefly ambient.");
     } else {
       int ambF = cmdArgs.toInt();
-      if (ambF < 40) ambF = 40;
-      if (ambF > 110) ambF = 110;
+      if (!ambientInRange(ambF)) {
+        serialPrintf("[FAKE AMBIENT] Blocked: ambient %d F is outside the OEM controller range 41-100 F.", ambF);
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
       g_fakeAmbientF = static_cast<uint16_t>(ambF);
       g_fakeAmbientActive = true;
       serialPrintf("[FAKE AMBIENT] Set %u F (heater room word %u).", static_cast<unsigned>(g_fakeAmbientF),
@@ -4522,8 +4703,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     if (ambArg.length() > 0) {
       int ambF = ambArg.toInt();
-      if (ambF < 40) ambF = 40;
-      if (ambF > 110) ambF = 110;
+      if (!ambientInRange(ambF)) {
+        char emsg[ERR_DETAIL_MAX];
+        snprintf(emsg, sizeof(emsg), "Test ambient %d F is outside the OEM controller range 41-100 F.", ambF);
+        setTestResult("test_heat", false, "%s", emsg);
+        serialPrintf("[TEST HEAT] Blocked: %s", emsg);
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
       g_fakeAmbientF = static_cast<uint16_t>(ambF);
       g_fakeAmbientActive = true;
     }
@@ -4585,8 +4772,14 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     if (ambArg.length() > 0) {
       int ambF = ambArg.toInt();
-      if (ambF < 40) ambF = 40;
-      if (ambF > 110) ambF = 110;
+      if (!ambientInRange(ambF)) {
+        char emsg[ERR_DETAIL_MAX];
+        snprintf(emsg, sizeof(emsg), "Test ambient %d F is outside the OEM controller range 41-100 F.", ambF);
+        setTestResult("oem_heat", false, "%s", emsg);
+        serialPrintf("[OEM HEAT] Blocked: %s", emsg);
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
       g_fakeAmbientF = static_cast<uint16_t>(ambF);
       g_fakeAmbientActive = true;
     }
@@ -4645,6 +4838,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     pinMode(CAN_INT_PIN, INPUT_PULLUP);
     SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
     if (!mcpInitAny(true)) {
+      logError(ERR_MCP_INIT, "MCP2515 init failed");
       const char* emsg = "OEM heat with FF ambient did not start: MCP2515 init failed, so no Firefly ambient is available.";
       Serial.printf("[OEM HEAT FF] FAIL: %s\n", emsg);
       snprintf(g_testWarnMsg, sizeof(g_testWarnMsg), "%s", emsg);
@@ -4908,7 +5102,8 @@ void handleSettings() {
   jsonEscapeString(g_ap_ssid, ssidEsc, sizeof(ssidEsc));
   char json[256];
   snprintf(json, sizeof(json),
-           "{\"ssid\":\"%s\",\"msg\":\"AP settings\"}", ssidEsc);
+           "{\"ssid\":\"%s\",\"ledRate\":%.1f,\"msg\":\"Settings\"}",
+           ssidEsc, static_cast<double>(g_notifyRateMs) / 1000.0);
   server.send(200, "application/json", json);
 }
 
@@ -4938,15 +5133,47 @@ void handleSettingsSave() {
       return;
     }
   }
+  uint16_t newRateMs = g_notifyRateMs;
+  if (server.hasArg("notifyRate")) {
+    String rs = server.arg("notifyRate");
+    rs.trim();
+    bool numeric = rs.length() > 0;
+    uint8_t dots = 0;
+    for (size_t i = 0; i < rs.length(); ++i) {
+      const char c = rs[i];
+      if (c >= '0' && c <= '9') continue;
+      if (c == '.' && dots == 0) { dots++; continue; }
+      numeric = false;
+      break;
+    }
+    const float sec = numeric ? rs.toFloat() : 0.0f;
+    if (!numeric || sec < 0.1f || sec > 5.0f) {
+      server.send(400, "text/plain", "Flash rate must be 0.1 to 5.0 seconds");
+      return;
+    }
+    // Store in 0.1 s steps so the display stays exact.
+    newRateMs = static_cast<uint16_t>(lroundf(sec * 10.0f) * 100);
+    if (newRateMs < NOTIFY_RATE_MIN_MS) newRateMs = NOTIFY_RATE_MIN_MS;
+    if (newRateMs > NOTIFY_RATE_MAX_MS) newRateMs = NOTIFY_RATE_MAX_MS;
+    if (!saveNotifyRateMs(newRateMs)) {
+      server.send(500, "text/plain", "NVS save failed");
+      return;
+    }
+    g_notifyRateMs = newRateMs;
+  }
+  char oldSsid[33];
+  snprintf(oldSsid, sizeof(oldSsid), "%s", g_ap_ssid);
   if (!saveApSsid(ssid.c_str())) {
     server.send(500, "text/plain", "NVS save failed");
     return;
   }
   server.send(200, "text/plain", "OK");
-  // Changing the SSID disconnects clients; defer until the current response
-  // has had time to leave the device.
-  g_apReconfigurePending = true;
-  g_apReconfigureAtMs = millis() + AP_RECONFIGURE_DELAY_MS;
+  if (strcmp(oldSsid, ssid.c_str()) != 0) {
+    // Changing the SSID disconnects clients; defer until the current response
+    // has had time to leave the device.
+    g_apReconfigurePending = true;
+    g_apReconfigureAtMs = millis() + AP_RECONFIGURE_DELAY_MS;
+  }
 }
 
 void handleSettingsReset() {
@@ -6376,7 +6603,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
     <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatSetpointF',1)" title="Increase setpoint">▲</button>
     <span style="font-size:13px;color:#d1d5db">Fake ambient °F</span>
     <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatAmbientF',-1)" title="Decrease fake ambient">▼</button>
-    <input type="number" id="heatAmbientF" min="40" max="110" value="65" style="width:70px" title="Fake ambient temp for the heat test (40-110 F)">
+    <input type="number" id="heatAmbientF" min="41" max="100" value="65" style="width:70px" title="Fake ambient temp for the heat test (OEM controller range 41-100 F)">
     <button type="button" class="btn-sec" style="width:auto;min-width:36px;padding:8px 10px;margin:0" onclick="stepTemp('heatAmbientF',1)" title="Increase fake ambient">▲</button>
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
     <button class="btn-red" onclick="act('oem_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">OEM start heat</button>
@@ -6690,6 +6917,9 @@ a:hover{text-decoration:underline}
     <input id="ssid" name="ssid" maxlength="32" required>
     <label>AP Password</label>
     <p>AP password is fixed in firmware for safety. It is never saved in settings, shown here, or changed from this page.</p>
+    <label>Notify LED flash rate (seconds per blink)</label>
+    <input id="notifyRate" name="notifyRate" type="number" min="0.1" max="5" step="0.1" value="0.5" required>
+    <p>Default 0.5 s. Range 0.1 to 5.0 s. The error blink gap is 2x this rate (6x with more than one error).</p>
     <p class="warn">Changing the AP name will disconnect this page. Reconnect to the new network and reopen the bridge URL after saving.</p>
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
       <button class="btn-pri" type="submit">Save & Apply</button>
@@ -6715,6 +6945,7 @@ async function postCmd(cmd){
   } catch(e) { return {ok:false, msg:'Request failed: ' + e}; }
 }
 let dbgOn = false;
+let currentSsid = '';
 function renderDebugButton(){
   const b = document.getElementById('dbgToggle');
   if(!b) return;
@@ -6756,18 +6987,32 @@ async function resetAp(){
 async function load(){
   const r = await fetch('/api/settings');
   const j = await r.json();
-  document.getElementById('ssid').value = j.ssid || '';
+  currentSsid = j.ssid || '';
+  document.getElementById('ssid').value = currentSsid;
+  if (j.ledRate !== undefined) {
+    document.getElementById('notifyRate').value = Number(j.ledRate).toFixed(1);
+  }
   loadDebug();
 }
 document.getElementById('settingsForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
   const ssid = document.getElementById('ssid').value;
+  const notifyRate = document.getElementById('notifyRate').value;
   const form = new FormData();
   form.append('ssid', ssid);
+  form.append('notifyRate', notifyRate);
   try{
     const r = await fetch('/settings/save', {method:'POST', body:form});
     const t = await r.text();
-    if(r.ok){ showMsg(true, 'Saved. Reconnect to AP "' + ssid + '" and reload.'); setTimeout(()=>location.href='/', 1500); }
+    if(r.ok){
+      if(ssid !== currentSsid){
+        showMsg(true, 'Saved. Reconnect to AP "' + ssid + '" and reload.');
+        setTimeout(()=>location.href='/', 1500);
+      } else {
+        currentSsid = ssid;
+        showMsg(true, 'Saved. LED flash rate is ' + Number(notifyRate).toFixed(1) + ' s.');
+      }
+    }
     else { showMsg(false, 'Save failed: ' + t); }
   }catch(e){ showMsg(false, 'Save failed: ' + e); }
 });
@@ -6987,16 +7232,32 @@ refresh();
 // ============================================================================
 // setup & loop
 // ============================================================================
+void logAbnormalResetReason() {
+  const char* name = nullptr;
+  switch (esp_reset_reason()) {
+    case ESP_RST_PANIC: name = "panic"; break;
+    case ESP_RST_INT_WDT: name = "interrupt watchdog"; break;
+    case ESP_RST_TASK_WDT: name = "task watchdog"; break;
+    case ESP_RST_WDT: name = "watchdog"; break;
+    case ESP_RST_BROWNOUT: name = "brownout"; break;
+    default: return;  // power-on, external, software, deep sleep are normal
+  }
+  logError(ERR_ESP_RESET, name);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(1000);
   boot_ms = millis();
   Serial.println("Kilo-Bridge starting...");
   Serial.println("KILOVER v6 buffy-normal-mode-filter+real-dgn+decode");
+  pinMode(notify_pin, OUTPUT);
+  digitalWrite(notify_pin, LOW);
 
   loadApSettings();
   loadLiveState();
   errorLogBegin();
+  logAbnormalResetReason();
 
   // Bring the AP up before CAN initialization so it is available during
   // lengthy MCP2515/TWAI startup diagnostics and recovery attempts.
@@ -7022,7 +7283,7 @@ void setup() {
                     readMcp2515Register(0x0E, 10000000));
       Serial.println("Check 5V rail, OE/level-shifter enable, SPI wiring, CS idle high, RESET not held low.");
       Serial.println("TXS0108E: start at 100kHz; if only low speed works, keep the default and shorten wires.");
-      addError("MCP2515 init failed");
+      addErrorId(ERR_MCP_INIT, "MCP2515 init failed");
     } else {
       Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
     }
@@ -7030,7 +7291,7 @@ void setup() {
 
   // --- TWAI: 500k heater bus, normal mode ---
   g_fireflyTwaiReady = initFireflyTwai();
-  if (!g_fireflyTwaiReady) addError("TWAI (500k heater) initialization failed");
+  if (!g_fireflyTwaiReady) addErrorId(ERR_TWAI_INIT, "TWAI (500k heater) initialization failed");
   else Serial.println("TWAI ready on 500k heater bus (normal mode).");
 
   if (g_liveMode) startLiveRun(true);
@@ -7082,7 +7343,8 @@ void loop() {
   serviceForceOff(now);
   serviceLiveTx(micros());
   pumpTx(now);
-  faultLedService(millis());
+  notifyService(millis());
+  serviceHeapCheck(millis());
 
   // Drain any TWAI frames that arrived during the HTTP handler.
   receiveFireflyFrames();

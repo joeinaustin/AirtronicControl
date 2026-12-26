@@ -1,6 +1,6 @@
 # Buffy Bridge — User Guide
 
-Updated: 2026-12-25
+Updated: 2026-12-26
 
 This guide is for the person using the bridge. It explains the web pages and
 the main controls. It does not cover building or wiring the board.
@@ -56,7 +56,7 @@ page. The Wi-Fi password is fixed in the firmware and is not shown.
 | **250k Test** (`/test-250k`) | Tests for the Firefly bus only. These tests do not send commands to the Firefly. |
 | **500k Test** (`/test-500k`) | Tests for the heater bus, including manual heat tests |
 | **MCP Safety** (`/mcp-safety`) | Details about the Firefly CAN chip and what to check if errors rise |
-| **Settings** (`/settings`) | Wi-Fi network name and Debug log ON/OFF |
+| **Settings** (`/settings`) | Wi-Fi network name, Debug log ON/OFF, and Notify LED flash rate |
 
 ## Setpoint range
 
@@ -70,10 +70,12 @@ The bridge does not clamp setpoints.
   value and does not start heat.
 - A test setpoint outside 41–100 °F is rejected by serial commands with no
   heater message sent.
-- On the 500k test page, the Setpoint box allows 41–100 °F and the Fake ambient
-  box allows 40–110 °F. If you type a value outside the range, the box resets to
-  the minimum or maximum. A **Temperature adjusted** popup shows the old value
-  and the new value.
+- On the 500k test page, the Setpoint box and the Fake ambient box both allow
+  41–100 °F (the OEM controller range). If you type a value outside the range,
+  the box resets to the minimum or maximum. A **Temperature adjusted** popup
+  shows the old value and the new value.
+- A serial test setpoint or fake ambient outside 41–100 °F is rejected with a
+  plain message and no heater frame.
 - The ▲/▼ buttons next to the two temperature boxes change the value by 1 °F.
   The buttons stay inside the same limits.
 
@@ -155,7 +157,7 @@ idle.
 ### Temperature boxes
 
 - **Setpoint °F:** setpoint for the heat tests. Range 41–100 °F.
-- **Fake ambient °F:** simulated room temperature for tests. Range 40–110 °F.
+- **Fake ambient °F:** simulated room temperature for tests. Range 41–100 °F (the OEM controller range).
 - Use ▲/▼ to change either value by 1 °F.
 - If you type an out-of-range value, it resets to the nearest limit and a
   popup explains the change.
@@ -259,6 +261,62 @@ that shutdown running.
   LIVE keeps checking and resumes when the problem clears. Press **Keep
   waiting** to hide a popup while the issue stays on the page.
 
+## Notify LED
+
+The ESP32-S3 board can drive a red LED on GPIO 2. The firmware pin name is
+`notify_pin`. Wire it like this:
+
+- GPIO 2 -> 330 Ω resistor -> LED long leg (anode).
+- LED short leg (cathode, flat side) -> GND.
+- Pin HIGH turns the LED on. Use the same GND as the board. Do not use 5 V.
+
+The resistor is 330 Ω (4-band colors: orange-orange-brown-gold).
+
+### Normal states (no error blink)
+
+| LED | Meaning |
+|---|---|
+| **On solid** | LIVE is running and healthy. |
+| **Short flash every 10 s** | Bridge is idle, passive, waiting, or closed after a heater fault lockout. |
+
+### Error blink codes
+
+When an error is logged, the LED blinks a code. Set the flash rate on the
+Settings page in **Notify LED flash rate (seconds per blink)**. The default is
+**0.5 s** for one blink (0.25 s on, 0.25 s off). The range is 0.1 to 5.0 s.
+The setting is saved in the board. After the full count the LED waits 2 times
+the flash rate (1 s at the default), then repeats.
+
+If more than one error is current (logged since the last reset), the LED
+flashes each code in the order the errors first happened, oldest first. It
+waits 6 times the flash rate between codes (3 s at the default, which is
+3 times the normal gap). The full sequence keeps repeating until you clear the
+error log (`ERRLOG_CLEAR`) or the board resets.
+
+| Blinks | Meaning |
+|---|---|
+| 1 | Setpoint out of range (41–100 °F) |
+| 2 | Other error |
+| 3 | Heater fault, or heater failed to start in LIVE |
+| 4 | 250k Firefly frames lost |
+| 5 | 500k heater bus issue |
+| 6 | Heat test stopped: Firefly room temperature lost |
+| 7 | 250k bus silent / no frames |
+| 8 | Room temperature timed out; heat off |
+| 9 | Firefly mode/setpoint timed out; heat off |
+| 10 | MCP2515 (250k chip) init failed |
+| 11 | MCP2515 bus error flags seen |
+| 12 | MCP2515 receive overflow (frames lost) |
+| 13 | ESP32 500k CAN (TWAI) init failed |
+| 14 | ESP32 500k CAN (TWAI) reset failed |
+| 15 | ESP32 Wi-Fi access point failed |
+| 16 | ESP32 free memory low (under 20 kB) |
+| 17 | ESP32 abnormal reset (brownout, panic, or watchdog) |
+
+These log entries do not blink: `250k filter-off test`, `250k frames but no
+Firefly`, `250k Firefly frames back`, `Room ambient old, last value`, and
+`Firefly heat set OFF (heater fail)`.
+
 ## Troubleshooting
 
 **I cannot open the web page.**
@@ -292,10 +350,16 @@ bus wires, and the bus terminator. The test frame was still sent.
 LIVE is saved. Open the page and press **STOP LIVE BRIDGE** before working on
 the heater.
 
+**The notify LED shows a blink code.**
+Count the blinks and use the table in "Notify LED". Read the error log with
+serial `ERRLOG` to see the full message. Clear the log only after you fix the
+cause.
+
 ## Installer and advanced notes
 
 - Detailed rules are in `BRIDGE_RULES.md`.
 - Build, wiring, and board notes are in `README.md` and `BUILD_ESP32S3.md`.
 - Serial commands and the guided bus test plan are in `SERIAL_TESTING.md` and
   `SERIAL_BUS_TEST_PLAN.md`.
-- This guide describes the build flashed on 2026-12-25.
+- This guide describes the firmware as of 2026-12-26. The last flash was on
+  2026-12-25.

@@ -2,7 +2,7 @@
 **Project:** Firefly 250k (MCP2515, listen-only) -> Espar Airtronic 500k (TWAI) Bridge
 **Sketch:** `kilo-bridge/Kilo-Bridge.ino` (ESP32-S3)
 **Level Shifter:** TXS0108E 8-Channel Bi-Directional (3.3V <-> 5V) — MCP2515 SPI ONLY
-**Last updated:** 2026-12-20
+**Last updated:** 2026-12-26
 
 > **Scope — applies repo-wide:** This wiring (GPIO pin map, TXS0108E MCP2515 level shifting, direct 3.3V SN65HVD230 TWAI) is the **standard/reusable CAN wiring for all ESP32-S3 dual-CAN projects and `.ino`/sketch files in this repository** that use the Firefly 250k (MCP2515) + Espar 500k (TWAI) architecture. Use this same wiring for any such sketch — e.g. `kilo-bridge/Kilo-Bridge.ino`, `fireflybridge_twai_web.ino` (TWAI variant), `firefly_bridge_test.ino`, and related bridge/sketch files — unless a specific file documents a different pin assignment. The filename retains the historical `ESP32C3` name; the content is the ESP32-S3 wiring.
 
@@ -70,13 +70,31 @@
 
 ---
 
+## 2c. Notify LED (ESP32-S3 `GPIO 2`, `notify_pin`)
+
+Optional status LED for `Buffy-bridge/Buffy-bridge.ino`. The pin constant is
+`notify_pin = 2`. Active HIGH: pin HIGH = LED on, pin LOW = LED off.
+
+| Part | Connect To | Notes |
+|---|---|---|
+| ESP32-S3 `GPIO 2` | `330 Ω` resistor -> LED anode (long leg) | `notify_pin` |
+| LED cathode (short leg, flat side) | ESP32-S3 `GND` | Common ground with the board |
+
+- Resistor: **330 Ω**, 1/4 W. 4-band colors: orange-orange-brown-gold (±5%). 5-band colors: orange-orange-black-black-brown (±1%).
+- Use a red, yellow or green LED (forward voltage about 2.0 V). With a red LED at 3.3 V the current is about 4 mA. Safe for the GPIO and bright enough as a status light.
+- Do not drive the LED from 5 V. Do not go below 150 Ω.
+- This LED is for the **ESP32-S3** build. GPIO 2 is a plain GPIO on the S3 (not strapping, not USB, not UART0). On the ESP32-C3, GPIO 2 is a strapping pin.
+- LED meanings (normal states and blink codes 1-17) are in `Buffy-bridge/USER_GUIDE.md` section "Notify LED" and `BRIDGE_RULES.md` Rule 22.
+
+---
+
 ## 3. ESP32-S3 SuperMini Full GPIO Pin Audit
 
 | ESP32-S3 GPIO | Assignment | TXS0108E Ch | Status |
 |---|---|---|---|
 | `GPIO 0` | BOOT strapping (must stay HIGH/floating at boot) | — | Avoided |
 | `GPIO 1` | **MCP2515 `INT`** (left pin3) | `A5`/`B5` | In use (250k) |
-| `GPIO 2` | Free general I/O | — | Spare |
+| `GPIO 2` | **Notify LED** (`notify_pin`, Buffy-bridge) | — | In use (notify LED) |
 | `GPIO 3` | **TWAI `CRX`** (if wired) | — | **In use (500k)** — direct, no shifter |
 | `GPIO 4` | **MCP2515 `SCK`** (left pin6) | `A1`/`B1` | In use (250k) |
 | `GPIO 5` | **MCP2515 `MISO`** (left pin7) | `A3`/`B3` | In use (250k) |
@@ -93,7 +111,7 @@
 | `GPIO 45 / 46` | Strapping pins | — | Avoided |
 | `GPIO 48` | RGB LED | — | Avoided |
 
-Zero pin overlap: `MCP2515` (`1, 4, 5, 6, 10`) and `SN65HVD230` (`7, 3`) share **zero** pins.
+Zero pin overlap: `MCP2515` (`1, 4, 5, 6, 10`), `SN65HVD230` (`7, 3`) and the notify LED (`2`) share **zero** pins.
 
 ---
 

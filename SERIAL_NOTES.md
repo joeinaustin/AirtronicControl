@@ -1,6 +1,6 @@
 # Serial notes — AirtronicControl / Kilo-bridge-2ndtry
 
-> Older Kilo-era notes (COM18). For current Buffy-bridge (ESP32-S3 on COM5), see `Buffy-bridge/SERIAL_TESTING.md` and `Buffy-bridge/SERIAL_BUS_TEST_PLAN.md`. Latest code includes Rule 21 (LIVE heater failure -> Firefly heat OFF) and fixed 500k heat tests; S3 build `36f2701` flashed to COM5 2026-12-25, C3 not flashed, not hardware-tested yet).
+> Older Kilo-era notes (COM18). For current Buffy-bridge (ESP32-S3 on COM5), see `Buffy-bridge/SERIAL_TESTING.md` and `Buffy-bridge/SERIAL_BUS_TEST_PLAN.md`. Latest code includes Rule 21 (LIVE heater failure -> Firefly heat OFF), the fixed 500k heat tests, and unlimited `listen500`; S3 build `1b719dc` flashed to COM5 2026-12-25 (the working tree also has unflashed review fixes 2-5), C3 not flashed, not hardware-tested yet).
 
 ## Port & baud
 - Board: ESP32 (CH340 USB), port **COM18**, baud **115200**, 8N1, no flow control.
