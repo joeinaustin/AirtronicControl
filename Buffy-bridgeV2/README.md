@@ -167,7 +167,9 @@ anode (long leg); LED cathode (short leg) -> GND. Active HIGH, about 4 mA.
   error: gap of 2x the rate (1 s at default) then repeat. More than one
   current error (logged this boot): codes flash in the order first logged,
   oldest first, with a gap of 6x the rate (3 s at default = 3x normal) between
-  codes; the full sequence repeats until `ERRLOG_CLEAR` or reboot.
+  codes; the full sequence repeats until `ERRLOG_CLEAR` or reboot. Exception:
+  the RX overflow blink (code 12) stops after 5 minutes with no new RX
+  overflow; the error log entry stays. A new overflow starts it again.
   Codes 1-9 are the old table (1 range, 2 other, 3 heater fault or
   start fail, 4 250k loss, 5 500k issue, 6 test room lost, 7 250k no frames,
   8 room timeout, 9 thermostat timeout). New codes: 10 MCP2515 init failed,
@@ -270,6 +272,9 @@ see the last raw EFLG byte. RX overflows are counted separately.
   frames per pass).
 - `checkErrorFlags()` runs every loop and clears the overflow flags.
 - `receiveFireflyFrames()` is called again after `server.handleClient()`.
+- Notify LED blink code 12 (RX overflow) auto-clears after 5 minutes with no
+  new RX overflow (`NOTIFY_OVR_AUTO_CLEAR_MS`). The error log entry is kept.
+  A new overflow logs and restarts the blink.
 
 ## TXS0108E bring-up (250k MCP2515)
 

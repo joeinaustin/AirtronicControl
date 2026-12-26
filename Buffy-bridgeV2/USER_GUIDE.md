@@ -291,7 +291,9 @@ If more than one error is current (logged since the last reset), the LED
 flashes each code in the order the errors first happened, oldest first. It
 waits 6 times the flash rate between codes (3 s at the default, which is
 3 times the normal gap). The full sequence keeps repeating until you clear the
-error log (`ERRLOG_CLEAR`) or the board resets.
+error log (`ERRLOG_CLEAR`) or the board resets. One exception: the RX overflow
+code (12 blinks) stops after 5 minutes with no new RX overflow. The error log
+entry stays. A new overflow starts the blinks again.
 
 | Blinks | Meaning |
 |---|---|

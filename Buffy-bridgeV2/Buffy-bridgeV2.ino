@@ -843,6 +843,7 @@ void errorLogBegin() {
 }
 
 void notifyNote(uint16_t id);
+void notifyOverflowActivity(uint32_t nowMs);
 void addErrorId(uint16_t id, const char* message);
 
 // Same error id within 60 s is ignored (rate limit). A repeat in the same boot
@@ -851,6 +852,7 @@ void addErrorId(uint16_t id, const char* message);
 // The log is saved only when an entry really changes.
 bool logError(uint16_t id, const char* detail) {
   const uint32_t nowMs = millis();
+  if (id == ERR_MCP_OVR) notifyOverflowActivity(nowMs);
   if (id < ERR_ID_RATE_MAX && g_errLastCallMs[id] != 0 &&
       (nowMs - g_errLastCallMs[id]) < ERR_RATE_LIMIT_MS) return false;
   if (id < ERR_ID_RATE_MAX) g_errLastCallMs[id] = nowMs;
@@ -903,12 +905,17 @@ bool logError(uint16_t id, const char* detail) {
 // 2 x half-rate (ON then OFF), or g_notifyRateMs total (default 0.5 s, set on
 // the Settings page). With one error the gap is 2 x rate (1 s at default).
 // With more than one error the gap is 6 x rate (3 s at default = 3x normal).
-// The sequence repeats until ERRLOG_CLEAR or reboot. No active blink: solid
-// when LIVE is healthy, otherwise one short flash every 10 s.
+// The sequence repeats until ERRLOG_CLEAR or reboot. Exception: the RX
+// overflow blink (code 12) auto-clears after 5 minutes with no new RX overflow;
+// its error log entry stays. No active blink: solid when LIVE is healthy,
+// otherwise one short flash every 10 s.
 constexpr int8_t notify_pin = 2;
 constexpr uint8_t NOTIFY_SEQ_MAX = 24;
 constexpr uint8_t NOTIFY_GAP_FACTOR = 2;        // 2 x rate = 1.0 s at default
 constexpr uint8_t NOTIFY_MULTI_GAP_FACTOR = 6;  // 6 x rate = 3.0 s = 3x normal
+constexpr uint32_t NOTIFY_OVR_AUTO_CLEAR_MS = 5UL * 60UL * 1000UL; // 5 min quiet
+static uint32_t g_notifyOvrLastMs = 0;
+static bool g_notifyOvrQuiet = false;
 static uint8_t g_notifySeq[NOTIFY_SEQ_MAX] = {0};
 static uint8_t g_notifySeqLen = 0;
 static uint8_t g_notifySeqIdx = 0;
@@ -955,6 +962,7 @@ void notifyBuildSequence() {
   for (size_t i = 0; i < g_errLogCount && g_notifySeqLen < NOTIFY_SEQ_MAX; ++i) {
     const ErrorLogEntry& e = g_errLog[i];
     if (e.boot != g_errBoot) continue;
+    if (e.id == ERR_MCP_OVR && g_notifyOvrQuiet) continue;
     const uint8_t n = notifyBlinkCount(e.id);
     if (n == 0) continue;
     bool dup = false;
@@ -973,6 +981,11 @@ void notifyStartCode() {
   notifyWrite(true);
 }
 
+void notifyOverflowActivity(uint32_t nowMs) {
+  g_notifyOvrLastMs = (nowMs == 0) ? 1 : nowMs;
+  g_notifyOvrQuiet = false;
+}
+
 void notifyNote(uint16_t id) {
   if (notifyBlinkCount(id) == 0) return;
   notifyBuildSequence();
@@ -988,10 +1001,29 @@ void notifyClear() {
   g_notifyBlinkNo = 0;
   g_notifyPhase = 0;
   g_notifyGapMs = 0;
+  g_notifyOvrLastMs = 0;
+  g_notifyOvrQuiet = false;
   notifyWrite(false);
 }
 
 void notifyService(uint32_t now) {
+  if (!g_notifyOvrQuiet && g_notifyOvrLastMs != 0 &&
+      (now - g_notifyOvrLastMs) >= NOTIFY_OVR_AUTO_CLEAR_MS) {
+    g_notifyOvrQuiet = true;
+    Serial.println("[NOTIFY] RX overflow blink auto-cleared after 5 min quiet; error log kept.");
+    notifyBuildSequence();
+    if (g_notifySeqLen == 0) {
+      g_notifySeqIdx = 0;
+      g_notifyBlinks = 0;
+      g_notifyBlinkNo = 0;
+      g_notifyPhase = 0;
+      g_notifyGapMs = 0;
+      notifyWrite(false);
+    } else {
+      g_notifySeqIdx = 0;
+      notifyStartCode();
+    }
+  }
   if (g_notifySeqLen == 0) {
     // No active fault blink. Solid when LIVE and healthy; otherwise one short
     // flash every 10 s (bridge off / passive / waiting / fault lockout).

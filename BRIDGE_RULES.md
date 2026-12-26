@@ -631,6 +631,11 @@ pin on the ESP32-C3).
   (3x the normal gap; 3 s at default). The sequence repeats from the first
   code until `ERRLOG_CLEAR` or reboot. A new error rebuilds the list and
   restarts at the oldest current code. Info/recovery entries do not blink.
+- RX overflow auto-clear (2026-12-26, user request, V2): the code 12 blink
+  (MCP2515 RX overflow) stops after 5 minutes with no new RX overflow
+  (`NOTIFY_OVR_AUTO_CLEAR_MS`). The error log entry stays. A new overflow
+  resets the quiet timer and starts the blink again. `ERRLOG_CLEAR` clears the
+  timer and the log.
 - Settings API: `GET /api/settings` returns `ssid` and `ledRate` (seconds).
   `POST /settings/save` accepts `ssid` and `notifyRate` (0.1-5.0 s). The AP
   reconfigures only when the SSID changed; saving the rate alone does not
