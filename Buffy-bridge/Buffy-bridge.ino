@@ -1,3 +1,9 @@
+// === BUFFY-BRIDGE — 2ND TIER SUCCESS BASELINE (FROZEN, 2026-12-26) ===
+// Frozen success baseline copy of the first real bridge test. User confirmed success.
+// Do not edit this folder for new work; use Buffy-bridgeV2/ for new updates.
+// Build includes the Firefly decode fix (0x81 status frames update setpoint/freshness only and return early).
+// Verified: LIVE HEAT/OFF, T0 mode stability, T4 Force OFF, test-mode stability.
+// T5 (250k loss) and T6 (Rule 21 fault) were skipped.
 // === BUFFY EDIT MARKER v6: MCP2515 NORMAL-mode filters (listen-only bypasses filters) + real RV-C DGN decode + Firefly bridge ===
 #include <Arduino.h>
 #include <SPI.h>
