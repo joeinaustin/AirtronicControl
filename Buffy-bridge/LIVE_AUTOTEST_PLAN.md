@@ -15,6 +15,21 @@ This plan covers the open LIVE tests from the 2026-12-26 review:
   allowed after 30 s.
 - UI lockup / "Failed to fetch" watch (optional HTTP polling).
 
+## Run order for the live session (user plan, 2026-12-26)
+
+Do the steps in this order. Do not start the automated runner until step 3.
+
+1. **500k tests first (UI, user-led).** The user runs the 500k tests from the
+   web UI. The assistant only monitors serial on COM5 and records what happens.
+   Do not run `live_autotest.ps1` during this step. Close the serial monitor
+   before any flash, then reopen it after the flash.
+2. **LIVE bridge.** After the 500k tests pass, test LIVE mode with the real
+   Firefly and heater.
+3. **Automated tests last.** If the 500k tests and LIVE bridge tests work, stop
+   the heater, reset everything (stop LIVE, Stop all tests, wait for heater
+   idle, then board reset or `RESET_PASSIVE` to passive listen), and then the
+   assistant runs `live_autotest.ps1` from this plan.
+
 ## What is automatic
 
 The runner owns COM5 and drives the bridge. It:
@@ -33,15 +48,19 @@ timeout, that check is recorded as FAIL.
 
 ## Before the run (setup once)
 
-1. Ask the user, then flash the latest `Buffy-bridge` build to the S3 on COM5.
-   The working tree has unflashed review fixes 2-5. Item 1 (4-minute LIVE
-   "wait for HEATING" timer) is still open; see the Rule 21 note below.
+1. The latest build (commit `91acb5c`, 2026-12-26) is flashed on the S3 at
+   COM5. Confirm the boot log (`KILOVER v6 ...`, AP URL, TWAI ready). Ask the
+   user before flashing again. Item 1 (4-minute LIVE "wait for HEATING"
+   timer) is still open; see the Rule 21 note below.
 2. Heater area is safe and clear. Heater is connected and idle.
 3. EasyStart Pro is off or disconnected from the 500k heater bus.
 4. Firefly panel is powered and awake on the 250k bus.
 5. Close the Arduino serial monitor. The runner needs COM5 alone.
 6. For the UI watch: connect the PC to the bridge Wi-Fi AP and add `-HttpWatch`.
    Without it the serial tests still run and the UI watch is skipped.
+7. This runner is the LAST step. Do not start it until the user's UI 500k
+   tests and LIVE bridge tests passed, the heater is stopped, and the bridge
+   is reset to passive listen with the heater idle.
 
 ## Run
 

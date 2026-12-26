@@ -515,6 +515,18 @@ Recovery while LIVE: `STOP_BRIDGE` stops LIVE and sends OFF; `FORCE_OFF` sends O
 
 ## Stage 6 - Advanced live rule tests (optional, after Stage 5 passes)
 
+### Live session order (user plan, 2026-12-26)
+
+1. **500k tests first (UI, user-led).** The user runs the 500k tests from the
+   web UI. The assistant only monitors serial on COM5 and records results. Do
+   not run `live_autotest.ps1` yet.
+2. **LIVE bridge.** After the 500k tests pass, test LIVE mode with the real
+   Firefly and heater.
+3. **Automated tests last.** If the 500k tests and LIVE bridge tests work, stop
+   the heater, reset everything (stop LIVE, Stop all tests, wait for heater
+   idle, then board reset or `RESET_PASSIVE` to passive listen), and then the
+   assistant runs `live_autotest.ps1` from `LIVE_AUTOTEST_PLAN.md`.
+
 Run one at a time. Each test needs a fresh idle start. Stop on any failure.
 
 The LIVE tests below can be driven by the automated runner `live_autotest.ps1`
