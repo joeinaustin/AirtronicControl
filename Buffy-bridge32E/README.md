@@ -131,9 +131,17 @@ Dual-core split (2026-12-29): core 0 runs `canCoreTask` and owns both CAN buses 
 `stop_all_and_off`, `step_next`, `step_prev`, `clear_frames`, `reset_passive`,
 `errlog_clear`, `sim_cooling on/off`, `help`, `KILOVER`
 
+New dual-core / shared-file / battery test commands (2026-12-29; start simple,
+then old tests; `TESTLIST` prints the ordered list):
+`CANCORE` (aliases `CANFILE`, `SHARED`), `CANFILETEST [seconds]` (aliases
+`SHAREDTEST`, `CANCORETEST`), `BATTERY` (alias `BATT`), `BATTERYTEST`,
+`SOFTFILTERTEST` (aliases `FILTERTEST`, `CANFILTERTEST`), `TXQUEUE` (alias
+`QUEUE`), `TXQUEUETEST` (TX), `MCPTX` (aliases `MCPTX_TEST`, `FFOFF_TEST`; TX),
+`TESTLIST` (alias `SERIALTEST`).
+
 Manual-only commands (no web button): `step_next`, `step_prev`, `clear_frames`,
 `reset_passive`, `errlog_clear`, `sim_cooling`, `hb500`, `test_off`,
-`stop_all_and_off`, `hello`, `heat`, `off`.
+`stop_all_and_off`, `hello`, `heat`, `off`, `txqueuetest`, `mcptx`.
 
 `RESET_PASSIVE` is a hard reset to passive listen. It cancels a run or stop at
 once and sends **no OFF frames**. Use `STOP_BRIDGE` or `FORCE_OFF` when the heater may
@@ -199,7 +207,7 @@ pin on this ESP32 board, so the LED moved to D33.
 
 | UI button | Serial command | Behavior |
 |-----------|----------------|----------|
-| Listen 250k Filtered (Firefly IDs Only) | `listen250kf` | Full MCP2515 re-init in NORMAL mode, applies both masks and all 6 filters (DGNs `1FFE2/1FF9C/1FEF9/1FFE0/1FFE3/1FFF9`, mask `0x03FFFF00`), verifies registers by readback, then listens. Prints `[MCP FILTER] ... PASS` and `[MCP MODE] NORMAL`. Foreign frames are dropped by hardware. With `DEBUG ON` each frame prints `[LISTEN250KF] id=... dgn=... sa=... dlc=...`. |
+| Listen 250k Filtered (Firefly IDs Only) | `listen250kf` | Full MCP2515 re-init in NORMAL mode with accept-all (hardware filters are off), prints `[MCP FILTER] ACCEPT-ALL masks=0 PASS` and `[MCP MODE] NORMAL`, then listens. The CAN core software-filters 250k frames to the 6 Firefly DGNs (`1FFE2/1FF9C/1FEF9/1FFE0/1FFE3/1FFF9`) plus battery `1FFFD` before placing them in the shared ring. Foreign frames are dropped in software. With `DEBUG ON` each kept frame prints `[LISTEN250KF] id=... dgn=... sa=... dlc=...`. |
 | Listen 250k (MCP2515 - RX Only) | `listen250k` | Full re-init in NORMAL mode with accept-all masks=0 and RXF1 extended, prints `[MCP FILTER] ACCEPT-ALL masks=0 PASS`, then listens. Every frame prints `[LISTEN250K] id=... dgn=... sa=... dlc=...` with `DEBUG ON`. |
 
 The bridge stays silent at boot (no MCP2515 polling, no TX) unless the saved NVS
@@ -215,12 +223,14 @@ chip receives all valid and invalid messages regardless of filters and masks.**
 Every earlier sketch configured the filters and then called
 `setListenOnlyMode()`. The filters were in the registers but had no effect.
 
-Fix in v6: the 250k MCP2515 runs in **NORMAL mode** (filters active). It only
-ACKs Firefly frames and sends no data frames there, except the one proven
-panel-style Firefly heat OFF frame after a LIVE heater failure (Rule 21); TX
-also happens in the explicit loopback test. Filters can be changed only in Configuration mode, so
-`setMcpFilterConfig()` enters Config mode, writes both masks and all 6 filters,
-reads every register back, then `setNormalMode()` verifies CANSTAT opmode 0x00.
+Fix in v6: the 250k MCP2515 runs in **NORMAL mode**. In the 32E dual-core
+firmware the hardware filters are removed: the MCP2515 runs accept-all and the
+CAN core applies the software filter (`canDgnIsInteresting()`) before storing
+frames in the shared RAM ring. The chip only ACKs Firefly frames and sends no
+data frames there, except the one proven panel-style Firefly heat OFF frame
+after a LIVE heater failure (Rule 21); TX also happens in the explicit loopback
+test. `mcpInitAny()`/`mcpInitOn()` configure accept-all and verify CANSTAT
+opmode 0x00. Use `SOFTFILTERTEST` and `CANFILETEST` to check this path.
 
 ### What v6 fixed (on top of v5)
 

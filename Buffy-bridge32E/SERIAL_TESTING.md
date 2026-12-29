@@ -25,12 +25,51 @@ Optional switches:
 - `-ClearErrLog`: clear the saved error log, then check it is empty.
 - `-TestErrLogReboot`: wait for idle, reset the board and check the error log entry count survives. It runs before `-ClearErrLog`, so both options can be used together.
 
+## Dual-core and battery serial tests (2026-12-29, new)
+
+These commands test the dual-core CAN split, the shared RAM CAN file, the
+software 250k filter, the battery voltage decode, and the new TX paths. Start
+with the simple read-only checks, then use the manual TX tests only when safe.
+`TESTLIST` (alias `SERIALTEST`) prints the full ordered list, new tests first,
+then all old tests.
+
+Ordered checks:
+1. `CANCORE` (aliases `CANFILE`, `SHARED`) - no TX, no state change. Shows CAN
+task running/core/loops/age, shared file version, rings and counters, battery,
+TX queue and MCP request counters, SW filter and hardware accept-all note.
+2. `CANFILETEST [seconds]` (aliases `SHAREDTEST`, `CANCORETEST`; default 3 s,
+clamp 1-10 s) - no TX. Drains the shared rings while it waits. PASS when the CAN
+task loop advances and the shared file changes or frames enter it. Run
+`LISTEN250KF` first for 250k traffic, or connect/power the 500k heater. If the
+task loop moves but no frames enter, it prints a clear FAIL hint.
+3. `BATTERY` (alias `BATT`) - no TX. Shows live shared battery voltage, raw,
+source address, priority, age, updates, and API path `/api/battery`.
+4. `BATTERYTEST` - no TX. Decodes the three capture frames: `0xAF` 12.60 V,
+`0x9A` 12.55 V, `0x46` 53.80 V rejected; checks short frame reject and priority
+preference. Also prints the live shared battery value if present.
+5. `SOFTFILTERTEST` (aliases `FILTERTEST`, `CANFILTERTEST`) - no TX. Checks the
+software filter keeps the 6 Firefly DGNs plus `1FFFD`, and rejects foreign/other
+DGNs. Hardware filters are off; MCP2515 runs accept-all.
+6. `TXQUEUE` (alias `QUEUE`) - no TX. Shows TWAI queue free slots, queued/sent/
+drop counters, and MCP TX request counters.
+7. `TXQUEUETEST` - **TX, manual only.** Sends one `0x60D` heartbeat through the
+new app-to-CAN-core TWAI queue and verifies `twaiTxQueued` and `twaiTxSent` rise.
+Blocked while LIVE or another test runs.
+8. `MCPTX` (aliases `MCPTX_TEST`, `FFOFF_TEST`) - **TX, manual only.** Sends the
+Firefly panel heat OFF frame (`1FEF9`) through the CAN core MCP transmit path.
+Inits accept-all MCP if needed and restores idle after. Blocked while LIVE or
+another test runs.
+
+`CANCORE`, `CANFILETEST`, `BATTERY*`, `SOFTFILTERTEST`, and `TXQUEUE` do not send
+CAN frames. `TXQUEUETEST` and `MCPTX` send frames; use them only with the OEM
+controller disconnected from the 500k bus and the heater area safe.
+
 ## Default checks (no TX)
 
 1. Version: `KILOVER v6`.
 2. Debug gate: `DEBUG OFF` blocks `STATUS` and `SELFTEST` with `ok=0`; `KILOVER` and `HELP` still work; `DEBUG ON` restores.
 3. `HELP` lists every serial command and ends with `ok=1`.
-4. `SELFTEST` runs built-in checks and reports `fail=0`; pass line count matches summary.
+4. `SELFTEST` runs built-in checks and reports `fail=0`; pass line count matches summary. It now also checks battery capture decode/priority, software filter keeps/rejects DGNs, shared ring sizes 128/64, and dual-core task/queue handles. Also run `CANCORE`, `CANFILETEST 3` (with `LISTEN250KF` or 500k bus active), `BATTERY`, `BATTERYTEST`, `SOFTFILTERTEST`, and `TESTLIST`.
 5. `STATUS` has fields `twaiMiss`, `twaiErr`, `noAckSeq`, `ffSpF`, `ffSpReq`, `ffSpOor`, `livePending`, `liveSleep`, `testWarnSeq`, `mcpListening`, `mcpFiltered`, and shows idle state.
 6. `ERRLOG` reads and ends with `ok=1`; optional `ERRLOG_CLEAR` and reset survival checks.
 7. `FRAMES 250K`, `FRAMES 500` and `FRAMES 500 TX` run; bad arg gives usage and `ok=0`; `CLEAR_FRAMES` clears frame buffers.
@@ -61,6 +100,7 @@ The firmware `SELFTEST` command sends no CAN frame and changes no state. It chec
 - Error log cap 100, rate limit 60 s, and names for ids 1-23 (ids 14-15 from Rule 21; ids 16-23 for MCP2515, TWAI, Wi-Fi AP, low heap, abnormal reset).
 - Notify LED: `notify_pin` is GPIO 33 (`D33`), the blink codes are set (1-17; `ERR_FF_HEAT_OFF` does not blink), and the flash rate default is 0.5 s (0.1-5.0 s, saved in NVS `bridge`/`led_rate`). Multiple current errors use 3x the normal gap (6x rate instead of 2x rate). Serial `STATUS` shows `notifyBlinks=`.
 - Rule 21 timers: LIVE HEATING wait 4 minutes, heater fault grace 15 s, lost heater 4 minutes, Firefly heat OFF retry delay 30 s.
+- Dual-core / battery (2026-12-29): battery capture frames `0xAF` raw 252, `0x9A` raw 251, `0x46` rejected; priority 120 wins over 20; software filter keeps the 6 Firefly DGNs plus `1FFFD` and rejects foreign IDs; shared rings 128 (250k) and 64 (500k); CAN task, TWAI queue, MCP request/done semaphores, and hardware mutex handles exist.
 
 ## Guided bus test plan
 

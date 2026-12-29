@@ -204,9 +204,26 @@ Before any frame arrives, the response is
   Home page button. Documented the path above.
 - 2026-12-29: compile PASS for ESP32-DevKit-32E: flash 1135628 bytes (86%) of
   1310720; RAM 68624 bytes (20%) of 327680. **Not flashed. Not hardware tested.**
+- 2026-12-29: added serial test commands for all new changes and kept all old
+  tests. New commands: `CANCORE` (`CANFILE`, `SHARED`), `CANFILETEST [seconds]`
+  (`SHAREDTEST`, `CANCORETEST`), `BATTERY` (`BATT`), `BATTERYTEST`,
+  `SOFTFILTERTEST` (`FILTERTEST`, `CANFILTERTEST`), `TXQUEUE` (`QUEUE`),
+  `TXQUEUETEST` (TX), `MCPTX` (`MCPTX_TEST`, `FFOFF_TEST`; TX), and `TESTLIST`
+  (`SERIALTEST`) which prints the ordered list: simple shared-file checks first,
+  then all old tests. Added shared counters in `SharedCanFile` (`CanCoreStats`,
+  `sharedCanGetStats`) for loops/core, ring queued/popped/dropped, TWAI TX
+  queued/sent/drops, and MCP TX request/ok/fail. `SELFTEST` extended with
+  battery decode/priority, software filter, ring size, and dual-core handle
+  checks. Docs updated: `SERIAL_TESTING.md`, `SERIAL_BUS_TEST_PLAN.md` (new
+  Stage 0b), `README.md`. Compile PASS for `esp32:esp32:esp32`: flash 1146376
+  bytes (87%) of 1310720; RAM 68672 bytes (20%) of 327680. **Not flashed. Not
+  hardware tested.**
 
 ## 9. Not verified yet
 
+- New serial tests on the real 32E board (`CANCORE`, `CANFILETEST`,
+  `BATTERY`, `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TXQUEUETEST`,
+  `MCPTX`, `TESTLIST`). Compile only so far.
 - Dual-core operation on the real 32E board.
 - Boot log and task start message.
 - MCP2515 accept-all RX and software filter behavior on real 250k traffic.

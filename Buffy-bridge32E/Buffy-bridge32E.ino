@@ -340,6 +340,9 @@ struct SharedCanFile {
   uint32_t rx500Dropped;
 
   // Counters and health from the CAN core (all 250k frames, even filtered).
+  uint32_t canCoreLoops;
+  uint32_t canCoreLastMs;
+  uint32_t canCoreCore;
   uint32_t rx250AllCount;
   uint32_t any250LastMs;
   uint32_t last250Id;
@@ -347,6 +350,18 @@ struct SharedCanFile {
   uint32_t rx500AllCount;
   uint8_t mcpErrFlags;
   uint32_t mcpOvrEventCount;
+
+  // Shared-file ring and TX queue test counters.
+  uint32_t rx250Queued;
+  uint32_t rx250Popped;
+  uint32_t rx500Queued;
+  uint32_t rx500Popped;
+  uint32_t twaiTxQueued;
+  uint32_t twaiTxSent;
+  uint32_t twaiTxQueueDrops;
+  uint32_t mcpTxRequests;
+  uint32_t mcpTxOk;
+  uint32_t mcpTxFail;
 
   // Battery voltage, first extra data point (not used by bridge logic).
   uint8_t batteryValid;
@@ -366,6 +381,19 @@ struct SharedCanFile {
 };
 static SharedCanFile g_sharedCan;
 static portMUX_TYPE g_sharedCanMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Copy of the shared counters for serial tests/printing (no big rings).
+struct CanCoreStats {
+  uint32_t version, loops, lastMs, core;
+  uint32_t rx250All, any250LastMs, last250Id, last250Dgn, rx500All;
+  uint32_t q250, p250, d250, q500, p500, d500;
+  uint8_t mcpErr; uint32_t mcpOvr;
+  uint8_t battValid, battSa, battPri; uint16_t battRaw; uint32_t battMs, battUpdates;
+  uint8_t twaiValid; uint32_t twaiQueued, twaiSent, twaiDrops;
+  uint32_t mcpReq, mcpOk, mcpFail;
+  uint32_t twaiMsgsToTx, twaiTxFailed, twaiTxErr, twaiRxMiss, twaiBusErr;
+};
+static void sharedCanGetStats(CanCoreStats& s);
 
 // Hardware ownership / TX handoff between cores.
 static SemaphoreHandle_t g_canHwMutex = nullptr;
@@ -444,6 +472,46 @@ static void canHwUnlock() {
 }
 CanHwGuard::CanHwGuard() : locked(canHwLock()) {}
 CanHwGuard::~CanHwGuard() { if (locked) canHwUnlock(); }
+
+static void sharedCanGetStats(CanCoreStats& s) {
+  portENTER_CRITICAL(&g_sharedCanMux);
+  s.version = g_sharedCan.version;
+  s.loops = g_sharedCan.canCoreLoops;
+  s.lastMs = g_sharedCan.canCoreLastMs;
+  s.core = g_sharedCan.canCoreCore;
+  s.rx250All = g_sharedCan.rx250AllCount;
+  s.any250LastMs = g_sharedCan.any250LastMs;
+  s.last250Id = g_sharedCan.last250Id;
+  s.last250Dgn = g_sharedCan.last250Dgn;
+  s.rx500All = g_sharedCan.rx500AllCount;
+  s.q250 = g_sharedCan.rx250Queued;
+  s.p250 = g_sharedCan.rx250Popped;
+  s.d250 = g_sharedCan.rx250Dropped;
+  s.q500 = g_sharedCan.rx500Queued;
+  s.p500 = g_sharedCan.rx500Popped;
+  s.d500 = g_sharedCan.rx500Dropped;
+  s.mcpErr = g_sharedCan.mcpErrFlags;
+  s.mcpOvr = g_sharedCan.mcpOvrEventCount;
+  s.battValid = g_sharedCan.batteryValid;
+  s.battRaw = g_sharedCan.batteryRaw;
+  s.battSa = g_sharedCan.batterySa;
+  s.battPri = g_sharedCan.batteryPriority;
+  s.battMs = g_sharedCan.batteryMs;
+  s.battUpdates = g_sharedCan.batteryUpdates;
+  s.twaiValid = g_sharedCan.twaiStatusValid;
+  s.twaiQueued = g_sharedCan.twaiTxQueued;
+  s.twaiSent = g_sharedCan.twaiTxSent;
+  s.twaiDrops = g_sharedCan.twaiTxQueueDrops;
+  s.mcpReq = g_sharedCan.mcpTxRequests;
+  s.mcpOk = g_sharedCan.mcpTxOk;
+  s.mcpFail = g_sharedCan.mcpTxFail;
+  s.twaiMsgsToTx = g_sharedCan.twaiMsgsToTx;
+  s.twaiTxFailed = g_sharedCan.twaiTxFailedCount;
+  s.twaiTxErr = g_sharedCan.twaiTxErrorCounter;
+  s.twaiRxMiss = g_sharedCan.twaiRxMissedCount;
+  s.twaiBusErr = g_sharedCan.twaiBusErrorCount;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+}
 
 struct RecentFrame {
   uint32_t id = 0;
@@ -3160,6 +3228,7 @@ static void sharedCanPush250(const CanFrameRecord& rec) {
   } else {
     g_sharedCan.rx250[g_sharedCan.rx250Head] = rec;
     g_sharedCan.rx250Head = next;
+    g_sharedCan.rx250Queued++;
     g_sharedCan.version++;
   }
   portEXIT_CRITICAL(&g_sharedCanMux);
@@ -3173,6 +3242,7 @@ static void sharedCanPush500(const CanFrameRecord& rec) {
   } else {
     g_sharedCan.rx500[g_sharedCan.rx500Head] = rec;
     g_sharedCan.rx500Head = next;
+    g_sharedCan.rx500Queued++;
     g_sharedCan.version++;
   }
   portEXIT_CRITICAL(&g_sharedCanMux);
@@ -3184,6 +3254,7 @@ static bool sharedCanPop250(CanFrameRecord& out) {
   if (g_sharedCan.rx250Tail != g_sharedCan.rx250Head) {
     out = g_sharedCan.rx250[g_sharedCan.rx250Tail];
     g_sharedCan.rx250Tail = (g_sharedCan.rx250Tail + 1) & (CAN_RX250_RING_SIZE - 1);
+    g_sharedCan.rx250Popped++;
     ok = true;
   }
   portEXIT_CRITICAL(&g_sharedCanMux);
@@ -3196,6 +3267,7 @@ static bool sharedCanPop500(CanFrameRecord& out) {
   if (g_sharedCan.rx500Tail != g_sharedCan.rx500Head) {
     out = g_sharedCan.rx500[g_sharedCan.rx500Tail];
     g_sharedCan.rx500Tail = (g_sharedCan.rx500Tail + 1) & (CAN_RX500_RING_SIZE - 1);
+    g_sharedCan.rx500Popped++;
     ok = true;
   }
   portEXIT_CRITICAL(&g_sharedCanMux);
@@ -3206,11 +3278,28 @@ static bool sharedCanPop500(CanFrameRecord& out) {
 // Bytes 2-3 = DC voltage, uint16 little-endian, 0.05 V per step.
 // Only 12 V system readings (6.0 to 18.0 V) are accepted. Source priority 120
 // (battery/SOC device) wins over a panel voltmeter (priority 20).
+static bool batteryRawInRange(uint16_t raw) {
+  return raw >= 120 && raw <= 360; // 6.00 V .. 18.00 V
+}
+
+static bool batteryCandidateFromFrame(uint8_t dlc, const uint8_t* data, uint16_t* rawOut) {
+  if (dlc < 4 || data == nullptr || rawOut == nullptr) return false;
+  const uint16_t raw = static_cast<uint16_t>(data[2]) |
+                       (static_cast<uint16_t>(data[3]) << 8);
+  if (!batteryRawInRange(raw)) return false;
+  *rawOut = raw;
+  return true;
+}
+
+static bool batteryCandidateTakesOver(bool currentValid, uint8_t currentPriority, uint8_t newPriority) {
+  return (newPriority == 120) || (!currentValid) || (currentPriority != 120);
+}
+
 static void sharedCanUpdateBattery(uint8_t sa, uint8_t priority, uint16_t raw, uint32_t now) {
-  if (raw < 120 || raw > 360) return; // 6.00 V .. 18.00 V
+  if (!batteryRawInRange(raw)) return;
   portENTER_CRITICAL(&g_sharedCanMux);
-  const bool take = (priority == 120) || (!g_sharedCan.batteryValid) ||
-                    (g_sharedCan.batteryPriority != 120);
+  const bool take = batteryCandidateTakesOver(g_sharedCan.batteryValid != 0,
+                                               g_sharedCan.batteryPriority, priority);
   if (take) {
     g_sharedCan.batteryValid = 1;
     g_sharedCan.batteryRaw = raw;
@@ -3241,7 +3330,12 @@ static esp_err_t canCoreTwaiTransmit(const twai_message_t* msg, TickType_t ticks
   TickType_t wait = ticks;
   const TickType_t maxWait = pdMS_TO_TICKS(20);
   if (wait > maxWait) wait = maxWait;
-  return (xQueueSend(g_twaiTxQueue, msg, wait) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+  const bool ok = (xQueueSend(g_twaiTxQueue, msg, wait) == pdTRUE);
+  portENTER_CRITICAL(&g_sharedCanMux);
+  if (ok) g_sharedCan.twaiTxQueued++;
+  else g_sharedCan.twaiTxQueueDrops++;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  return ok ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 static esp_err_t canCoreTwaiGetStatus(twai_status_info_t* out) {
@@ -3269,18 +3363,33 @@ static bool canCoreMcpSendFrame(const can_frame* frame, TickType_t ticks) {
   if (frame == nullptr || g_mcpTxReqSem == nullptr || g_mcpTxDoneSem == nullptr) return false;
   g_mcpTxReqFrame = *frame;
   g_mcpTxResultInt = -1;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  g_sharedCan.mcpTxRequests++;
+  portEXIT_CRITICAL(&g_sharedCanMux);
   xSemaphoreTake(g_mcpTxDoneSem, 0); // clear stale done
   xSemaphoreGive(g_mcpTxReqSem);
   const TickType_t wait = (ticks == 0) ? pdMS_TO_TICKS(50) : ticks;
-  if (xSemaphoreTake(g_mcpTxDoneSem, wait) != pdTRUE) return false;
+  if (xSemaphoreTake(g_mcpTxDoneSem, wait) != pdTRUE) {
+    portENTER_CRITICAL(&g_sharedCanMux);
+    g_sharedCan.mcpTxFail++;
+    portEXIT_CRITICAL(&g_sharedCanMux);
+    return false;
+  }
   return g_mcpTxResultInt == static_cast<int>(MCP2515::ERROR_OK);
 }
 
 // Core 0 task: owns both CAN buses at runtime.
 static void canCoreTask(void* arg) {
   (void)arg;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  g_sharedCan.canCoreCore = static_cast<uint32_t>(xPortGetCoreID());
+  portEXIT_CRITICAL(&g_sharedCanMux);
   for (;;) {
     bool work = false;
+    portENTER_CRITICAL(&g_sharedCanMux);
+    g_sharedCan.canCoreLoops++;
+    g_sharedCan.canCoreLastMs = millis();
+    portEXIT_CRITICAL(&g_sharedCanMux);
 
     // 1. Send queued 500k TWAI frames first (keeps OEM timing close).
     if (g_twaiTxQueue != nullptr && g_fireflyTwaiReady) {
@@ -3295,6 +3404,9 @@ static void canCoreTask(void* arg) {
           }
           canHwUnlock();
         }
+        portENTER_CRITICAL(&g_sharedCanMux);
+        g_sharedCan.twaiTxSent++;
+        portEXIT_CRITICAL(&g_sharedCanMux);
         sent++;
         work = true;
       }
@@ -3349,10 +3461,9 @@ static void canCoreTask(void* arg) {
           g_sharedCan.last250Dgn = dgn;
           portEXIT_CRITICAL(&g_sharedCanMux);
           if (!rtr && ext) {
-            if (dgn == 0x1FFFDUL && f.can_dlc >= 4) {
-              const uint16_t raw = static_cast<uint16_t>(f.data[2]) |
-                                  (static_cast<uint16_t>(f.data[3]) << 8);
-              sharedCanUpdateBattery(static_cast<uint8_t>(id29 & 0xFFUL), f.data[1], raw, now);
+            uint16_t battRaw = 0;
+            if (dgn == 0x1FFFDUL && batteryCandidateFromFrame(f.can_dlc, f.data, &battRaw)) {
+              sharedCanUpdateBattery(static_cast<uint8_t>(id29 & 0xFFUL), f.data[1], battRaw, now);
             }
             if (keepAll || canDgnIsInteresting(dgn)) {
               CanFrameRecord rec{};
@@ -3402,6 +3513,10 @@ static void canCoreTask(void* arg) {
         canHwUnlock();
       }
       g_mcpTxResultInt = res;
+      portENTER_CRITICAL(&g_sharedCanMux);
+      if (res == static_cast<int>(MCP2515::ERROR_OK)) g_sharedCan.mcpTxOk++;
+      else g_sharedCan.mcpTxFail++;
+      portEXIT_CRITICAL(&g_sharedCanMux);
       if (g_mcpTxDoneSem != nullptr) xSemaphoreGive(g_mcpTxDoneSem);
       work = true;
     }
@@ -4301,6 +4416,221 @@ void finishListen500(uint32_t now) {
   }
 }
 
+// ============================================================================
+// Serial test helpers for the dual-core / shared-file / battery changes
+// ============================================================================
+static void printCanCoreShared() {
+  CanCoreStats s;
+  sharedCanGetStats(s);
+  const uint32_t now = millis();
+  Serial.printf("[CANCORE] task=%s handle=%p core=%lu loops=%lu lastLoopAgeMs=%ld version=%lu\n",
+                g_canCoreTaskHandle != nullptr ? "running" : "MISSING",
+                static_cast<void*>(g_canCoreTaskHandle),
+                static_cast<unsigned long>(s.core),
+                static_cast<unsigned long>(s.loops),
+                s.lastMs == 0 ? -1L : static_cast<long>(now - s.lastMs),
+                static_cast<unsigned long>(s.version));
+  Serial.printf("[CANCORE] rx250All=%lu queued=%lu popped=%lu dropped=%lu lastId=0x%05lX lastDgn=0x%05lX anyAgeMs=%ld\n",
+                static_cast<unsigned long>(s.rx250All),
+                static_cast<unsigned long>(s.q250),
+                static_cast<unsigned long>(s.p250),
+                static_cast<unsigned long>(s.d250),
+                static_cast<unsigned long>(s.last250Id),
+                static_cast<unsigned long>(s.last250Dgn),
+                s.any250LastMs == 0 ? -1L : static_cast<long>(now - s.any250LastMs));
+  Serial.printf("[CANCORE] rx500All=%lu queued=%lu popped=%lu dropped=%lu\n",
+                static_cast<unsigned long>(s.rx500All),
+                static_cast<unsigned long>(s.q500),
+                static_cast<unsigned long>(s.p500),
+                static_cast<unsigned long>(s.d500));
+  Serial.printf("[CANCORE] tx500 queued=%lu sent=%lu drops=%lu mcpTx req=%lu ok=%lu fail=%lu\n",
+                static_cast<unsigned long>(s.twaiQueued),
+                static_cast<unsigned long>(s.twaiSent),
+                static_cast<unsigned long>(s.twaiDrops),
+                static_cast<unsigned long>(s.mcpReq),
+                static_cast<unsigned long>(s.mcpOk),
+                static_cast<unsigned long>(s.mcpFail));
+  Serial.printf("[CANCORE] twaiStatus valid=%u msgsToTx=%lu txFailed=%lu txErr=%lu rxMissed=%lu busErr=%lu\n",
+                static_cast<unsigned>(s.twaiValid),
+                static_cast<unsigned long>(s.twaiMsgsToTx),
+                static_cast<unsigned long>(s.twaiTxFailed),
+                static_cast<unsigned long>(s.twaiTxErr),
+                static_cast<unsigned long>(s.twaiRxMiss),
+                static_cast<unsigned long>(s.twaiBusErr));
+  if (s.battValid) {
+    Serial.printf("[CANCORE] battery valid=1 volts=%.2f raw=%u sa=%02X priority=%u ageMs=%ld updates=%lu api=/api/battery\n",
+                  static_cast<double>(static_cast<float>(s.battRaw) * 0.05f),
+                  static_cast<unsigned>(s.battRaw),
+                  static_cast<unsigned>(s.battSa),
+                  static_cast<unsigned>(s.battPri),
+                  static_cast<long>(now - s.battMs),
+                  static_cast<unsigned long>(s.battUpdates));
+  } else {
+    Serial.println("[CANCORE] battery valid=0 (no 12 V DGN 1FFFD frame yet) api=/api/battery");
+  }
+  Serial.printf("[CANCORE] mcpConfigured=%d live=%d listen=%d mcpErr=0x%02X ovrEvents=%lu\n",
+                g_mcpConfigured ? 1 : 0, g_liveMode ? 1 : 0, g_mcpListening ? 1 : 0,
+                static_cast<unsigned>(s.mcpErr), static_cast<unsigned long>(s.mcpOvr));
+  Serial.println("[CANCORE] softFilter=6 Firefly DGNs + 1FFFD (1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9,1FFFD) hw=accept-all");
+}
+
+static bool runCanFileTest(uint32_t seconds, char* msg, size_t msgSize) {
+  if (seconds < 1) seconds = 1;
+  if (seconds > 10) seconds = 10;
+  CanCoreStats a;
+  sharedCanGetStats(a);
+  const uint32_t start = millis();
+  while (millis() - start < seconds * 1000UL) {
+    pollFireflyMcp2515(millis());
+    receiveFireflyFrames();
+    delay(10);
+  }
+  CanCoreStats b;
+  sharedCanGetStats(b);
+  const uint32_t loopsD = b.loops - a.loops;
+  const uint32_t verD = b.version - a.version;
+  const uint32_t rx250D = b.rx250All - a.rx250All;
+  const uint32_t rx500D = b.rx500All - a.rx500All;
+  const uint32_t q250D = b.q250 - a.q250;
+  const uint32_t q500D = b.q500 - a.q500;
+  const uint32_t p250D = b.p250 - a.p250;
+  const uint32_t p500D = b.p500 - a.p500;
+  const bool taskOk = (g_canCoreTaskHandle != nullptr) && loopsD > 0;
+  const bool framesOk = (rx250D + rx500D + q250D + q500D) > 0;
+  const bool fileOk = (verD > 0) || framesOk || (p250D + p500D) > 0;
+  const bool ok = taskOk && fileOk;
+  Serial.printf("[CANFILETEST] %s coreTask=%s loops=+%lu core=%lu window=%lus\n",
+                ok ? "PASS" : "FAIL", taskOk ? "running" : "missing/stalled",
+                static_cast<unsigned long>(loopsD), static_cast<unsigned long>(b.core),
+                static_cast<unsigned long>(seconds));
+  Serial.printf("[CANFILETEST] sharedFile version=+%lu rx250All=+%lu rx500All=+%lu q250=+%lu q500=+%lu popped250=+%lu popped500=+%lu drop250=+%lu drop500=+%lu\n",
+                static_cast<unsigned long>(verD), static_cast<unsigned long>(rx250D),
+                static_cast<unsigned long>(rx500D), static_cast<unsigned long>(q250D),
+                static_cast<unsigned long>(q500D), static_cast<unsigned long>(p250D),
+                static_cast<unsigned long>(p500D), static_cast<unsigned long>(b.d250 - a.d250),
+                static_cast<unsigned long>(b.d500 - a.d500));
+  if (!taskOk) {
+    snprintf(msg, msgSize, "FAIL: CAN core task is not running or its loop counter did not move.");
+  } else if (!fileOk) {
+    if (!g_mcpConfigured && rx500D == 0) {
+      snprintf(msg, msgSize, "FAIL: CAN core loop is running, but no frames entered the shared file. Run LISTEN250KF for 250k, or connect/power the 500k heater, then retry.");
+    } else {
+      snprintf(msg, msgSize, "FAIL: CAN core loop is running, but no frames entered the shared file in %lu s. Check bus traffic and wiring.", static_cast<unsigned long>(seconds));
+    }
+  } else {
+    snprintf(msg, msgSize, "PASS: CAN core is populating the shared file (version +%lu, frames 250 +%lu, 500 +%lu).",
+             static_cast<unsigned long>(verD), static_cast<unsigned long>(rx250D),
+             static_cast<unsigned long>(rx500D));
+  }
+  Serial.printf("[CANFILETEST] %s\n", msg);
+  return ok;
+}
+
+static void printBatteryShared() {
+  CanCoreStats s;
+  sharedCanGetStats(s);
+  const uint32_t now = millis();
+  if (s.battValid) {
+    Serial.printf("[BATTERY] valid=1 voltage=%.2fV raw=%u sa=%02X priority=%u ageMs=%ld updates=%lu dgn=1FFFD api=http://192.168.4.1/api/battery readOnly=1\n",
+                  static_cast<double>(static_cast<float>(s.battRaw) * 0.05f),
+                  static_cast<unsigned>(s.battRaw), static_cast<unsigned>(s.battSa),
+                  static_cast<unsigned>(s.battPri), static_cast<long>(now - s.battMs),
+                  static_cast<unsigned long>(s.battUpdates));
+  } else {
+    Serial.println("[BATTERY] valid=0 voltage=none raw=none dgn=1FFFD api=http://192.168.4.1/api/battery readOnly=1 (no battery frame yet)");
+  }
+}
+
+static bool runBatteryTest() {
+  bool ok = true;
+  auto check = [&](const char* name, bool good) {
+    if (!good) ok = false;
+    Serial.printf("[BATTERYTEST] %s %s\n", good ? "PASS" : "FAIL", name);
+  };
+  const uint8_t fAF[8] = {0xA1, 0x78, 0xFC, 0x00, 0xAF, 0x94, 0x35, 0x77};
+  const uint8_t f9A[8] = {0xB1, 0x14, 0xFB, 0x00, 0xFF, 0xFF, 0xFF, 0xFF};
+  const uint8_t f46[8] = {0x01, 0x78, 0x34, 0x04, 0xF4, 0x7C, 0x35, 0x77};
+  uint16_t raw = 0;
+  const bool okAF = batteryCandidateFromFrame(8, fAF, &raw) && raw == 252;
+  check("0xAF frame -> raw 252 -> 12.60V", okAF && static_cast<int>(raw * 0.05f * 100 + 0.5f) == 1260);
+  raw = 0;
+  const bool ok9A = batteryCandidateFromFrame(8, f9A, &raw) && raw == 251;
+  check("0x9A frame -> raw 251 -> 12.55V", ok9A && static_cast<int>(raw * 0.05f * 100 + 0.5f) == 1255);
+  uint16_t rawBad = 0;
+  check("0x46 frame 53.80V rejected", !batteryCandidateFromFrame(8, f46, &rawBad));
+  check("short frame (<4 bytes) rejected", !batteryCandidateFromFrame(3, fAF, &rawBad));
+  check("priority 20 accepted when empty", batteryCandidateTakesOver(false, 0, 20));
+  check("priority 120 wins over 20", batteryCandidateTakesOver(true, 20, 120));
+  check("priority 20 does not replace 120", !batteryCandidateTakesOver(true, 120, 20));
+  CanCoreStats s;
+  sharedCanGetStats(s);
+  if (s.battValid) {
+    Serial.printf("[BATTERYTEST] live valid=1 voltage=%.2fV raw=%u sa=%02X priority=%u ageMs=%ld\n",
+                  static_cast<double>(static_cast<float>(s.battRaw) * 0.05f),
+                  static_cast<unsigned>(s.battRaw), static_cast<unsigned>(s.battSa),
+                  static_cast<unsigned>(s.battPri), static_cast<long>(millis() - s.battMs));
+  } else {
+    Serial.println("[BATTERYTEST] live valid=0 (decode checks above do not need the bus)");
+  }
+  Serial.printf("[BATTERYTEST] %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
+static bool runSoftFilterTest() {
+  bool ok = true;
+  auto check = [&](const char* name, bool good) {
+    if (!good) ok = false;
+    Serial.printf("[SOFTFILTERTEST] %s %s\n", good ? "PASS" : "FAIL", name);
+  };
+  const uint32_t want[] = {0x1FFE2UL, 0x1FF9CUL, 0x1FEF9UL, 0x1FFE0UL, 0x1FFE3UL, 0x1FFF9UL, 0x1FFFDUL};
+  for (uint32_t d : want) {
+    char line[80];
+    snprintf(line, sizeof(line), "keep DGN %05lX", static_cast<unsigned long>(d));
+    check(line, canDgnIsInteresting(d));
+  }
+  check("reject foreign DGN 0EBFF", !canDgnIsInteresting(0x0EBFFUL));
+  check("reject other DGN 1FFFC", !canDgnIsInteresting(0x1FFFCUL));
+  check("reject other DGN 1FED8", !canDgnIsInteresting(0x1FED8UL));
+  Serial.println("[SOFTFILTERTEST] Hardware filters are off: MCP2515 runs accept-all; CAN core filters in software.");
+  Serial.printf("[SOFTFILTERTEST] %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
+static void printTxQueueStats() {
+  CanCoreStats s;
+  sharedCanGetStats(s);
+  const UBaseType_t freeSlots = (g_twaiTxQueue != nullptr) ? uxQueueSpacesAvailable(g_twaiTxQueue) : 0;
+  Serial.printf("[TXQUEUE] twaiQueueFree=%u queued=%lu sent=%lu drops=%lu mcpReq=%lu mcpOk=%lu mcpFail=%lu\n",
+                static_cast<unsigned>(freeSlots),
+                static_cast<unsigned long>(s.twaiQueued),
+                static_cast<unsigned long>(s.twaiSent),
+                static_cast<unsigned long>(s.twaiDrops),
+                static_cast<unsigned long>(s.mcpReq),
+                static_cast<unsigned long>(s.mcpOk),
+                static_cast<unsigned long>(s.mcpFail));
+}
+
+static void printSerialTestList() {
+  Serial.println("[TESTLIST] Ordered serial tests (start simple, then old tests):");
+  Serial.println("[TESTLIST] 1 CANCORE              - no TX: show CAN core task + shared file + battery + queues");
+  Serial.println("[TESTLIST] 2 CANFILETEST 3        - no TX: prove CAN core fills shared file (run LISTEN250KF first for 250k)");
+  Serial.println("[TESTLIST] 3 BATTERY / BATTERYTEST - no TX: live battery value + capture-frame decode checks");
+  Serial.println("[TESTLIST] 4 SOFTFILTERTEST      - no TX: software 250k DGN filter (hardware accept-all)");
+  Serial.println("[TESTLIST] 5 TXQUEUE / TXQUEUETEST - TXQUEUE no TX; TXQUEUETEST sends one 0x60D via CAN core TX queue (TX)");
+  Serial.println("[TESTLIST] 6 SELFTEST / STATUS / ERRLOG / DEBUG ON|OFF");
+  Serial.println("[TESTLIST] 7 FRAMES 250K | FRAMES 500 RX | FRAMES 500 TX | CLEAR_FRAMES");
+  Serial.println("[TESTLIST] 8 LISTEN250KF -> STATUS -> FRAMES 250K -> STOP_ALL (no TX)");
+  Serial.println("[TESTLIST] 9 LISTEN250K -> STATUS -> FRAMES 250K -> STOP_ALL (no TX; all IDs)");
+  Serial.println("[TESTLIST] 10 LISTEN500 -> wait -> STOP_ALL -> STATUS (no TX)");
+  Serial.println("[TESTLIST] 11 MCP TEST (15 s, no bus TX) -> STOP_ALL; MCP LOOPBACK (internal loopback, no bus TX)");
+  Serial.println("[TESTLIST] 12 MCPTX (TX: one Firefly panel heat OFF frame via CAN core MCP TX path; manual only)");
+  Serial.println("[TESTLIST] 13 HB500 / WAKE500 / BURST500 (TX 500k via new TWAI queue; manual only)");
+  Serial.println("[TESTLIST] 14 SEND_OFF / TEST_OFF / FORCE_OFF / FORCE_OFF_STOP (TX 500k; manual only)");
+  Serial.println("[TESTLIST] 15 AMBIENT <F|OFF>; TEMP-ONLY-BRIDGE (TX); TEST_HEAT / OEM_HEAT / OEM_HEAT_FF (TX; phone/panel checks)");
+  Serial.println("[TESTLIST] 16 SIM_COOLING ON|OFF; GO LIVE -> STATUS/FRAMES -> STOP_BRIDGE or STOP_BRIDGE_SILENT");
+  Serial.println("[TESTLIST] 17 HELLO / HEAT / OFF (legacy TX); STEP_NEXT/STEP_PREV; RESET_PASSIVE (no TX)");
+}
+
 void processBridgeCmd(const char* cmd, const char* source) {
   const uint32_t now = millis();
   String cmdStr(cmd);
@@ -4350,6 +4680,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
        cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" || cmdWord == "send_off" || cmdWord == "test_off" ||
        cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "oem_heat_ff" || cmdWord == "oem_ff" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
        cmdWord == "hello" || cmdWord == "off" ||
+       cmdWord == "txqueuetest" || cmdWord == "mcptx" || cmdWord == "mcptx_test" || cmdWord == "ffoff_test" ||
        cmdWord == "golive")) {
     // FORCE HEATER OFF (force_off / force_off_stop) is an emergency button,
     // not a test. It is excluded from test rules and is never blocked here.
@@ -4377,6 +4708,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
                            cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" ||
                            cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "oem_heat_ff" || cmdWord == "oem_ff" || cmdWord == "temp-only-bridge" ||
                            cmdWord == "hello" || cmdWord == "heat" ||
+                           cmdWord == "txqueuetest" || cmdWord == "mcptx" || cmdWord == "mcptx_test" || cmdWord == "ffoff_test" ||
                            (cmdWord == "send_off" && !heatRunning));
     if (g_heaterFaultLockout && startCmd && cmdWord != "send_off") {
       serialPrint("[TEST] Blocked: bridge is closed after a heater fault. Send GO LIVE to retry, or RESET_PASSIVE to clear.");
@@ -4424,7 +4756,16 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("KILOVER             - Show firmware version");
       Serial.println("DEBUG ON/OFF        - Show or set serial debug mode (default ON, saved in NVS)");
       Serial.println("STATUS              - Full bridge status (includes ffSpReq, ffSpOor, livePending)");
-      Serial.println("SELFTEST            - Built-in checks of setpoint conversion and rule timers (no TX)");
+      Serial.println("CANCORE / CANFILE   - Show CAN core task, shared data file, queues, battery (no TX)");
+      Serial.println("CANFILETEST [S]     - Prove CAN core fills shared file for S seconds, default 3 (no TX; needs bus/listen)");
+      Serial.println("BATTERY             - Show shared battery voltage and API path (no TX)");
+      Serial.println("BATTERYTEST         - Check battery decode with capture frames (no TX)");
+      Serial.println("SOFTFILTERTEST      - Check software 250k DGN filter, hardware accept-all (no TX)");
+      Serial.println("TXQUEUE             - Show TX queue and CAN core queue counters (no TX)");
+      Serial.println("TXQUEUETEST         - Send one 0x60D via CAN core TX queue and verify (TX; manual only)");
+      Serial.println("MCPTX               - Send Firefly panel heat OFF frame via CAN core MCP TX path (TX; manual only)");
+      Serial.println("TESTLIST / SERIALTEST - Print ordered test list (new dual-core tests + old tests)");
+      Serial.println("SELFTEST            - Built-in checks of setpoint, timers, battery, filter, dual-core setup (no TX)");
       Serial.println("ERRLOG              - Show persistent error log (100 entries max)");
       Serial.println("ERRLOG_CLEAR        - Clear persistent error log (manual only; old name ERRCLEAR still works)");
       Serial.println("FRAMES 250K / RX    - Dump recent 250k MCP2515 Firefly frames");
@@ -4464,6 +4805,118 @@ void processBridgeCmd(const char* cmd, const char* source) {
   // --- Diagnostics and logs ---
   if (cmdWord == "status") {
     printStatus();
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "cancore" || cmdWord == "canfile" || cmdWord == "shared") {
+    printCanCoreShared();
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "canfiletest" || cmdWord == "sharedtest" || cmdWord == "cancoretest") {
+    uint32_t secs = cmdArgs.length() > 0 ? static_cast<uint32_t>(cmdArgs.toInt()) : 3;
+    char msg[220];
+    bool ok = runCanFileTest(secs, msg, sizeof(msg));
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
+    return;
+  }
+
+  if (cmdWord == "battery" || cmdWord == "batt") {
+    printBatteryShared();
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "batterytest" || cmdWord == "battest") {
+    bool ok = runBatteryTest();
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
+    return;
+  }
+
+  if (cmdWord == "softfiltertest" || cmdWord == "filtertest" || cmdWord == "canfiltertest") {
+    bool ok = runSoftFilterTest();
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
+    return;
+  }
+
+  if (cmdWord == "txqueue" || cmdWord == "queue") {
+    printTxQueueStats();
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "txqueuetest") {
+    if (g_liveMode) { serialPrint("[TXQUEUETEST] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
+    CanCoreStats a;
+    sharedCanGetStats(a);
+    const uint8_t hb[8] = {0x0D, 0x10, 0x79, 0xAC, 0x0A, 0x20, 0x70, 0x00};
+    const bool sent = sendLiveFrame(0x60D, hb, 8, "0x60D");
+    const uint32_t start = millis();
+    CanCoreStats b = a;
+    while (millis() - start < 500) {
+      sharedCanGetStats(b);
+      if (b.twaiSent > a.twaiSent) break;
+      delay(5);
+    }
+    const bool queued = (b.twaiQueued > a.twaiQueued);
+    const bool coreSent = (b.twaiSent > a.twaiSent);
+    const bool ok = sent && queued && coreSent;
+    char msg[180];
+    snprintf(msg, sizeof(msg),
+             "%s: app queue=%s (+%lu), CAN core sent=%s (+%lu), drops=%lu. Test frame 0x60D (TX).",
+             ok ? "PASS" : "FAIL", sent ? "OK" : "FAIL",
+             static_cast<unsigned long>(b.twaiQueued - a.twaiQueued),
+             coreSent ? "OK" : "TIMEOUT",
+             static_cast<unsigned long>(b.twaiSent - a.twaiSent),
+             static_cast<unsigned long>(b.twaiDrops - a.twaiDrops));
+    setTestResult("txqueuetest", ok, "%s", msg);
+    setActionMsg(ok ? "TX queue test PASS: CAN core sent the queued frame." : "TX queue test FAIL.");
+    serialPrintf("[TXQUEUETEST] %s", msg);
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
+    return;
+  }
+
+  if (cmdWord == "mcptx" || cmdWord == "mcptx_test" || cmdWord == "ffoff_test") {
+    if (g_liveMode) { serialPrint("[MCPTX] Blocked: bridge is LIVE."); serialPrint("[SERIAL] ok=0"); return; }
+    const bool wasConfigured = g_mcpConfigured;
+    if (!wasConfigured) {
+      pinMode(CAN_CS_PIN, OUTPUT);
+      digitalWrite(CAN_CS_PIN, HIGH);
+      pinMode(CAN_INT_PIN, INPUT_PULLUP);
+      { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
+      if (!mcpInitAny(true)) {
+        setTestResult("mcptx", false, "MCP2515 init failed; cannot test the 250k TX path.");
+        serialPrint("[MCPTX] FAIL: MCP2515 init failed.");
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
+    }
+    CanCoreStats a;
+    sharedCanGetStats(a);
+    const bool sent = sendFireflyHeatOff();
+    CanCoreStats b;
+    sharedCanGetStats(b);
+    const bool routeOk = (b.mcpReq > a.mcpReq);
+    const bool ok = sent && routeOk;
+    if (!wasConfigured && !g_liveMode && !g_mcpListening && !g_mcpTestActive) mcpResetToIdle();
+    char msg[180];
+    snprintf(msg, sizeof(msg),
+             "%s: MCP2515 TX via CAN core=%s, requests +%lu, ok +%lu, fail +%lu. Frame 1FEF9 panel heat OFF (250k TX).",
+             ok ? "PASS" : "FAIL", sent ? "OK" : "FAIL",
+             static_cast<unsigned long>(b.mcpReq - a.mcpReq),
+             static_cast<unsigned long>(b.mcpOk - a.mcpOk),
+             static_cast<unsigned long>(b.mcpFail - a.mcpFail));
+    setTestResult("mcptx", ok, "%s", msg);
+    setActionMsg(ok ? "MCPTX PASS: CAN core sent the 250k frame." : "MCPTX FAIL.");
+    serialPrintf("[MCPTX] %s", msg);
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
+    return;
+  }
+
+  if (cmdWord == "testlist" || cmdWord == "serialtest") {
+    printSerialTestList();
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -4521,6 +4974,28 @@ void processBridgeCmd(const char* cmd, const char* source) {
           notifyBlinkCount(ERR_FF_HEAT_OFF) == 0);
     check("notify rate default 0.5s", NOTIFY_RATE_DEFAULT_MS == 500 && NOTIFY_RATE_MIN_MS == 100 && NOTIFY_RATE_MAX_MS == 5000);
     check("notify multi gap 3x", NOTIFY_MULTI_GAP_FACTOR == NOTIFY_GAP_FACTOR * 3);
+    const uint8_t battAF[8] = {0xA1, 0x78, 0xFC, 0x00, 0xAF, 0x94, 0x35, 0x77};
+    const uint8_t batt9A[8] = {0xB1, 0x14, 0xFB, 0x00, 0xFF, 0xFF, 0xFF, 0xFF};
+    const uint8_t batt46[8] = {0x01, 0x78, 0x34, 0x04, 0xF4, 0x7C, 0x35, 0x77};
+    uint16_t selftestRaw = 0;
+    check("battery capture 0xAF raw 252", batteryCandidateFromFrame(8, battAF, &selftestRaw) && selftestRaw == 252);
+    selftestRaw = 0;
+    check("battery capture 0x9A raw 251", batteryCandidateFromFrame(8, batt9A, &selftestRaw) && selftestRaw == 251);
+    selftestRaw = 0;
+    check("battery capture 0x46 rejected", !batteryCandidateFromFrame(8, batt46, &selftestRaw));
+    check("battery priority 120 wins", batteryCandidateTakesOver(true, 20, 120) && !batteryCandidateTakesOver(true, 120, 20) && batteryCandidateTakesOver(false, 0, 20));
+    check("software filter keeps Firefly DGNs + 1FFFD",
+          canDgnIsInteresting(0x1FFE2UL) && canDgnIsInteresting(0x1FF9CUL) &&
+          canDgnIsInteresting(0x1FEF9UL) && canDgnIsInteresting(0x1FFE0UL) &&
+          canDgnIsInteresting(0x1FFE3UL) && canDgnIsInteresting(0x1FFF9UL) &&
+          canDgnIsInteresting(0x1FFFDUL));
+    check("software filter rejects foreign DGNs",
+          !canDgnIsInteresting(0x0EBFFUL) && !canDgnIsInteresting(0x1FFFCUL) &&
+          !canDgnIsInteresting(0x1FED8UL));
+    check("shared rings 250k=128 500k=64", CAN_RX250_RING_SIZE == 128 && CAN_RX500_RING_SIZE == 64);
+    check("dual-core task and queues ready",
+          g_canCoreTaskHandle != nullptr && g_twaiTxQueue != nullptr &&
+          g_mcpTxReqSem != nullptr && g_mcpTxDoneSem != nullptr && g_canHwMutex != nullptr);
     Serial.printf("[SELFTEST] SUMMARY pass=%u fail=%u\n", static_cast<unsigned>(pass), static_cast<unsigned>(fail));
     serialPrint(fail == 0 ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;

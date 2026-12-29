@@ -8,7 +8,7 @@ This plan uses serial commands only. It starts with the 500k heater bus, then ch
 
 **Stop rule:** at any point, if a result is not what this plan says, stop. Do not go to the next stage. Send `STOP_ALL`, then `RESET_PASSIVE` when safe, and record what happened. If the heater is running, use `STOP_BRIDGE` or `OFF` first and wait for idle.
 
-**Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `STOP_BRIDGE_SILENT`, `HELLO`, `HEAT` and `OFF` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `STOP_BRIDGE` or `FORCE_OFF` and wait for idle first. `STOP_BRIDGE_SILENT` stops at once and sends no OFF; the heater may keep running. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
+**Manual-only commands:** `RESET_PASSIVE`, `CLEAR_FRAMES`, `STEP_NEXT`, `STEP_PREV`, `ERRLOG_CLEAR`, `SIM_COOLING`, `HB500`, `TEST_OFF`, `STOP_ALL_AND_OFF`, `STOP_BRIDGE_SILENT`, `HELLO`, `HEAT`, `OFF`, `TXQUEUETEST` and `MCPTX` have no web button. `RESET_PASSIVE` is a hard reset. It cancels a run or stop at once and sends no OFF frames. Do not use it while the heater may be burning; use `STOP_BRIDGE` or `FORCE_OFF` and wait for idle first. `STOP_BRIDGE_SILENT` stops at once and sends no OFF; the heater may keep running. Old names (`RESET`, `CLEAR`, `NEXT`, `PREV`, `ERRCLEAR`, `TEST COOL`) still work.
 
 ---
 
@@ -30,6 +30,11 @@ This plan uses serial commands only. It starts with the 500k heater bus, then ch
 DEBUG ON
 KILOVER
 SELFTEST
+TESTLIST
+CANCORE
+BATTERY
+BATTERYTEST
+SOFTFILTERTEST
 STATUS
 ERRLOG
 ```
@@ -37,15 +42,81 @@ ERRLOG
 ### Pass
 
 - `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`.
-- `SELFTEST` ends with `fail=0` and `[SERIAL] ok=1`.
+- `TESTLIST` prints the ordered tests, new dual-core checks first, then all old tests.
+- `SELFTEST` ends with `fail=0` and `[SERIAL] ok=1` (now includes battery decode, software filter, ring sizes, and dual-core handle checks).
+- `CANCORE` shows the CAN task running on core 0, loop counter and shared file fields, battery status, TX queue and MCP request counters, software filter list, and hardware accept-all note.
+- `BATTERYTEST` and `SOFTFILTERTEST` both end `PASS` and `ok=1`.
+- `BATTERY` shows `valid=0 voltage=none` before any 12 V DGN `1FFFD` frame; that is normal with no bus traffic yet.
 - `STATUS` shows `live=0`, `phase=Passive Listen`, `mcpPhase=MONITOR`.
 - Record these baseline numbers: `rx250`, `rx500`, `tx500`, `txFailed`, `rxOverflows`, `twaiMiss`, `twaiErr`.
 
 ### Stop if
 
 - `SELFTEST` fails.
+- `CANCORE` shows the CAN task missing or stalled.
 - The board resets or serial stops.
 - `tx500` rises during passive setup.
+
+---
+
+## Stage 0b - CAN core shared-file check and battery API (no CAN TX)
+
+### Goal
+
+Prove the new dual-core split works before any bus TX: the CAN core must fill
+the shared RAM file, and the new serial/battery checks must pass.
+
+### Setup
+
+- Same wiring as Stage 0. 250k MCP2515 and 500k TWAI connected.
+- EasyStart Pro can stay connected for this read-only stage if it is awake
+  (it helps make 500k traffic).
+
+### Commands
+
+```
+CANCORE
+CANCORETEST 3          (alias CANFILETEST 3; drains shared rings, no TX)
+BATTERY
+BATTERYTEST
+SOFTFILTERTEST
+TXQUEUE
+LISTEN250KF
+(wait 10 seconds for Firefly frames)
+CANCORE
+CANFILETEST 3
+STOP_ALL
+BATTERY
+```
+
+Optional browser check (PC on bridge AP): open `http://192.168.4.1/api` and
+`http://192.168.4.1/api/battery`.
+
+### Pass
+
+- `CANCORE` shows `task=running`, `core=0`, loops rising, and the shared rings
+  and counters. `twaiStatus` fields are present.
+- `CANFILETEST 3` prints PASS with `loops=+...`, and `version=+...` or frame
+  counters rising. With no 250k/500k traffic it may FAIL with a clear hint;
+  that is not a code failure, it means no frames arrived. Run `LISTEN250KF` or
+  wake the EasyStart Pro, then repeat.
+- `BATTERYTEST` and `SOFTFILTERTEST` end PASS and `ok=1`.
+- `BATTERY` live value is a 12 V-system reading (about 12-14 V), `sa=AF`
+  preferred when that source is present, `dgn=1FFFD`.
+- `CANFILETEST 3` after `LISTEN250KF` shows filtered 250k frames entering the
+  shared file (version rises); `rx250All` also rises on any 250k activity.
+- `/api/battery` returns JSON with `ok:true` and `batteryVoltage` about 12-14 V;
+  `/api` shows the same value. This value is read-only and not used by bridge
+  logic.
+- `STOP_ALL` sends no frame.
+
+### Stop if
+
+- CAN task is missing/stalled, or the board resets when the CAN core runs.
+- `CANFILETEST` fails even with known 250k and 500k traffic on the buses.
+- Shared file counters stop rising while traffic is present.
+- `BATTERY` shows a value outside 6-18 V or rejects a valid 12 V frame.
+- `rxOverflows` climbs without recovery, or `tx500` rises during this stage.
 
 ---
 
@@ -353,7 +424,9 @@ FRAMES 250K
 ### Pass 4a
 
 - `[LISTEN250KF] OK` and `[SERIAL] ok=1`.
-- `STATUS` shows `mcpListening=1`, `mcpFiltered=1`, `rx250` goes up.
+- `STATUS` shows `mcpListening=1`, `mcpFiltered=1`, `rx250` goes up. Hardware
+  filters are off (accept-all on MCP2515); the CAN core software-filters 250k
+  frames to the 6 Firefly DGNs plus `1FFFD`.
 - `last250kId` is one of the Firefly IDs (`0x19FF...`), not a foreign ID.
 - `FRAMES 250K` shows Firefly frames with DGN `1FFE2` (mode/setpoint) and `1FF9C` (ambient). DGN `1FEF9` may also appear.
 - `roomFresh=1`, `roomF` is close to the real room temperature, room age under 20 s.
@@ -376,7 +449,9 @@ STATUS
 ### Pass 4b
 
 - `[MCP FILTER] ACCEPT-ALL masks=0 PASS` and `[LISTEN250K] OK`.
-- Foreign IDs may appear in serial lines (for example `0x18...`). This is expected in accept-all.
+- Foreign IDs may appear in serial lines and `FRAMES 250K` during `LISTEN250K`
+  (for example `0x18...`). This is expected in accept-all; `LISTEN250KF`
+  software-filters them out.
 - Firefly mode, room, and setpoint still decode.
 - `STOP_ALL` says `No frame sent.` and `[SERIAL] ok=1`.
 - `STATUS` shows `mcpListening=0`, `mcpFiltered=0`, `tx500` unchanged.
@@ -393,8 +468,9 @@ FRAMES 250K
 
 ### Pass 4c
 
-- Filtered listen starts again.
-- Only Firefly frames appear; no foreign IDs.
+- Filtered listen starts again (`LISTEN250KF`).
+- Only Firefly frames appear in the filtered shared ring / listen view; no foreign IDs.
+- `CANFILETEST 3` shows the CAN core filling the shared file while filtered listen runs.
 - `roomFresh=1`, mode and setpoint fields stay fresh.
 
 ### Prompt user - Firefly heat command
