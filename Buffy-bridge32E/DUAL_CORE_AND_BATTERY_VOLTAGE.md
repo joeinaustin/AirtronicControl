@@ -1,0 +1,217 @@
+# Dual-core CAN split and battery voltage API
+
+Date: 2026-12-29. Project: `Buffy-bridge32E/Buffy-bridge32E.ino`.
+Status: code compiles for ESP32-DevKit-32E V2.0. Not flashed. Not tested on hardware.
+
+This file tracks progress, changes, the core-to-core method, the battery voltage
+source, the web path, and suggestions for later work.
+
+## 1. Goal
+
+- Use both cores of the ESP32-WROOM-32E (240 MHz dual core).
+- One core reads and writes the two CAN buses.
+- The other core handles web, Wi-Fi, serial, UI, and all other functions.
+- Pass CAN data between the cores through a shared data file.
+- Keep some CAN variables in that file for external users (HTTP now,
+  Bluetooth later). Queries are intermittent.
+- Most data comes from the 250k RV-C bus. No more MCP2515 hardware filters.
+- The CAN core filtering all 250k frames into shared data is the first new
+  data point: battery voltage.
+- The battery voltage is read-only. The bridge logic does not use it.
+
+## 2. Core split
+
+| Core | Task | What it does |
+|---|---|---|
+| Core 0 | `canCoreTask` (priority 5, stack 6144) | Owns the MCP2515 (250k) and TWAI (500k) at runtime. Receives frames, applies the software filter, updates the shared data file, sends queued TX frames. |
+| Core 1 | Arduino `loop()` (default) | Web server, Wi-Fi AP, serial commands, UI state, bridge rules, heating logic, notify LED, error log. Reads the shared data file each loop and queues TX requests. |
+
+Start of the CAN task: `canCoreStart()` in `setup()`, after MCP2515 and TWAI
+init. Log line: `[CORE] CAN task started on core 0...`.
+
+Note: the ESP-IDF Wi-Fi driver has its own system tasks. On this board the
+Arduino loop is pinned to core 1 by the core, and the CAN task is pinned to
+core 0. The Wi-Fi driver can still use kernel tasks/interrupts on core 0. That
+is normal. If you later need full isolation, set the Arduino running core to
+0 and move the CAN task to core 1 with a custom build setting.
+
+## 3. Shared data file (RAM table)
+
+`SharedCanFile g_sharedCan` is a fixed RAM table. It is not a flash file:
+writing flash for each CAN frame would wear the flash and add delay. The table
+is protected by one spinlock (`g_sharedCanMux`). Copies are short.
+
+What it holds:
+
+- `version`: increases when the table changes. The app core drains the rings
+  each loop; `version` is there for future polling/change checks.
+- `rx250` ring (128 entries): 250k frames after the CAN core software filter.
+  Each entry has time, raw ID, DLC, and 8 data bytes.
+- `rx500` ring (64 entries): all 500k heater frames from TWAI.
+- `rx250Dropped` / `rx500Dropped`: ring overrun counts.
+- `rx250AllCount`, `any250LastMs`, `last250Id`, `last250Dgn`,
+  `rx500AllCount`: counters and health from the CAN core (all 250k frames,
+  even filtered ones).
+- `mcpErrFlags`, `mcpOvrEventCount`: MCP2515 error flags and RX overflow
+  events. The app core logs them. The CAN core clears overflow flags on chip.
+- Battery voltage fields: `batteryValid`, `batteryRaw`, `batterySa`,
+  `batteryPriority`, `batteryMs`, `batteryUpdates`.
+- TWAI status snapshot: `twaiStatusValid`, `twaiMsgsToTx`,
+  `twaiTxFailedCount`, `twaiTxErrorCounter`, `twaiRxMissedCount`,
+  `twaiBusErrorCount`.
+
+### Software filter
+
+The MCP2515 now always runs in NORMAL mode with accept-all (masks 0). There
+are no hardware acceptance filters. The CAN core reads all 250k frames in
+software and keeps only:
+
+- Firefly/RV-C DGNs used by the bridge:
+  `1FFE2`, `1FF9C`, `1FEF9`, `1FFE0`, `1FFE3`, `1FFF9`.
+- Battery/DC voltage DGN: `1FFFD`.
+
+During `listen250k` (accept-all listen), the CAN core stores all frames so the
+serial/web debug view can show foreign IDs. During `listen250kf`, it stores
+only the DGNs of interest (software-filtered view). The filter list is
+`FIREFLY_FILTER_DGNS[]` plus `0x1FFFD` in `canDgnIsInteresting()`.
+
+The app core still runs the existing decode/state update path on the frames it
+pops from `rx250`, so bridge behavior and logging stay the same. The 500k path
+is the same: the CAN core pushes frames into `rx500`, and `receiveFireflyFrames()`
+on the app core pops them and runs the existing heater decode.
+
+## 4. TX path (app core -> CAN core)
+
+- 500k TWAI: the app core no longer calls `twai_transmit()` directly. It calls
+  `canCoreTwaiTransmit()`, which puts the frame into a FreeRTOS queue
+  (`g_twaiTxQueue`, depth 32). The CAN core sends queued frames with
+  `twai_transmit()` in priority order before other CAN work. `twai_get_status_info()`
+  is replaced by `canCoreTwaiGetStatus()` (shared snapshot), and
+  `twai_clear_transmit_queue()` by `canCoreTwaiClearTx()` (request to CAN core).
+- 250k MCP2515: normal TX (the one Firefly panel-style heat OFF frame on LIVE
+  heater failure) goes through `canCoreMcpSendFrame()`. The app core sends a
+  request through a semaphore; the CAN core calls `can->sendMessage()` and
+  returns the result.
+- Hardware config/diagnostic functions on the app core (MCP init, filter
+  config, reset, loopback, MCP test, register reads/writes, TWAI reset) take
+  the recursive hardware mutex `g_canHwMutex` through `CanHwGuard`. The CAN
+  core takes the same mutex around its MCP/TWAI access. This keeps normal
+  operation on the CAN core while keeping existing test pages safe.
+
+## 5. Battery voltage from the captures
+
+Capture used: `EsparWebController/captures/firefly250kheat70heat75offheat.asc`
+(250k Firefly RV-C bus).
+
+RV-C DGN `0x1FFFD` is `DC_SOURCE_STATUS_1`. Bytes 2-3 are DC voltage, uint16
+little-endian, scale 0.05 V per step. Bytes 0-1 are instance and device
+priority (120 = battery SOC/BMS device, 20 = voltmeter). The capture has three
+sources:
+
+| Source address | Device priority | Bytes 2-3 (hex) | Raw (LE) | Voltage |
+|---|---|---|---|---|
+| `0x9A` (Firefly panel) | 20 (voltmeter) | `FB 00` | 251 | 12.55 V |
+| `0xAF` (battery device) | 120 (battery/SOC) | `FC 00` | 252 | 12.60 V |
+| `0x46` (other DC source) | 120 | `34 04` | 1076 | 53.80 V |
+
+The firmware accepts only 12 V-system readings (6.00 to 18.00 V, raw 120 to
+360), so the `0x46` 53.8 V source is rejected. It prefers priority 120
+(`0xAF`, 12.60 V) and uses a 12 V-range priority-20 source (`0x9A`, 12.55 V)
+only as a fallback. This value is read-only and is not used by the bridge.
+
+Capture reference examples:
+- `0x19FFFD9A` data `B1 14 FB 00 FF FF FF FF` -> `FB 00` -> 251 x 0.05 = 12.55 V.
+- `0x19FFFDAF` data `A1 78 FC 00 AF 94 35 77` -> `FC 00` -> 252 x 0.05 = 12.60 V.
+
+## 6. Web API path (read-only)
+
+Base address on the bridge access point: `http://192.168.4.1/`
+
+- `GET /api/battery` — read-only JSON with the battery voltage.
+- `GET /api` — small HTML API page that shows live battery voltage and links
+  to `/api/battery`. The Home page has an **Open API Page** button.
+- Existing read-only paths: `/api/status`, `/api/errlog`, `/api/settings`.
+
+Example: `http://192.168.4.1/api/battery`
+
+```json
+{
+  "ok": true,
+  "batteryVoltage": 12.60,
+  "unit": "V",
+  "raw": 252,
+  "scale": 0.05,
+  "dgn": "1FFFD",
+  "sourceAddress": "AF",
+  "sourcePriority": 120,
+  "ageMs": 340,
+  "updates": 12,
+  "readOnly": true
+}
+```
+
+Before any frame arrives, the response is
+`{"ok":false,"batteryVoltage":null,"unit":"V","dgn":"1FFFD","readOnly":true,"msg":"No battery voltage frame received yet"}`.
+
+## 7. Suggestions for this configuration
+
+1. Keep the shared table in RAM. If persistence is needed across reboots,
+   save a small snapshot (not every frame) to NVS or LittleFS at a low rate
+   (for example on change or every 60 s).
+2. Grow the shared table into a named variable list (battery voltage first,
+   then tank levels, temperatures, etc.) with a version/sequence number.
+   External readers can ask for one value or the whole list.
+3. For Bluetooth, use BLE GATT or a serial-over-BT module on the app core.
+   It can read the same shared table or call the same read-only JSON path.
+   Intermittent queries fit a small key/value table well.
+4. Keep a bounded ring size and report drop counts in `/api/status` or a new
+   `/api/candata` page. The current rings are 128 (250k) and 64 (500k).
+5. Add a CAN core heartbeat/watchdog counter in the shared table. The app
+   core can show an error if the CAN task stops updating.
+6. Check TX timing on real hardware (wake burst 0x60D and OEM command group
+   spacing). The app core now queues TX frames and the CAN core drains them.
+7. Consider moving the timing-critical OEM scheduler to the CAN core later if
+   measurements show cross-core queue delay is too high.
+8. Add more 250k DGNs to `canDgnIsInteresting()` as needed. Each new data point
+   can have a small decoder in the CAN core and read-only API path.
+9. Keep the EasyStart Pro disconnected from the 500k bus for real tests, as
+   before.
+
+## 8. Progress and change log
+
+- 2026-12-29: added `SharedCanFile` RAM data file with 250k/500k rings,
+  counters, battery fields, TWAI status snapshot, spinlock, and helper
+  push/pop functions.
+- 2026-12-29: added `canCoreTask` pinned to core 0. It handles TWAI TX queue,
+  TWAI RX, MCP2515 accept-all RX with software DGN filter, MCP2515 error flag
+  snapshot, and MCP2515 TX requests. Started with `canCoreStart()` in setup.
+- 2026-12-29: app core `pollFireflyMcp2515()` now drains the shared 250k ring;
+  `receiveFireflyFrames()` drains the shared 500k ring. Existing decode,
+  bridge rules, UI, and logging are kept.
+- 2026-12-29: replaced direct TWAI TX/status/clear calls on the app core with
+  `canCoreTwaiTransmit()`, `canCoreTwaiGetStatus()`, `canCoreTwaiClearTx()`.
+  Firefly heat OFF TX now uses `canCoreMcpSendFrame()`.
+- 2026-12-29: MCP2515 hardware filters removed. `mcpInitAny()`/`mcpInitOn()`
+  always configure accept-all; the CAN core filters in software. UI labels
+  updated to say "software filter active; hardware accept-all".
+- 2026-12-29: added recursive hardware mutex and `CanHwGuard` for MCP/TWAI
+  config, tests, loopback, and resets so the CAN core and test commands do not
+  hit the hardware at the same time.
+- 2026-12-29: added battery voltage decode from DGN `0x1FFFD` (bytes 2-3,
+  little-endian, x 0.05 V, 12 V range only, prefer priority 120). Not used by
+  bridge logic.
+- 2026-12-29: added `/api/battery` (read-only JSON), `/api` HTML API page, and
+  Home page button. Documented the path above.
+- 2026-12-29: compile PASS for ESP32-DevKit-32E: flash 1135628 bytes (86%) of
+  1310720; RAM 68624 bytes (20%) of 327680. **Not flashed. Not hardware tested.**
+
+## 9. Not verified yet
+
+- Dual-core operation on the real 32E board.
+- Boot log and task start message.
+- MCP2515 accept-all RX and software filter behavior on real 250k traffic.
+- TWAI TX queue timing on real 500k traffic (heartbeat, command group, wake burst).
+- `/api` page and `/api/battery` JSON on a browser/curl.
+- Battery voltage value on the real bus (capture decode only so far).
+- MCP loopback/test and reset paths with the new hardware mutex.
+- 250k listen pages with software filtering.

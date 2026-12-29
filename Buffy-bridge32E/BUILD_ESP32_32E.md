@@ -33,8 +33,10 @@
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
   the 30-pin header, and GPIO1 is the UART0 TX/flash pin.
-- No firmware logic changed from `Buffy-bridgeV2`. Only the board pin map,
-  header notes, and the `notify_pin` selftest check changed.
+- Base firmware logic came from `Buffy-bridgeV2`. The 32E sketch now also uses
+  both cores (core 0 CAN task, core 1 app loop), has a shared RAM CAN data
+  file, software 250k filtering (no hardware filters), and the read-only
+  `/api/battery` endpoint. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
 - MCP pins 18, 19, 21, 22, 23 are grouped on the bottom-right header.
   They are plain GPIO pins; `SPI.begin()` routes SPI through the GPIO matrix.
 - The ESP32 classic uses the same `driver/twai.h` driver, `mcp2515` library,
@@ -47,6 +49,7 @@
 
 New project created 2026-12-29 from `Buffy-bridgeV2`. Built 2026-12-29 with
 Arduino CLI and ESP32 core 3.3.12, FQBN `esp32:esp32:esp32` (ESP32 Dev Module,
-4MB flash, 240 MHz, PSRAM disabled): **compile PASS**. Flash 1128888 bytes
-(86%) of 1310720; RAM 64632 bytes (19%) of 327680. Not flashed and not tested
-on the 32E board yet.
+4MB flash, 240 MHz, PSRAM disabled): **compile PASS**. Latest build after the
+dual-core / battery voltage change: Flash 1135628 bytes (86%) of 1310720;
+RAM 68624 bytes (20%) of 327680. Not flashed and not tested on the 32E board
+yet.

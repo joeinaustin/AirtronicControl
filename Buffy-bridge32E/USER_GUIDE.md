@@ -57,6 +57,23 @@ page. The Wi-Fi password is fixed in the firmware and is not shown.
 | **500k Test** (`/test-500k`) | Tests for the heater bus, including manual heat tests |
 | **MCP Safety** (`/mcp-safety`) | Details about the Firefly CAN chip and what to check if errors rise |
 | **Settings** (`/settings`) | Wi-Fi network name, Debug log ON/OFF, and Notify LED flash rate |
+| **API** (`/api`) | Read-only page that shows battery voltage and links to `/api/battery` |
+
+## Read-only battery voltage API
+
+Open `http://192.168.4.1/api` in the web app. The page shows the battery
+voltage and updates every 2 seconds. The voltage comes from the 250k RV-C
+bus (DGN `1FFFD`, DC_SOURCE_STATUS_1, bytes 2-3, value x 0.05 V). It is not
+used by the bridge logic.
+
+To get only the value, request the JSON path:
+
+`GET http://192.168.4.1/api/battery`
+
+Example response: `{"ok":true,"batteryVoltage":12.60,"unit":"V","raw":252,"scale":0.05,"dgn":"1FFFD","sourceAddress":"AF","sourcePriority":120,"ageMs":340,"updates":12,"readOnly":true}`
+
+If no battery frame has arrived yet, `ok` is `false` and `batteryVoltage` is
+`null`.
 
 ## Setpoint range
 

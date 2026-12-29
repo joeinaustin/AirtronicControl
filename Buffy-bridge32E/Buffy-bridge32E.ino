@@ -17,6 +17,10 @@
 #include <driver/twai.h>
 #include <esp_system.h>
 #include <mcp2515.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
 
 // Forward declarations for PROGMEM HTML pages (defined near end of file)
 extern const char HOME_HTML[] PROGMEM;
@@ -297,6 +301,101 @@ uint32_t g_lastTestMs = 0;
 char g_lastTestMsg[256] = "";
 
 // ============================================================================
+// ============================================================================
+// DUAL CORE CAN DATA FILE (CAN core -> app/UI core)
+// ============================================================================
+// Core 0 runs the CAN task. It owns MCP2515 (250k) and TWAI (500k) runtime
+// read/write and software-filters all 250k frames into this shared RAM table.
+// Core 1 runs the Arduino loop: web, Wi-Fi, serial, UI and bridge logic. It
+// reads new entries from this table each loop.
+//
+// The table is RAM only (not flash): flash writes per CAN frame would wear
+// the flash and add latency. One spinlock guards short copies only.
+// Battery voltage is parsed by the CAN core from RV-C DGN 0x1FFFD
+// (DC_SOURCE_STATUS_1): bytes 2-3, little-endian uint16, scale 0.05 V.
+struct CanFrameRecord {
+  uint32_t ms;
+  uint32_t id;      // 250k: raw MCP2515 can_id with flags; 500k: 11-bit id
+  uint8_t dlc;
+  uint8_t data[8];
+};
+
+static constexpr uint16_t CAN_RX250_RING_SIZE = 128; // power of 2
+static constexpr uint16_t CAN_RX500_RING_SIZE = 64;  // power of 2
+
+struct SharedCanFile {
+  uint32_t version;
+
+  // 250k frame ring. CAN core stores only DGNs of interest, or all IDs while
+  // listen250k (accept-all) is active. Bridge/UI core drains this ring.
+  CanFrameRecord rx250[CAN_RX250_RING_SIZE];
+  uint16_t rx250Head;
+  uint16_t rx250Tail;
+  uint32_t rx250Dropped;
+
+  // 500k heater frames. Bridge/UI core drains this ring.
+  CanFrameRecord rx500[CAN_RX500_RING_SIZE];
+  uint16_t rx500Head;
+  uint16_t rx500Tail;
+  uint32_t rx500Dropped;
+
+  // Counters and health from the CAN core (all 250k frames, even filtered).
+  uint32_t rx250AllCount;
+  uint32_t any250LastMs;
+  uint32_t last250Id;
+  uint32_t last250Dgn;
+  uint32_t rx500AllCount;
+  uint8_t mcpErrFlags;
+  uint32_t mcpOvrEventCount;
+
+  // Battery voltage, first extra data point (not used by bridge logic).
+  uint8_t batteryValid;
+  uint16_t batteryRaw;       // 0.05 V units (capture example 252 = 12.60 V)
+  uint8_t batterySa;         // source address of the frame
+  uint8_t batteryPriority;   // RV-C device priority byte (120 = battery device)
+  uint32_t batteryMs;
+  uint32_t batteryUpdates;
+
+  // Latest TWAI status snapshot for the app core.
+  uint8_t twaiStatusValid;
+  uint32_t twaiMsgsToTx;
+  uint32_t twaiTxFailedCount;
+  uint32_t twaiTxErrorCounter;
+  uint32_t twaiRxMissedCount;
+  uint32_t twaiBusErrorCount;
+};
+static SharedCanFile g_sharedCan;
+static portMUX_TYPE g_sharedCanMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Hardware ownership / TX handoff between cores.
+static SemaphoreHandle_t g_canHwMutex = nullptr;
+static TaskHandle_t g_canCoreTaskHandle = nullptr;
+static QueueHandle_t g_twaiTxQueue = nullptr;
+static SemaphoreHandle_t g_mcpTxReqSem = nullptr;
+static SemaphoreHandle_t g_mcpTxDoneSem = nullptr;
+static can_frame g_mcpTxReqFrame;
+static volatile int g_mcpTxResultInt = -1;
+static bool g_twaiClearReq = false;
+
+static bool canHwLock();
+static void canHwUnlock();
+struct CanHwGuard {
+  bool locked;
+  CanHwGuard();
+  ~CanHwGuard();
+};
+
+// CAN core helpers (defined later in this file).
+static bool canDgnIsInteresting(uint32_t dgn);
+static bool sharedCanPop250(CanFrameRecord& out);
+static bool sharedCanPop500(CanFrameRecord& out);
+static void canCoreStart();
+static esp_err_t canCoreTwaiTransmit(const twai_message_t* msg, TickType_t ticks);
+static esp_err_t canCoreTwaiGetStatus(twai_status_info_t* out);
+static void canCoreTwaiClearTx();
+static bool canCoreMcpSendFrame(const can_frame* frame, TickType_t ticks);
+
+// ============================================================================
 // Globals
 // ============================================================================
 WebServer server(80);
@@ -333,6 +432,18 @@ enum class BridgePhase : uint8_t {
   STEP_LIVE_TEST = 5,
   LIVE           = 6
 };
+
+// Hardware ownership guard (defined after BridgePhase so Arduino prototypes
+// are generated after the enum types).
+static bool canHwLock() {
+  if (g_canHwMutex == nullptr) return false;
+  return xSemaphoreTakeRecursive(g_canHwMutex, pdMS_TO_TICKS(250)) == pdTRUE;
+}
+static void canHwUnlock() {
+  if (g_canHwMutex != nullptr) xSemaphoreGiveRecursive(g_canHwMutex);
+}
+CanHwGuard::CanHwGuard() : locked(canHwLock()) {}
+CanHwGuard::~CanHwGuard() { if (locked) canHwUnlock(); }
 
 struct RecentFrame {
   uint32_t id = 0;
@@ -1123,10 +1234,16 @@ bool initFireflyTwai() {
 // NORMAL mode, 500k, accept-all, empty TX/RX queues, zero error counters,
 // out of bus-off. Aborts any frame still retrying after a no-ACK test.
 bool twaiResetToIdle() {
+  CanHwGuard guard;
+  if (g_twaiTxQueue != nullptr) xQueueReset(g_twaiTxQueue);
+  g_twaiClearReq = false;
   twai_stop();
   twai_driver_uninstall();
   g_fireflyTwaiReady = false;
   g_fireflyTwaiReady = initFireflyTwai();
+  portENTER_CRITICAL(&g_sharedCanMux);
+  g_sharedCan.twaiStatusValid = 0;
+  portEXIT_CRITICAL(&g_sharedCanMux);
   if (g_fireflyTwaiReady) {
     Serial.println("[TWAI] Reset to idle (500k normal, queues clear).");
   } else {
@@ -1187,9 +1304,13 @@ void recordRecentRx(uint32_t canId, uint8_t dlc, const uint8_t* data, uint32_t n
 // --- TWAI receive (500k heater) ---
 void decodeFireflyFrame(const twai_message_t& msg);
 void receiveFireflyFrames() {
-  twai_message_t rxMsg{};
+  CanFrameRecord rec;
   uint8_t count = 0;
-  while (count < MAX_RX_PER_LOOP && twai_receive(&rxMsg, 0) == ESP_OK) {
+  while (count < MAX_RX_PER_LOOP && sharedCanPop500(rec)) {
+    twai_message_t rxMsg{};
+    rxMsg.identifier = rec.id;
+    rxMsg.data_length_code = rec.dlc;
+    memcpy(rxMsg.data, rec.data, rec.dlc <= 8 ? rec.dlc : 8);
     rx_total++;
     count++;
     uint32_t id = rxMsg.identifier;
@@ -1365,9 +1486,9 @@ void pumpTx(uint32_t now) {
   QueuedFrame& q = tx_queue[tx_head];
   // ACK check only for test/control frames (not LIVE bridge traffic).
   twai_status_info_t txBefore{};
-  const bool checkAck = !g_liveMode && (twai_get_status_info(&txBefore) == ESP_OK);
+  const bool checkAck = !g_liveMode && (canCoreTwaiGetStatus(&txBefore) == ESP_OK);
   // Non-blocking transmit: do not wait if TX queue is full internally.
-  esp_err_t r = twai_transmit(&q.msg, pdMS_TO_TICKS(10));
+  esp_err_t r = canCoreTwaiTransmit(&q.msg, pdMS_TO_TICKS(10));
   if (r == ESP_OK) {
     tx_failures = 0;
     tx_head = (tx_head + 1) % TX_QUEUE_SIZE;
@@ -1380,7 +1501,7 @@ void pumpTx(uint32_t now) {
     if (checkAck) {
       delay(4);
       twai_status_info_t txAfter{};
-      if (twai_get_status_info(&txAfter) == ESP_OK) {
+      if (canCoreTwaiGetStatus(&txAfter) == ESP_OK) {
         const bool noAck = (txAfter.tx_error_counter > txBefore.tx_error_counter) ||
                            (txAfter.tx_failed_count > txBefore.tx_failed_count) ||
                            (txAfter.msgs_to_tx > txBefore.msgs_to_tx);
@@ -1412,7 +1533,13 @@ void pumpTx(uint32_t now) {
 
 void checkErrorFlags(uint32_t now) {
   (void)now;
-  uint8_t flags = can->getErrorFlags();
+  uint8_t flags = 0;
+  uint32_t ovrEvents = 0;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  flags = g_sharedCan.mcpErrFlags;
+  ovrEvents = g_sharedCan.mcpOvrEventCount;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  static uint32_t lastOvrEvents = 0;
   g_mcpLastErrFlags = flags;
   const uint8_t ovrBits = MCP2515::EFLG_RX0OVR | MCP2515::EFLG_RX1OVR;
   const uint8_t errBits = flags & ~ovrBits;
@@ -1429,10 +1556,12 @@ void checkErrorFlags(uint32_t now) {
   } else {
     g_mcpErrActive = false;
   }
-  if (flags & ovrBits) {
-    rx_overflows++;
-    can->clearRXnOVRFlags();
-    Serial.printf("WARN: MCP2515 RX overflow (flags=0x%02X); frames were lost.\n", flags);
+  if (ovrEvents != lastOvrEvents) {
+    const uint32_t diff = ovrEvents - lastOvrEvents;
+    lastOvrEvents = ovrEvents;
+    rx_overflows += diff;
+    Serial.printf("WARN: MCP2515 RX overflow x%lu (flags=0x%02X); frames were lost.\n",
+                  static_cast<unsigned long>(diff), flags);
     logError(ERR_MCP_OVR, "RX overflow");
   }
   if (flags & MCP2515::EFLG_TXBO) {
@@ -1646,7 +1775,7 @@ bool sendLiveFrame(uint32_t id, const uint8_t* d, uint8_t dlc, const char* label
   m.data_length_code = dlc;
   m.flags = 0;
   memcpy(m.data, d, dlc <= 8 ? dlc : 8);
-  const esp_err_t r = twai_transmit(&m, pdMS_TO_TICKS(5));
+  const esp_err_t r = canCoreTwaiTransmit(&m, pdMS_TO_TICKS(5));
   const uint32_t nowMs = millis();
   if (r == ESP_OK) {
     tx_failures = 0;
@@ -1701,7 +1830,7 @@ bool sendLiveWakeBurstFrame() {
   m.data_length_code = 8;
   m.flags = 0;
   memcpy(m.data, hb, 8);
-  if (twai_transmit(&m, 0) != ESP_OK) return false;
+  if (canCoreTwaiTransmit(&m, 0) != ESP_OK) return false;
   const uint32_t nowMs = millis();
   g_500kTxCount++;
   g_500kLastTxMs = nowMs;
@@ -1728,8 +1857,8 @@ bool serviceTestWakeBurst() {
   g_testWakeBurstActive = false;
   if (g_fireflyTwaiReady) {
     twai_status_info_t st{};
-    if (twai_get_status_info(&st) == ESP_OK && st.msgs_to_tx > 0) {
-      twai_clear_transmit_queue();
+    if (canCoreTwaiGetStatus(&st) == ESP_OK && st.msgs_to_tx > 0) {
+      canCoreTwaiClearTx();
     }
   }
   Serial.printf("[TEST] Wake burst done: %lu frames in %lu ms.\n",
@@ -1869,8 +1998,8 @@ void serviceLiveTx(uint32_t nowArg) {
     g_wakeBurstActive = false;
     if (g_fireflyTwaiReady) {
       twai_status_info_t st{};
-      if (twai_get_status_info(&st) == ESP_OK && st.msgs_to_tx > 0) {
-        twai_clear_transmit_queue();
+      if (canCoreTwaiGetStatus(&st) == ESP_OK && st.msgs_to_tx > 0) {
+        canCoreTwaiClearTx();
       }
     }
     Serial.printf("[LIVE] Wake burst done: %lu frames in %lu ms.\n",
@@ -1962,7 +2091,7 @@ bool sendOemWakeBurstFrame() {
   m.data_length_code = 8;
   m.flags = 0;
   memcpy(m.data, hb, 8);
-  if (twai_transmit(&m, 0) != ESP_OK) return false;
+  if (canCoreTwaiTransmit(&m, 0) != ESP_OK) return false;
   const uint32_t nowMs = millis();
   g_500kTxCount++;
   g_500kLastTxMs = nowMs;
@@ -2115,8 +2244,8 @@ void serviceOemHeat() {
     g_oemWakeBurstActive = false;
     if (g_fireflyTwaiReady) {
       twai_status_info_t st{};
-      if (twai_get_status_info(&st) == ESP_OK && st.msgs_to_tx > 0) {
-        twai_clear_transmit_queue();
+      if (canCoreTwaiGetStatus(&st) == ESP_OK && st.msgs_to_tx > 0) {
+        canCoreTwaiClearTx();
       }
     }
     Serial.printf("[OEM HEAT] Wake burst done: %lu frames in %lu ms.\n",
@@ -2377,8 +2506,8 @@ bool sendFireflyHeatOff() {
     tx.can_id = 0x19FEF99BUL | CAN_EFF_FLAG;
     tx.can_dlc = 8;
     memcpy(tx.data, payload, 8);
-    const MCP2515::ERROR r = can->sendMessage(&tx);
-    if (r == MCP2515::ERROR_OK) {
+    const bool r = canCoreMcpSendFrame(&tx, pdMS_TO_TICKS(50));
+    if (r) {
       g_ffHeatOffLastMs = millis();
       g_ffHeatOffCount++;
       Serial.println("[FF UI] Sent Firefly heat OFF (panel frame 1FEF9: 81 FF FF FF FF FF FF 01).");
@@ -2669,9 +2798,9 @@ void startPendingLive() {
   pinMode(CAN_CS_PIN, OUTPUT);
   digitalWrite(CAN_CS_PIN, HIGH);
   pinMode(CAN_INT_PIN, INPUT_PULLUP);
-  SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+  { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
   if (mcpInitAny(true)) {
-    Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
+    Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, accept-all; software filter in CAN core).");
   } else {
     mcpResetToIdle();
           Serial.println("MCP2515 init failed on pending GO LIVE; LIVE will wait and retry.");
@@ -2708,7 +2837,7 @@ void printStatus() {
   twai_status_info_t twaiStatus{};
   uint32_t twaiMiss = 0;
   uint32_t twaiErr = 0;
-  if (g_fireflyTwaiReady && twai_get_status_info(&twaiStatus) == ESP_OK) {
+  if (g_fireflyTwaiReady && canCoreTwaiGetStatus(&twaiStatus) == ESP_OK) {
     twaiMiss = twaiStatus.rx_missed_count;
     twaiErr = twaiStatus.bus_error_count;
   }
@@ -2913,6 +3042,8 @@ void mcpLogLive(uint32_t clock, const char* tag) {
 }
 
 bool mcpInitOn(MCP2515& dev, bool filtered) {
+  CanHwGuard guard;
+  filtered = false; // no hardware filters: MCP2515 runs accept-all; CAN core filters in software
   uint32_t clock = mcpClockOf(dev);
   MCP2515::ERROR r = dev.reset();
   if (r != MCP2515::ERROR_OK) {
@@ -2927,7 +3058,7 @@ bool mcpInitOn(MCP2515& dev, bool filtered) {
                   clock, mcpErrorName(r), afterBitrate);
     return false;
   }
-  if (!setMcpFilterConfig(dev, clock, filtered)) {
+  if (!setMcpFilterConfig(dev, clock, false)) {
     Serial.printf("[MCP INIT] %lu Hz filter config FAILED\n", clock);
     return false;
   }
@@ -2940,14 +3071,16 @@ bool mcpInitOn(MCP2515& dev, bool filtered) {
                   clock, mcpErrorName(r), afterMode);
     return false;
   }
-  Serial.printf("[MCP MODE] NORMAL (RX-only, %s) at %lu Hz SPI\n",
-                filtered ? "filters active" : "accept-all", clock);
+  Serial.printf("[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at %lu Hz SPI\n",
+                clock);
   mcpLogLive(clock, "init-OK");
   g_mcpConfigured = true;
   return true;
 }
 
 bool mcpInitAny(bool filtered) {
+  CanHwGuard guard;
+  filtered = false; // no hardware filters: accept-all, software filter in CAN core
   const uint32_t clocks[] = {100000, 500000, 1000000, 10000000};
   for (int round = 0; round < 3; round++) {
     for (uint32_t clock : clocks) {
@@ -2986,21 +3119,302 @@ bool initFireflyMcp2515() {
 // filters/masks cleared, TX/RX buffers and flags cleared. The chip does not
 // receive, ACK or transmit until a test re-initializes it.
 void mcpResetToIdle() {
+  CanHwGuard guard;
   if (!can) return;
   can->reset();
   g_mcpConfigured = false;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  g_sharedCan.mcpErrFlags = 0;
+  portEXIT_CRITICAL(&g_sharedCanMux);
   Serial.println("[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).");
 }
 
 // Restore NORMAL mode only if something needs the chip to receive (LIVE, listen or
 // MCP test). Otherwise reset it to the idle state.
 void mcpRestoreIdleMode() {
+  CanHwGuard guard;
   if (!can) return;
   if (g_liveMode || g_mcpListening || g_mcpTestActive) {
     can->setNormalMode();
   } else {
     mcpResetToIdle();
   }
+}
+
+// ============================================================================
+// CAN core task (core 0) and shared data file helpers
+// ============================================================================
+static bool canDgnIsInteresting(uint32_t dgn) {
+  if (dgn == 0x1FFFDUL) return true; // RV-C DC_SOURCE_STATUS_1 (battery voltage)
+  for (uint8_t i = 0; i < 6; ++i) {
+    if (dgn == FIREFLY_FILTER_DGNS[i]) return true;
+  }
+  return false;
+}
+
+static void sharedCanPush250(const CanFrameRecord& rec) {
+  portENTER_CRITICAL(&g_sharedCanMux);
+  const uint16_t next = (g_sharedCan.rx250Head + 1) & (CAN_RX250_RING_SIZE - 1);
+  if (next == g_sharedCan.rx250Tail) {
+    g_sharedCan.rx250Dropped++;
+  } else {
+    g_sharedCan.rx250[g_sharedCan.rx250Head] = rec;
+    g_sharedCan.rx250Head = next;
+    g_sharedCan.version++;
+  }
+  portEXIT_CRITICAL(&g_sharedCanMux);
+}
+
+static void sharedCanPush500(const CanFrameRecord& rec) {
+  portENTER_CRITICAL(&g_sharedCanMux);
+  const uint16_t next = (g_sharedCan.rx500Head + 1) & (CAN_RX500_RING_SIZE - 1);
+  if (next == g_sharedCan.rx500Tail) {
+    g_sharedCan.rx500Dropped++;
+  } else {
+    g_sharedCan.rx500[g_sharedCan.rx500Head] = rec;
+    g_sharedCan.rx500Head = next;
+    g_sharedCan.version++;
+  }
+  portEXIT_CRITICAL(&g_sharedCanMux);
+}
+
+static bool sharedCanPop250(CanFrameRecord& out) {
+  bool ok = false;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  if (g_sharedCan.rx250Tail != g_sharedCan.rx250Head) {
+    out = g_sharedCan.rx250[g_sharedCan.rx250Tail];
+    g_sharedCan.rx250Tail = (g_sharedCan.rx250Tail + 1) & (CAN_RX250_RING_SIZE - 1);
+    ok = true;
+  }
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  return ok;
+}
+
+static bool sharedCanPop500(CanFrameRecord& out) {
+  bool ok = false;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  if (g_sharedCan.rx500Tail != g_sharedCan.rx500Head) {
+    out = g_sharedCan.rx500[g_sharedCan.rx500Tail];
+    g_sharedCan.rx500Tail = (g_sharedCan.rx500Tail + 1) & (CAN_RX500_RING_SIZE - 1);
+    ok = true;
+  }
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  return ok;
+}
+
+// Parse one battery voltage candidate from DGN 0x1FFFD DC_SOURCE_STATUS_1.
+// Bytes 2-3 = DC voltage, uint16 little-endian, 0.05 V per step.
+// Only 12 V system readings (6.0 to 18.0 V) are accepted. Source priority 120
+// (battery/SOC device) wins over a panel voltmeter (priority 20).
+static void sharedCanUpdateBattery(uint8_t sa, uint8_t priority, uint16_t raw, uint32_t now) {
+  if (raw < 120 || raw > 360) return; // 6.00 V .. 18.00 V
+  portENTER_CRITICAL(&g_sharedCanMux);
+  const bool take = (priority == 120) || (!g_sharedCan.batteryValid) ||
+                    (g_sharedCan.batteryPriority != 120);
+  if (take) {
+    g_sharedCan.batteryValid = 1;
+    g_sharedCan.batteryRaw = raw;
+    g_sharedCan.batterySa = sa;
+    g_sharedCan.batteryPriority = priority;
+    g_sharedCan.batteryMs = now;
+    g_sharedCan.batteryUpdates++;
+  }
+  g_sharedCan.version++;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+}
+
+static void sharedTwaiStoreStatus(const twai_status_info_t& st) {
+  portENTER_CRITICAL(&g_sharedCanMux);
+  g_sharedCan.twaiStatusValid = 1;
+  g_sharedCan.twaiMsgsToTx = st.msgs_to_tx;
+  g_sharedCan.twaiTxFailedCount = st.tx_failed_count;
+  g_sharedCan.twaiTxErrorCounter = st.tx_error_counter;
+  g_sharedCan.twaiRxMissedCount = st.rx_missed_count;
+  g_sharedCan.twaiBusErrorCount = st.bus_error_count;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+}
+
+// --- TX handoff from app core to CAN core ---
+static esp_err_t canCoreTwaiTransmit(const twai_message_t* msg, TickType_t ticks) {
+  if (msg == nullptr || g_twaiTxQueue == nullptr) return ESP_ERR_INVALID_STATE;
+  if (!g_fireflyTwaiReady) return ESP_ERR_INVALID_STATE;
+  TickType_t wait = ticks;
+  const TickType_t maxWait = pdMS_TO_TICKS(20);
+  if (wait > maxWait) wait = maxWait;
+  return (xQueueSend(g_twaiTxQueue, msg, wait) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+static esp_err_t canCoreTwaiGetStatus(twai_status_info_t* out) {
+  if (out == nullptr) return ESP_ERR_INVALID_ARG;
+  twai_status_info_t st{};
+  portENTER_CRITICAL(&g_sharedCanMux);
+  const bool valid = (g_sharedCan.twaiStatusValid != 0);
+  st.msgs_to_tx = g_sharedCan.twaiMsgsToTx;
+  st.tx_failed_count = g_sharedCan.twaiTxFailedCount;
+  st.tx_error_counter = g_sharedCan.twaiTxErrorCounter;
+  st.rx_missed_count = g_sharedCan.twaiRxMissedCount;
+  st.bus_error_count = g_sharedCan.twaiBusErrorCount;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  if (!valid) return ESP_ERR_INVALID_STATE;
+  *out = st;
+  return ESP_OK;
+}
+
+static void canCoreTwaiClearTx() {
+  if (g_twaiTxQueue != nullptr) xQueueReset(g_twaiTxQueue);
+  g_twaiClearReq = true;
+}
+
+static bool canCoreMcpSendFrame(const can_frame* frame, TickType_t ticks) {
+  if (frame == nullptr || g_mcpTxReqSem == nullptr || g_mcpTxDoneSem == nullptr) return false;
+  g_mcpTxReqFrame = *frame;
+  g_mcpTxResultInt = -1;
+  xSemaphoreTake(g_mcpTxDoneSem, 0); // clear stale done
+  xSemaphoreGive(g_mcpTxReqSem);
+  const TickType_t wait = (ticks == 0) ? pdMS_TO_TICKS(50) : ticks;
+  if (xSemaphoreTake(g_mcpTxDoneSem, wait) != pdTRUE) return false;
+  return g_mcpTxResultInt == static_cast<int>(MCP2515::ERROR_OK);
+}
+
+// Core 0 task: owns both CAN buses at runtime.
+static void canCoreTask(void* arg) {
+  (void)arg;
+  for (;;) {
+    bool work = false;
+
+    // 1. Send queued 500k TWAI frames first (keeps OEM timing close).
+    if (g_twaiTxQueue != nullptr && g_fireflyTwaiReady) {
+      twai_message_t m{};
+      uint8_t sent = 0;
+      while (sent < 64 && xQueueReceive(g_twaiTxQueue, &m, 0) == pdTRUE) {
+        if (canHwLock()) {
+          if (g_fireflyTwaiReady) {
+            twai_transmit(&m, pdMS_TO_TICKS(2));
+            twai_status_info_t st{};
+            if (twai_get_status_info(&st) == ESP_OK) sharedTwaiStoreStatus(st);
+          }
+          canHwUnlock();
+        }
+        sent++;
+        work = true;
+      }
+    }
+
+    // 2. Handle a TWAI clear request and drain 500k RX frames.
+    if (g_twaiClearReq) {
+      g_twaiClearReq = false;
+      if (canHwLock()) {
+        if (g_fireflyTwaiReady) twai_clear_transmit_queue();
+        canHwUnlock();
+      }
+      work = true;
+    }
+    if (canHwLock()) {
+      if (g_fireflyTwaiReady) {
+        twai_message_t rx{};
+        for (uint8_t i = 0; i < 32; ++i) {
+          if (twai_receive(&rx, 0) != ESP_OK) break;
+          CanFrameRecord rec{};
+          rec.ms = millis();
+          rec.id = rx.identifier;
+          rec.dlc = rx.data_length_code;
+          memcpy(rec.data, rx.data, rec.dlc <= 8 ? rec.dlc : 8);
+          sharedCanPush500(rec);
+          work = true;
+        }
+        twai_status_info_t st{};
+        if (twai_get_status_info(&st) == ESP_OK) sharedTwaiStoreStatus(st);
+      }
+      canHwUnlock();
+    }
+
+    // 3. Drain 250k MCP2515 frames. Hardware is accept-all; software filter here.
+    if (g_mcpConfigured && can != nullptr && canHwLock()) {
+      if (g_mcpConfigured) {
+        can_frame f{};
+        const bool keepAll = (g_mcpListening && !g_mcpFiltered);
+        uint8_t n = 0;
+        while (n < 32 && can->checkReceive()) {
+          if (can->readMessage(&f) != MCP2515::ERROR_OK) break;
+          const uint32_t now = millis();
+          const uint32_t rawId = f.can_id;
+          const uint32_t id29 = rawId & CAN_EFF_MASK;
+          const uint32_t dgn = (id29 >> 8) & 0x3FFFFUL;
+          const bool ext = (rawId & CAN_EFF_FLAG) != 0;
+          const bool rtr = (rawId & CAN_RTR_FLAG) != 0;
+          portENTER_CRITICAL(&g_sharedCanMux);
+          g_sharedCan.rx250AllCount++;
+          g_sharedCan.any250LastMs = now;
+          g_sharedCan.last250Id = id29;
+          g_sharedCan.last250Dgn = dgn;
+          portEXIT_CRITICAL(&g_sharedCanMux);
+          if (!rtr && ext) {
+            if (dgn == 0x1FFFDUL && f.can_dlc >= 4) {
+              const uint16_t raw = static_cast<uint16_t>(f.data[2]) |
+                                  (static_cast<uint16_t>(f.data[3]) << 8);
+              sharedCanUpdateBattery(static_cast<uint8_t>(id29 & 0xFFUL), f.data[1], raw, now);
+            }
+            if (keepAll || canDgnIsInteresting(dgn)) {
+              CanFrameRecord rec{};
+              rec.ms = now;
+              rec.id = rawId;
+              rec.dlc = f.can_dlc <= 8 ? f.can_dlc : 8;
+              memcpy(rec.data, f.data, rec.dlc);
+              sharedCanPush250(rec);
+            }
+          } else if (keepAll) {
+            CanFrameRecord rec{};
+            rec.ms = now;
+            rec.id = rawId;
+            rec.dlc = f.can_dlc <= 8 ? f.can_dlc : 8;
+            memcpy(rec.data, f.data, rec.dlc);
+            sharedCanPush250(rec);
+          }
+          n++;
+          work = true;
+        }
+        // Error flags: store for app core; clear RX overflow flags on chip.
+        const uint8_t flags = can->getErrorFlags();
+        portENTER_CRITICAL(&g_sharedCanMux);
+        g_sharedCan.mcpErrFlags = flags;
+        if (flags & (MCP2515::EFLG_RX0OVR | MCP2515::EFLG_RX1OVR)) {
+          g_sharedCan.mcpOvrEventCount++;
+        }
+        portEXIT_CRITICAL(&g_sharedCanMux);
+        if (flags & (MCP2515::EFLG_RX0OVR | MCP2515::EFLG_RX1OVR)) {
+          can->clearRXnOVRFlags();
+        }
+      }
+      canHwUnlock();
+    } else if (!g_mcpConfigured) {
+      portENTER_CRITICAL(&g_sharedCanMux);
+      g_sharedCan.mcpErrFlags = 0;
+      portEXIT_CRITICAL(&g_sharedCanMux);
+    }
+
+    // 4. Handle one 250k MCP2515 TX request (rare: Firefly heat OFF frame).
+    if (g_mcpTxReqSem != nullptr && xSemaphoreTake(g_mcpTxReqSem, 0) == pdTRUE) {
+      int res = static_cast<int>(MCP2515::ERROR_NOMSG);
+      if (canHwLock()) {
+        if (can != nullptr && g_mcpConfigured) {
+          res = static_cast<int>(can->sendMessage(&g_mcpTxReqFrame));
+        }
+        canHwUnlock();
+      }
+      g_mcpTxResultInt = res;
+      if (g_mcpTxDoneSem != nullptr) xSemaphoreGive(g_mcpTxDoneSem);
+      work = true;
+    }
+
+    if (!work) vTaskDelay(1);
+  }
+}
+
+static void canCoreStart() {
+  if (g_canCoreTaskHandle != nullptr) return;
+  xTaskCreatePinnedToCore(canCoreTask, "canCore", 6144, nullptr, 5,
+                          &g_canCoreTaskHandle, 0);
+  Serial.println("[CORE] CAN task started on core 0. Web/Wi-Fi/serial/bridge run on core 1.");
 }
 
 // LIVE bridge bus health. If either bus has a problem, hold all TX and wait:
@@ -3039,7 +3453,7 @@ void serviceLiveIssues(uint32_t now) {
     pinMode(CAN_CS_PIN, OUTPUT);
     digitalWrite(CAN_CS_PIN, HIGH);
     pinMode(CAN_INT_PIN, INPUT_PULLUP);
-    SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+    { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
     mcpInitAny(true);
   }
   // Firefly DGN frames are what LIVE needs. If none arrived since GO LIVE,
@@ -3372,6 +3786,7 @@ const char* mcpErrorName(MCP2515::ERROR e) {
 }
 
 uint8_t readMcp2515Register(uint8_t address, uint32_t clock = 1000000) {
+  CanHwGuard guard;
   SPI.beginTransaction(SPISettings(clock, MSBFIRST, SPI_MODE0));
   digitalWrite(CAN_CS_PIN, LOW);
   SPI.transfer(0x03);
@@ -3383,6 +3798,7 @@ uint8_t readMcp2515Register(uint8_t address, uint32_t clock = 1000000) {
 }
 
 void writeMcp2515Register(uint8_t address, uint8_t value, uint32_t clock) {
+  CanHwGuard guard;
   SPI.beginTransaction(SPISettings(clock, MSBFIRST, SPI_MODE0));
   digitalWrite(CAN_CS_PIN, LOW);
   SPI.transfer(0x02);
@@ -3393,6 +3809,7 @@ void writeMcp2515Register(uint8_t address, uint8_t value, uint32_t clock) {
 }
 
 void mcpBitModify(uint8_t address, uint8_t mask, uint8_t data, uint32_t clock) {
+  CanHwGuard guard;
   SPI.beginTransaction(SPISettings(clock, MSBFIRST, SPI_MODE0));
   digitalWrite(CAN_CS_PIN, LOW);
   SPI.transfer(0x05); // BITMOD
@@ -3404,6 +3821,7 @@ void mcpBitModify(uint8_t address, uint8_t mask, uint8_t data, uint32_t clock) {
 }
 
 void mcpProbeComms() {
+  CanHwGuard guard;
   const uint32_t clocks[] = {100000, 500000, 1000000, 10000000};
   bool readOk = false;
   uint32_t readClock = 0;
@@ -3703,13 +4121,15 @@ void processFireflyMcpMessage(const can_frame& f, uint32_t now) {
 }
 
 void pollFireflyMcp2515(uint32_t now) {
-  // Drain available MCP2515 frames, capped so a busy 250k bus cannot starve
-  // the web server or the rest of loop(). A 32-frame cap per pass is still
-  // far faster than the 250k bus, and HTTP is serviced before and after.
-  can_frame f = {};
+  // The CAN core owns the MCP2515 and software-filters all 250k frames into
+  // the shared data file. The app core only drains new entries here.
+  CanFrameRecord rec;
   uint8_t drained = 0;
-  while (drained < 32 && can->checkReceive()) {
-    if (can->readMessage(&f) != MCP2515::ERROR_OK) break;
+  while (drained < 64 && sharedCanPop250(rec)) {
+    can_frame f = {};
+    f.can_id = rec.id;
+    f.can_dlc = rec.dlc <= 8 ? rec.dlc : 8;
+    memcpy(f.data, rec.data, f.can_dlc);
     g_any250LastMs = now; // any frame on 250k, even standard or foreign ID
     processFireflyMcpMessage(f, now);
     drained++;
@@ -3719,6 +4139,13 @@ void pollFireflyMcp2515(uint32_t now) {
                     g_mcpFiltered ? "F" : "", canId, (canId >> 8) & 0x3FFFFUL,
                     static_cast<uint8_t>(canId & 0xFFU), f.can_dlc);
     }
+  }
+  uint32_t sharedAnyLast = 0;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  sharedAnyLast = g_sharedCan.any250LastMs;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  if (sharedAnyLast != 0 && static_cast<int32_t>(sharedAnyLast - g_any250LastMs) > 0) {
+    g_any250LastMs = sharedAnyLast;
   }
 }
 
@@ -3761,6 +4188,7 @@ void addError(const char* message) {
 // Shared MCP2515 loopback test for serial command and web /api/action.
 // Returns true on PASS. detail always gets a readable result line.
 bool mcpRunLoopback(char* detail, size_t detailSize) {
+  CanHwGuard guard;
   if (g_liveMode) {
     snprintf(detail, detailSize, "[MCP LOOPBACK] Blocked: bridge is LIVE.");
     return false;
@@ -4259,9 +4687,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
       pinMode(CAN_CS_PIN, OUTPUT);
       digitalWrite(CAN_CS_PIN, HIGH);
       pinMode(CAN_INT_PIN, INPUT_PULLUP);
-      SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+      { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
       if (mcpInitAny(true)) {
-        Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
+        Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, accept-all; software filter in CAN core).");
       } else {
         // Do not abort GO LIVE. The 250k issue is shown on the Bridge page and
         // init is retried every 5 s while LIVE waits.
@@ -4477,7 +4905,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // 0x60D flat out for 87 ms. No OFF, no config set, and no heat.
     clearTxQueue();
     twai_status_info_t before{};
-    twai_get_status_info(&before);
+    canCoreTwaiGetStatus(&before);
     // Match the proven oem_heat wake burst on a cold/silent heater: use the
     // cold-start heartbeat (10 78) when no fresh heater status was heard.
     const bool prevLiveColdStart = g_liveColdStart;
@@ -4497,7 +4925,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_liveColdStart = prevLiveColdStart;
     g_liveStartMs = prevLiveStartMs;
     twai_status_info_t after{};
-    const bool haveAfter = (twai_get_status_info(&after) == ESP_OK);
+    const bool haveAfter = (canCoreTwaiGetStatus(&after) == ESP_OK);
     const bool noAck = haveAfter &&
                        ((after.tx_error_counter > before.tx_error_counter) ||
                         (after.tx_failed_count > before.tx_failed_count) ||
@@ -4888,7 +5316,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     pinMode(CAN_CS_PIN, OUTPUT);
     digitalWrite(CAN_CS_PIN, HIGH);
     pinMode(CAN_INT_PIN, INPUT_PULLUP);
-    SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+    { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
     if (!mcpInitAny(true)) {
       logError(ERR_MCP_INIT, "MCP2515 init failed");
       const char* emsg = "OEM heat with FF ambient did not start: MCP2515 init failed, so no Firefly ambient is available.";
@@ -4947,7 +5375,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     pinMode(CAN_CS_PIN, OUTPUT);
     digitalWrite(CAN_CS_PIN, HIGH);
     pinMode(CAN_INT_PIN, INPUT_PULLUP);
-    SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+    { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
     if (!mcpInitAny(false)) {
       serialPrint("[LISTEN250K] MCP init failed");
       mcpResetToIdle();
@@ -4972,7 +5400,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     pinMode(CAN_CS_PIN, OUTPUT);
     digitalWrite(CAN_CS_PIN, HIGH);
     pinMode(CAN_INT_PIN, INPUT_PULLUP);
-    SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+    { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
     if (!mcpInitAny(true)) {
       serialPrint("[LISTEN250KF] MCP init/filter failed");
       mcpResetToIdle();
@@ -5284,7 +5712,7 @@ void handleStatus() {
   twai_status_info_t twaiStatus{};
   uint32_t twaiMiss = 0;
   uint32_t twaiErr = 0;
-  if (g_fireflyTwaiReady && twai_get_status_info(&twaiStatus) == ESP_OK) {
+  if (g_fireflyTwaiReady && canCoreTwaiGetStatus(&twaiStatus) == ESP_OK) {
     twaiMiss = twaiStatus.rx_missed_count;
     twaiErr = twaiStatus.bus_error_count;
   }
@@ -5464,6 +5892,83 @@ void handleStatus() {
   server.send(200, "application/json", json);
 }
 
+// ============================================================================
+// Read-only API page and battery voltage endpoint
+// ============================================================================
+static const char API_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly -> Espar Bridge - API</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  button{border:0;border-radius:10px;padding:14px 20px;font-weight:700;cursor:pointer;font-size:16px;background:#4f46e5;color:#fff;margin:4px 0}
+  code{background:#111827;padding:2px 6px;border-radius:6px;color:#93c5fd}
+  .val{font-size:30px;font-weight:800;color:#a7f3d0}
+  p{font-size:14px;color:#9ca3af}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2>Read-only API</h2>
+  <p>Battery voltage from the 250k RV-C bus. DGN <code>0x1FFFD</code> (DC_SOURCE_STATUS_1), bytes 2-3, value x 0.05 V. Not used by bridge logic.</p>
+  <div class="val" id="v">loading...</div>
+  <p>JSON path: <code>GET /api/battery</code></p>
+  <p>Other read-only paths: <code>/api/status</code>, <code>/api/errlog</code>, <code>/api/settings</code></p>
+</div>
+<button onclick="location.href='/'">Home</button>
+<button onclick="location.href='/api/battery'">Open /api/battery JSON</button>
+<script>
+async function load(){
+  try{
+    const r = await fetch('/api/battery', {cache:'no-store'});
+    const j = await r.json();
+    document.getElementById('v').textContent = j.batteryVoltage != null ? (Number(j.batteryVoltage).toFixed(2) + ' V') : 'No voltage frame yet';
+  }catch(e){ document.getElementById('v').textContent = 'Request failed'; }
+}
+load();
+setInterval(load, 2000);
+</script>
+</body>
+</html>
+)rawliteral";
+
+void handleApiPage() {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html; charset=utf-8", API_HTML);
+}
+
+void handleApiBattery() {
+  uint8_t valid = 0, sa = 0, pri = 0;
+  uint16_t raw = 0;
+  uint32_t ms = 0, updates = 0;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  valid = g_sharedCan.batteryValid;
+  raw = g_sharedCan.batteryRaw;
+  sa = g_sharedCan.batterySa;
+  pri = g_sharedCan.batteryPriority;
+  ms = g_sharedCan.batteryMs;
+  updates = g_sharedCan.batteryUpdates;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  const uint32_t now = millis();
+  char json[320];
+  if (valid) {
+    const float volts = static_cast<float>(raw) * 0.05f;
+    snprintf(json, sizeof(json),
+             "{\"ok\":true,\"batteryVoltage\":%.2f,\"unit\":\"V\",\"raw\":%u,\"scale\":0.05,\"dgn\":\"1FFFD\",\"sourceAddress\":\"%02X\",\"sourcePriority\":%u,\"ageMs\":%lu,\"updates\":%lu,\"readOnly\":true}",
+             static_cast<double>(volts), static_cast<unsigned>(raw), static_cast<unsigned>(sa),
+             static_cast<unsigned>(pri), static_cast<unsigned long>(now - ms),
+             static_cast<unsigned long>(updates));
+  } else {
+    snprintf(json, sizeof(json),
+             "{\"ok\":false,\"batteryVoltage\":null,\"unit\":\"V\",\"dgn\":\"1FFFD\",\"readOnly\":true,\"msg\":\"No battery voltage frame received yet\"}");
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
 void logPeriodicStatus(uint32_t now) {
   const bool canActive = (now - g_lastCanRxMs) <= CAN_ACTIVE_WINDOW_MS;
   const uint32_t interval = canActive ? STATUS_ACTIVE_MS : STATUS_IDLE_MS;
@@ -5554,13 +6059,14 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
 </div>
 <div class="card">
   <h3>250k Firefly CAN Test</h3>
-  <p>RX page showing primary Firefly frame status. The MCP2515 runs in Normal mode with filters active. No data TX on the 250k bus, except the one Firefly panel-style heat OFF frame after a LIVE heater failure (Rule 21).</p>
+  <p>RX page showing primary Firefly frame status. The MCP2515 runs in Normal mode with software filter active; hardware accept-all. No data TX on the 250k bus, except the one Firefly panel-style heat OFF frame after a LIVE heater failure (Rule 21).</p>
   <button class="btn-sec" onclick="location.href='/test-250k'">Open 250k Test Page</button>
 </div>
 <div class="card">
   <h3>Access Point Settings</h3>
   <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS.</p>
   <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
+  <button class="btn-sec" onclick="location.href='/api'">Open API Page (battery voltage)</button>
 </div>
 <div id="stopBridgeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;align-items:center;justify-content:center;padding:12px">
   <div style="background:#1f2937;border:1px solid #f87171;border-radius:12px;padding:16px;max-width:520px;width:100%">
@@ -5762,7 +6268,7 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <div class="card">
-  <h2>Firefly Status (250k MCP2515 Normal RX, filters active)</h2>
+  <h2>Firefly Status (250k MCP2515 Normal RX, software filter active; hardware accept-all)</h2>
   <div class="entity-box">
     <div class="kv"><b>Thermostat Mode (1FFE2)</b><span id="fMode">no data yet</span></div>
     <div class="kv"><b>Thermostat Frame Seen</b><span id="fLastMode">never</span></div>
@@ -5797,7 +6303,7 @@ const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <div class="card">
-  <h2>Recent 250k Firefly Frames (MCP2515 Normal RX, filters active)</h2>
+  <h2>Recent 250k Firefly Frames (MCP2515 Normal RX, software filter active; hardware accept-all)</h2>
   <pre id="recent250">Waiting for frames...</pre>
 </div>
 
@@ -6228,7 +6734,7 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <div class="card">
-  <h3>Primary Firefly Frame Status (250k MCP2515 Normal RX, filters active)</h3>
+  <h3>Primary Firefly Frame Status (250k MCP2515 Normal RX, software filter active; hardware accept-all)</h3>
   <div class="grid">
     <div class="kv"><b>Thermostat Mode (1FFE2)</b><span id="ffMode250k">no data yet</span></div>
     <div class="kv"><b>Thermostat Frame Seen</b><span id="lastModeMs250k">never</span></div>
@@ -6246,7 +6752,7 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <div class="card">
-  <h3>Recent 250k Firefly Frames (MCP2515 Normal RX, filters active)</h3>
+  <h3>Recent 250k Firefly Frames (MCP2515 Normal RX, software filter active; hardware accept-all)</h3>
   <pre id="recent250250k">Waiting for frames...</pre>
 </div>
 
@@ -7298,6 +7804,10 @@ void logAbnormalResetReason() {
 }
 
 void setup() {
+  g_canHwMutex = xSemaphoreCreateRecursiveMutex();
+  g_twaiTxQueue = xQueueCreate(32, sizeof(twai_message_t));
+  g_mcpTxReqSem = xSemaphoreCreateBinary();
+  g_mcpTxDoneSem = xSemaphoreCreateBinary();
   Serial.begin(115200);
   delay(1000);
   boot_ms = millis();
@@ -7322,7 +7832,7 @@ void setup() {
   pinMode(CAN_CS_PIN, OUTPUT);
   digitalWrite(CAN_CS_PIN, HIGH);
   pinMode(CAN_INT_PIN, INPUT_PULLUP);
-  SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+  { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
 
   if (g_liveMode) {
     bool mcpReady = mcpInitAny(true);
@@ -7337,7 +7847,7 @@ void setup() {
       Serial.println("TXS0108E: start at 100kHz; if only low speed works, keep the default and shorten wires.");
       addErrorId(ERR_MCP_INIT, "MCP2515 init failed");
     } else {
-      Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, filters active).");
+      Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, accept-all; software filter in CAN core).");
     }
   }
 
@@ -7346,6 +7856,7 @@ void setup() {
   if (!g_fireflyTwaiReady) addErrorId(ERR_TWAI_INIT, "TWAI (500k heater) initialization failed");
   else Serial.println("TWAI ready on 500k heater bus (normal mode).");
 
+  canCoreStart();
   if (g_liveMode) startLiveRun(true);
 
   server.on("/", HTTP_GET, handleRoot);
@@ -7354,6 +7865,8 @@ void setup() {
   server.on("/test-250k", HTTP_GET, handleTest250k);
   server.on("/test-500k", HTTP_GET, handleTest500k);
   server.on("/mcp-safety", HTTP_GET, handleMcpSafety);
+  server.on("/api", HTTP_GET, handleApiPage);
+  server.on("/api/battery", HTTP_GET, handleApiBattery);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/errlog", HTTP_GET, handleErrLog);
   server.on("/api/settings", HTTP_GET, handleSettings);

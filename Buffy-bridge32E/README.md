@@ -95,9 +95,11 @@ Firefly tests (`T-6 Furnace OFF`, panel-style ON/setpoint).
 
 ## Architecture
 
+Dual-core split (2026-12-29): core 0 runs `canCoreTask` and owns both CAN buses at runtime. Core 1 runs the Arduino `loop()`: web, Wi-Fi, serial, UI, bridge rules, and all other functions. The CAN core software-filters 250k frames into the shared RAM data file (`SharedCanFile`); the app core drains it each loop. TX frames go from the app core to the CAN core through a queue. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the method, battery voltage capture analysis, API path, and progress log.
+
 | Bus | Controller | Mode | Pins | Purpose |
 |-----|-----------|------|------|---------|
-| 250k | MCP2515 (SPI) | Normal (RX + ACKs; filters active; sends one Firefly panel-style heat OFF frame on LIVE heater failure, Rule 21) | INT=18, SCK=19, MOSI=21, MISO=22, CS=23 | Firefly extended frames (ambient, mode, setpoint, cooling) |
+| 250k | MCP2515 (SPI) | Normal accept-all (no hardware filters; CAN core software filter; sends one Firefly panel-style heat OFF frame on LIVE heater failure, Rule 21) | INT=18, SCK=19, MOSI=21, MISO=22, CS=23 | Firefly extended frames (ambient, mode, setpoint, cooling) and battery voltage DGN `1FFFD` |
 | 500k | TWAI (internal) | Normal | TX=25, RX=26 via SN65HVD230 | Heater standard frames (0x2C4 status, 0x625 alive, 0x54/0x60D TX) |
 
 ## Web Pages
@@ -115,6 +117,8 @@ Firefly tests (`T-6 Furnace OFF`, panel-style ON/setpoint).
 - Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK
   behavior, error frames, counters, and what to check if errors rise
+- `/api` — read-only API page: shows live battery voltage and links to `/api/battery` (Home has an **Open API Page** button)
+- `/api/battery` — read-only JSON battery voltage from 250k RV-C DGN `1FFFD` (DC_SOURCE_STATUS_1, bytes 2-3, x 0.05 V). Not used by bridge logic. Example: `http://192.168.4.1/api/battery`
 - `/settings` — AP SSID (saved to NVS), Notify LED flash rate (0.1-5.0 s, default 0.5 s, saved in NVS `bridge`/`led_rate`), Debug ON/OFF stacked; AP password is fixed in firmware and is never saved to NVS, returned by an API, or shown
   vertically, saved to NVS, default ON, `Cache-Control: no-store`
 - `/debug` — Serial debug placeholder
@@ -306,6 +310,15 @@ see the last raw EFLG byte. RX overflows are counted separately.
   `MCP_8MHZ`); a 16MHz crystal would make the 250k setting actually 500k.
 - If `/test-250k` shows `none` at all speeds, check 5V at MCP2515 VCC and TXS
   VCCB, 3.3V at VCCA, common GND, OE, CS idle high, RESET, and the SPI pins.
+
+## Dual-core / battery voltage status (2026-12-29)
+
+The 32E sketch now uses both cores: core 0 CAN task, core 1 app loop. Shared
+RAM data file, software 250k filter (no hardware filters), TX queues, and
+read-only `/api/battery` are added. Battery voltage comes from DGN `1FFFD`
+(capture sources: 0xAF = 12.60 V, 0x9A = 12.55 V; 0x46 = 53.8 V rejected).
+Compile PASS: flash 1135628 bytes (86%), RAM 68624 bytes (20%). Not flashed,
+not hardware tested. Full details: `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
 
 ## Current verification status (2026-12-25)
 
