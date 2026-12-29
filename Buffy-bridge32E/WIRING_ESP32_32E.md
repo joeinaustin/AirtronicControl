@@ -37,6 +37,44 @@ project uses the new pin map below.
 
 ---
 
+## Mandatory pin connections (only pins that must be connected)
+
+This section lists only pins that must be connected or tied. Optional parts
+(notify LED, DS18B20 sensor, spare TXS0108E channels) are in the sections
+below and are left out here.
+
+### ESP32-DevKit-32E V2.0 board pins that must be connected
+
+| Board pin | Connect to | Why |
+|---|---|---|
+| `3V3` | TXS0108E `VCCA`, TXS0108E `OE`, SN65HVD230 `3V3` | 3.3 V power for logic chips and for the `OE` HIGH tie. |
+| `5V` | TXS0108E `VCCB` | 5 V power for the MCP2515 side of the shifter. Do not put 5 V on any GPIO. |
+| `GND` | TXS0108E `GND`, SN65HVD230 `GND`, MCP2515 `GND` | Common ground for all parts. |
+| `D19` | TXS0108E `A7` | MCP2515 `SCK`. |
+| `D21` | TXS0108E `A6` | MCP2515 `MOSI` (`SI`). |
+| `D22` | TXS0108E `A5` | MCP2515 `MISO` (`SO`). |
+| `D23` | TXS0108E `A4` | MCP2515 `CS`. |
+| `D18` | TXS0108E `A8` | MCP2515 `INT`. |
+| `D25` | SN65HVD230 `CTX` | TWAI `TX` on the 500k heater bus. Direct, no shifter. |
+| `D26` | SN65HVD230 `CRX` | TWAI `RX` on the 500k heater bus. Direct, no shifter. |
+
+### Pin that must be tied HIGH or LOW
+
+| Pin | Tie to | Notes |
+|---|---|---|
+| TXS0108E `OE` | HIGH, to `3V3` | Must be HIGH to turn on the 5 signal channels. LOW or open = all channels are off (high impedance, no signal passes). Never tie `OE` to 5 V. |
+
+### ESP32 pins that need no external HIGH or LOW tie
+
+- `EN` (reset): has a pull-up and reset circuit on the board. Leave it open. It is not a logic enable that you must wire.
+- `BOOT` (`GPIO 0`): not on the 30-pin header. It is the on-board BOOT button. Leave it alone.
+- `D12` (`GPIO 12`): must be LOW at boot (it selects the flash voltage). The internal pull-down already does this. Do not add a pull-up. Do not tie it HIGH.
+- Other strapping pins `D2`, `D4`, `D5`, `D15`: each has an internal pull-up or pull-down that sets a safe boot value. Do not tie any of them HIGH or LOW.
+- `TX0` (`GPIO 1`) and `RX0` (`GPIO 3`): USB serial pins. Leave them wired to the CH340G on the board only.
+- `D27`, `D33`: reserved for the optional DS18B20 and notify LED. Leave them for now if you do not fit those parts.
+
+---
+
 ## Pin map (new board)
 
 | Function | Sketch macro | ESP32 GPIO | Board label | Path |
