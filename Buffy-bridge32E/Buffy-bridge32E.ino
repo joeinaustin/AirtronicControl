@@ -30,10 +30,10 @@ extern const char SETTINGS_HTML[] PROGMEM;
 // ============================================================================
 // Kilo-Bridge — ESP32-DevKit-32E + MCP2515 (250k Firefly RX; one heat OFF frame on LIVE heater failure) + TWAI (500k heater)
 // Per WIRING_ESP32_32E.md:
-//   MCP2515 (SPI, CS=21) -> 250k Firefly bus, receives extended frames; sends panel-style heat OFF after LIVE heater failure (Rule 21)
+//   MCP2515 (SPI, CS=23) -> 250k Firefly bus, receives extended frames; sends panel-style heat OFF after LIVE heater failure (Rule 21)
 //   TWAI  (internal, TX=25 RX=26) -> 500k heater bus, normal mode, TX+RX standard frames
 // Transceiver: SN65HVD230 on TWAI GPIO 25/26 (direct 3.3V, no shifter) for 500k heater.
-//   MCP2515 on TXS0108E (A1-A5/B1-B5: GPIO 18 SCK, 23 MOSI, 19 MISO, 21 CS, 22 INT) for 250k Firefly.
+//   MCP2515 on TXS0108E (A1-A5/B1-B5: GPIO 19 SCK, 21 MOSI, 22 MISO, 23 CS, 18 INT) for 250k Firefly.
 // ============================================================================
 
 // ============================================================================
@@ -55,22 +55,22 @@ extern const char SETTINGS_HTML[] PROGMEM;
 // Per WIRING_ESP32_32E.md (board-specific wiring):
 // ============================================================================
 // MCP2515 (250k Firefly bus, normal mode with filters) — via TXS0108E level shifter
-// MCP pins grouped on the bottom-right header: SCK=18, MISO=19, CS=21,
-// INT=22, MOSI=23. SCK/MISO/MOSI are the standard ESP32 VSPI pins.
+// MCP pins grouped on the bottom-right header: INT=18, SCK=19, MOSI=21,
+// MISO=22, CS=23. These are plain GPIO pins; SPI uses the ESP32 GPIO matrix.
 #ifndef CAN_CS_PIN
-#define CAN_CS_PIN 21
+#define CAN_CS_PIN 23
 #endif
 #ifndef CAN_INT_PIN
-#define CAN_INT_PIN 22
+#define CAN_INT_PIN 18
 #endif
 #ifndef CAN_SCK_PIN
-#define CAN_SCK_PIN 18
+#define CAN_SCK_PIN 19
 #endif
 #ifndef CAN_MISO_PIN
-#define CAN_MISO_PIN 19
+#define CAN_MISO_PIN 22
 #endif
 #ifndef CAN_MOSI_PIN
-#define CAN_MOSI_PIN 23
+#define CAN_MOSI_PIN 21
 #endif
 #ifndef CAN_CRYSTAL
 #define CAN_CRYSTAL MCP_8MHZ

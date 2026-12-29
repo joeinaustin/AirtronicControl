@@ -18,7 +18,7 @@ This plan uses serial commands only. It starts with the 500k heater bus, then ch
 
 - ESP32-DevKit-32E on its CH340G COM port. No other serial monitor open.
 - 500k bus wired: TWAI TX=25, RX=26 through SN65HVD230. Heater bus powered.
-- 250k bus wired: MCP2515 with SCK=18, MISO=19, CS=21, INT=22, MOSI=23. Common ground.
+- 250k bus wired: MCP2515 with INT=18, SCK=19, MOSI=21, MISO=22, CS=23. Common ground.
 - Notify LED on GPIO 33 (`D33`). See `WIRING_ESP32_32E.md`.
 - Terminators in place on both buses. Check 120 ohm between CANH and CANL when power is off if in doubt.
 - EasyStart Pro (OEM 500k controller) state is listed in each stage.

@@ -34,30 +34,31 @@ project uses the new pin map below.
 
 | Function | Sketch macro | ESP32 GPIO | Board label | Path |
 |---|---|---|---|---|
-| MCP2515 `SCK` | `CAN_SCK_PIN` | 18 | `D18` | via TXS0108E `A1`/`B1` |
-| MCP2515 `SI` (MOSI) | `CAN_MOSI_PIN` | 23 | `D23` | via TXS0108E `A2`/`B2` |
-| MCP2515 `SO` (MISO) | `CAN_MISO_PIN` | 19 | `D19` | via TXS0108E `A3`/`B3` |
-| MCP2515 `CS` | `CAN_CS_PIN` | 21 | `D21` | via TXS0108E `A4`/`B4` |
-| MCP2515 `INT` | `CAN_INT_PIN` | 22 | `D22` | via TXS0108E `A5`/`B5` |
+| MCP2515 `SCK` | `CAN_SCK_PIN` | 19 | `D19` | via TXS0108E `A1`/`B1` |
+| MCP2515 `SI` (MOSI) | `CAN_MOSI_PIN` | 21 | `D21` | via TXS0108E `A2`/`B2` |
+| MCP2515 `SO` (MISO) | `CAN_MISO_PIN` | 22 | `D22` | via TXS0108E `A3`/`B3` |
+| MCP2515 `CS` | `CAN_CS_PIN` | 23 | `D23` | via TXS0108E `A4`/`B4` |
+| MCP2515 `INT` | `CAN_INT_PIN` | 18 | `D18` | via TXS0108E `A5`/`B5` |
 | SN65HVD230 `CTX` | `FIREFLY_TWAI_TX_PIN` | 25 | `D25` | direct, no shifter |
 | SN65HVD230 `CRX` | `FIREFLY_TWAI_RX_PIN` | 26 | `D26` | direct, no shifter |
 | Notify LED | `notify_pin` | 33 | `D33` | 330 Ω resistor to LED |
 
-These pins share no GPIO. GPIO18, 19 and 23 are the standard ESP32 VSPI
-clock and data pins. GPIO21 and 22 are plain output-capable pins. All five
-MCP2515 pins (18, 19, 21, 22, 23) are in the bottom-right header group.
-GPIO25 and 26 are plain output-capable pins on this board. GPIO33 drives the
-notify LED and is not a strapping pin.
+These pins share no GPIO. All five MCP2515 pins (18, 19, 21, 22, 23) are
+plain output-capable pins in the bottom-right header group. None of them is a
+strapping pin or an input-only pin. The firmware passes these pins to
+`SPI.begin()`, so the ESP32 routes SPI through its GPIO matrix. They do not
+need to be the default VSPI pins. GPIO25 and 26 are plain output-capable pins
+on this board. GPIO33 drives the notify LED and is not a strapping pin.
 
 ### Old S3 pin to new 32E pin (for rewiring)
 
 | Signal | Old S3 GPIO | New 32E GPIO |
 |---|---|---|
-| MCP2515 `SCK` | 4 | **18** (`D18`) |
-| MCP2515 `MOSI` | 6 | **23** (`D23`) |
-| MCP2515 `MISO` | 5 | **19** (`D19`) |
-| MCP2515 `CS` | 10 | **21** (`D21`) |
-| MCP2515 `INT` | 1 | **22** (`D22`) |
+| MCP2515 `SCK` | 4 | **19** (`D19`) |
+| MCP2515 `MOSI` | 6 | **21** (`D21`) |
+| MCP2515 `MISO` | 5 | **22** (`D22`) |
+| MCP2515 `CS` | 10 | **23** (`D23`) |
+| MCP2515 `INT` | 1 | **18** (`D18`) |
 | TWAI `TX` | 7 | **25** (`D25`) |
 | TWAI `RX` | 3 | **26** (`D26`) |
 | Notify LED | 2 | **33** (`D33`) |
@@ -123,11 +124,11 @@ Do not move a wire one-for-one from the old board. The GPIO numbers changed.
 
 | TXS0108E channel | 3.3 V side (A) | 5 V side (B) | Connect to | Notes |
 |---|---|---|---|---|
-| `A1` / `B1` | ESP32 `GPIO 18` (`D18`) | `MCP2515 SCK` | `CAN_SCK_PIN` | — |
-| `A2` / `B2` | ESP32 `GPIO 23` (`D23`) | `MCP2515 SI` (`MOSI`) | `CAN_MOSI_PIN` | — |
-| `A3` / `B3` | ESP32 `GPIO 19` (`D19`) | `MCP2515 SO` (`MISO`) | `CAN_MISO_PIN` | — |
-| `A4` / `B4` | ESP32 `GPIO 21` (`D21`) | `MCP2515 CS` | `CAN_CS_PIN` | — |
-| `A5` / `B5` | ESP32 `GPIO 22` (`D22`) | `MCP2515 INT` | `CAN_INT_PIN` (`INPUT_PULLUP`) | — |
+| `A1` / `B1` | ESP32 `GPIO 19` (`D19`) | `MCP2515 SCK` | `CAN_SCK_PIN` | — |
+| `A2` / `B2` | ESP32 `GPIO 21` (`D21`) | `MCP2515 SI` (`MOSI`) | `CAN_MOSI_PIN` | — |
+| `A3` / `B3` | ESP32 `GPIO 22` (`D22`) | `MCP2515 SO` (`MISO`) | `CAN_MISO_PIN` | — |
+| `A4` / `B4` | ESP32 `GPIO 23` (`D23`) | `MCP2515 CS` | `CAN_CS_PIN` | — |
+| `A5` / `B5` | ESP32 `GPIO 18` (`D18`) | `MCP2515 INT` | `CAN_INT_PIN` (`INPUT_PULLUP`) | — |
 
 | MCP2515 pin | Connect to | Notes |
 |---|---|---|
@@ -178,11 +179,11 @@ It is active HIGH: pin HIGH turns the LED on, pin LOW turns it off.
 | `GPIO 15` | `D15` | Avoid at boot | Strapping pin (MTDO, boot log). Use only after boot, with care. |
 | `GPIO 16` | `RX2` | Free for expansion | UART2 RX / plain GPIO. |
 | `GPIO 17` | `TX2` | Free for expansion | UART2 TX / plain GPIO. |
-| `GPIO 18` | `D18` | **MCP2515 `SCK`** | VSPI SCK. |
-| `GPIO 19` | `D19` | **MCP2515 `MISO`** | VSPI MISO. |
-| `GPIO 21` | `D21` | **MCP2515 `CS`** | Plain GPIO. No strapping. |
-| `GPIO 22` | `D22` | **MCP2515 `INT`** | Plain GPIO. No strapping. `INPUT_PULLUP`. |
-| `GPIO 23` | `D23` | **MCP2515 `MOSI`** | VSPI MOSI. |
+| `GPIO 18` | `D18` | **MCP2515 `INT`** | Via TXS0108E A5/B5. Plain GPIO, `INPUT_PULLUP`. |
+| `GPIO 19` | `D19` | **MCP2515 `SCK`** | Via TXS0108E A1/B1. Plain GPIO. |
+| `GPIO 21` | `D21` | **MCP2515 `MOSI`** | Via TXS0108E A2/B2. Plain GPIO. |
+| `GPIO 22` | `D22` | **MCP2515 `MISO`** | Via TXS0108E A3/B3. Plain GPIO. |
+| `GPIO 23` | `D23` | **MCP2515 `CS`** | Via TXS0108E A4/B4. Plain GPIO. |
 | `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CTX`. |
 | `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CRX`. |
 | `GPIO 27` | `D27` | Free for expansion | Plain GPIO, ADC2, touch. |
