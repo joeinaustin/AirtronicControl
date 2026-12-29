@@ -1,0 +1,98 @@
+
+== Setup and preconditions ==
+[STATUS] UI=0 MCP=STOPPING | 250kRX=1340 500kRX=16378 TX=32700 | Firefly=HEAT 64F | AP=192.168.4.1 | heap=246992 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=1340 500kRX=16450 TX=32850 | Firefly=HEAT 64F | AP=192.168.4.1 | heap=246992 largest=204788
+[STATUS] UI=0 MCP=STOPPING | 250kRX=1340 500kRX=17096 TX=33810 | Firefly=HEAT 64F | AP=192.168.4.1 | heap=246992 largest=204788
+[DEBUG] Debug mode ON
+[SERIAL] ok=1
+
+[PASS] DEBUG ON accepted -- 
+
+[PASS] HTTP watch -- skipped (use -HttpWatch to enable)
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17118 tx500=33816 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=206122 setpoint=206122 room=205070 rx250=205070 heaterStatus=12 heaterAlive=48 rx500=12 tx500=61
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+
+[PASS] Precondition: bridge passive -- live=0 phase=Passive Listen
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17119 tx500=33821 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=206233 setpoint=206233 room=205181 rx250=205181 heaterStatus=123 heaterAlive=56 rx500=56 tx500=46
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+
+[PASS] Precondition: heater plain idle and fresh -- heaterState=0x03 heaterFault=0x00
+
+>>> ACTION: Set the Firefly to HEAT with a setpoint at least 2 F above room temperature (needed for FORCE OFF and the remaining tests). Runner waits up to 180 s.
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17122 tx500=33825 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=206377 setpoint=206377 room=205325 rx250=205325 heaterStatus=48 heaterAlive=0 rx500=0 tx500=4
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17145 tx500=33875 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=208016 setpoint=208016 room=206964 rx250=206964 heaterStatus=147 heaterAlive=39 rx500=39 tx500=22
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=STOPPING | 250kRX=1340 500kRX=17168 TX=33922 | Firefly=HEAT 64F | AP=192.168.4.1 | heap=246992 largest=204788
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17168 tx500=33923 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=209621 setpoint=209621 room=208569 rx250=208569 heaterStatus=211 heaterAlive=48 rx500=48 tx500=19
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17192 tx500=33971 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=211254 setpoint=211254 room=210202 rx250=210202 heaterStatus=86 heaterAlive=80 rx500=80 tx500=46
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17216 tx500=34019 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=212885 setpoint=212885 room=211833 rx250=211833 heaterStatus=177 heaterAlive=12 rx500=12 tx500=70
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17240 tx500=34067 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=214513 setpoint=214513 room=213461 rx250=213461 heaterStatus=45 heaterAlive=39 rx500=39 tx500=91
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=STOPPING | 250kRX=1340 500kRX=17241 TX=34069 | Firefly=HEAT 64F | AP=192.168.4.1 | heap=246992 largest=204788
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17263 tx500=34115 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=216112 setpoint=216112 room=215060 rx250=215060 heaterStatus=103 heaterAlive=39 rx500=39 tx500=82
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17286 tx500=34163 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=217713 setpoint=217713 room=216661 rx250=216661 heaterStatus=164 heaterAlive=39 rx500=39 tx500=73
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17310 tx500=34212 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=219354 setpoint=219354 room=218302 rx250=218302 heaterStatus=46 heaterAlive=79 rx500=46 tx500=4
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=STOPPING | 250kRX=1340 500kRX=17314 TX=34218 | Firefly=HEAT 64F | AP=192.168.4.1 | heap=246992 largest=204788
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17333 tx500=34260 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=220964 setpoint=220964 room=219912 rx250=219912 heaterStatus=117 heaterAlive=91 rx500=91 tx500=4
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=STOPPING live=0 bussesOk=1 rx250=1340 rx500=17356 tx500=34308 txFailed=0 rxOverflows=4 twaiMiss=480 twaiErr=342 noAckSeq=0
+STATUS ffMode=HEAT ffSpF=64 ffSpReq=64 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=62.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x03 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=222571 setpoint=222571 room=221519 rx250=221519 heaterStatus=183 heaterAlive=97 rx500=97 tx500=4
+STATUS lastAction=Bridge stopped. Sending OFF until the heater reports idle.
+[SERIAL] ok=1

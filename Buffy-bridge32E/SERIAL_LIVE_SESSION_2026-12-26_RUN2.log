@@ -1,0 +1,1963 @@
+ESP-ROM:esp32s3-20210327
+Kilo-Bridge starting...
+KILOVER v6 buffy-normal-mode-filter+real-dgn+decode
+[ERRLOG] Ready: 0 entries, boot 32
+[AP] SSID=EsparFireflyBridge URL=http://192.168.4.1/
+TWAI ready on 500k heater bus (normal mode).
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=247280 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245608 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=204788
+[UI] Queued 0x60D wakeup frame on 500k heater bus.
+[TEST WAKE500] OK: queued 0x60D wakeup frame (heartbeat).
+[SERIAL] ok=1
+[NO ACK] Frame 0x60D (0x60D wake) was sent but NOT acknowledged on the 500k bus.
+[TWAI] Reset to idle (500k normal, queues clear).
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=26 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=63 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=63 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=63 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=63 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=63 TX=1 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=200692
+[TWAI] Reset to idle (500k normal, queues clear).
+[NO ACK] Wake burst frames were sent but NOT acknowledged on the 500k bus.
+[UI] Wake burst done: heater wake response heard.
+[TEST WAKEBURST] PASS: Sent 6 0x60D frames in 87 ms (no ACK flag). Heard heater wake response in 1.5 s: status 0x2C4 7, alive 0x625 14, other 14.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=85 TX=7 | Firefly=OFF 70F | AP=192.168.4.1 | heap=244520 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=126 TX=7 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=126 TX=7 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=126 TX=7 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=126 TX=7 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=126 TX=7 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=204788
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=126 TX=7 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245600 largest=204788
+[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS
+[MCP MODE] NORMAL (RX-only, filters active) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP] ready on 250k Firefly (NORMAL, filtered=1) at 100000 Hz SPI (round 1, attempt 1)
+[UI] OEM heat with FF ambient: listening 2 s and checking Firefly ambient.
+[OEM HEAT FF] OK: listening 2 s and checking Firefly ambient, setpoint=80F
+[SERIAL] ok=1
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Setpoint -> 74 F
+[FIREFLY] Thermostat opMode=0 -> OFF
+[OEM HEAT] Listen done: 0 500k frames in 2000 ms. Silent bus.
+[OEM HEAT FF] Firefly ambient check: available.
+[OEM HEAT] Bus silent. Start 87 ms 0x60D wake burst like OEM.
+[OEM HEAT] Wake burst done: 6 frames in 88 ms.
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=6 500kRX=135 TX=40 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+*** Heater reports HEATING (0x09): heat confirmed ***
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=16 500kRX=208 TX=208 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=26 500kRX=280 TX=358 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=36 500kRX=353 TX=508 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=46 500kRX=426 TX=658 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=56 500kRX=499 TX=808 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=66 500kRX=571 TX=958 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=76 500kRX=644 TX=1108 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=86 500kRX=717 TX=1262 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=96 500kRX=790 TX=1412 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=106 500kRX=862 TX=1562 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=116 500kRX=935 TX=1712 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=126 500kRX=1008 TX=1862 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=136 500kRX=1081 TX=2012 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=146 500kRX=1153 TX=2162 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=156 500kRX=1226 TX=2312 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=166 500kRX=1299 TX=2466 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=176 500kRX=1371 TX=2616 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=186 500kRX=1444 TX=2766 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=196 500kRX=1517 TX=2916 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=206 500kRX=1590 TX=3066 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=216 500kRX=1662 TX=3216 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=226 500kRX=1735 TX=3366 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=236 500kRX=1808 TX=3518 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=246 500kRX=1881 TX=3670 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=256 500kRX=1953 TX=3820 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=266 500kRX=2026 TX=3970 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=276 500kRX=2099 TX=4120 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+STATUS phase=Step Live Test mcpPhase=RUNNING live=0 bussesOk=0 rx250=280 rx500=2126 tx500=4179 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=339 noAckSeq=2
+STATUS ffMode=OFF ffSpF=74 ffSpReq=74 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=1 roomF=59.4 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x09 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=1293 setpoint=1293 room=241 rx250=241 heaterStatus=182 heaterAlive=53 rx500=53 tx500=43
+STATUS lastAction=OEM heat with FF ambient: listening 2 s and checking Firefly ambient.
+[SERIAL] ok=1
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=286 500kRX=2172 TX=4270 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=296 500kRX=2244 TX=4420 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=306 500kRX=2317 TX=4570 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=316 500kRX=2390 TX=4724 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=326 500kRX=2463 TX=4874 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=336 500kRX=2535 TX=5024 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=346 500kRX=2608 TX=5174 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=354 500kRX=2682 TX=5324 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=364 500kRX=2754 TX=5474 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=374 500kRX=2827 TX=5624 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=384 500kRX=2900 TX=5775 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=394 500kRX=2973 TX=5929 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=404 500kRX=3045 TX=6079 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=414 500kRX=3118 TX=6229 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=424 500kRX=3191 TX=6383 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=434 500kRX=3264 TX=6533 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=444 500kRX=3336 TX=6683 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=454 500kRX=3409 TX=6833 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=464 500kRX=3482 TX=6983 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=474 500kRX=3555 TX=7137 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=484 500kRX=3627 TX=7287 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=494 500kRX=3700 TX=7437 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=504 500kRX=3773 TX=7587 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=514 500kRX=3845 TX=7737 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=524 500kRX=3918 TX=7887 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=534 500kRX=3991 TX=8037 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=544 500kRX=4064 TX=8191 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=554 500kRX=4136 TX=8341 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=564 500kRX=4209 TX=8491 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=574 500kRX=4282 TX=8641 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=584 500kRX=4355 TX=8791 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=592 500kRX=4427 TX=8941 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=602 500kRX=4500 TX=9091 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=612 500kRX=4573 TX=9241 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=622 500kRX=4646 TX=9395 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+STATUS phase=Step Live Test mcpPhase=RUNNING live=0 bussesOk=0 rx250=632 rx500=4714 tx500=9534 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=339 noAckSeq=2
+STATUS ffMode=OFF ffSpF=74 ffSpReq=74 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=1 roomF=60.1 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x09 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=1162 setpoint=1162 room=114 rx250=114 heaterStatus=68 heaterAlive=24 rx500=24 tx500=12
+STATUS lastAction=OEM heat with FF ambient: listening 2 s and checking Firefly ambient.
+[SERIAL] ok=1
+[FRAMES] 500 TX 0x60D age=15ms: 0D 10 79 AC 0A 20 70 00
+[FRAMES] 500 TX 0x054 age=104ms: 09 05 0B 01 90 02 00 00
+[FRAMES] 500 TX 0x055 age=103ms: 10 27 00 00 00 00 00 00
+[FRAMES] 500 TX 0x056 age=103ms: 10 27 00 00 00 00 00 00
+[FRAMES] 500 TX 0x057 age=102ms: 00 00 FE FF FE FF 00 00
+[FRAMES] 500 TX 0x065 age=6968ms: 90 02 03 00 00 00 00 00
+[SERIAL] ok=1
+[STATUS] UI=5 MCP=RUNNING | 250kRX=632 500kRX=4718 TX=9545 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=642 500kRX=4791 TX=9695 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=652 500kRX=4864 TX=9845 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=662 500kRX=4936 TX=9995 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=672 500kRX=5009 TX=10145 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=682 500kRX=5082 TX=10295 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245356 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=692 500kRX=5155 TX=10445 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=702 500kRX=5227 TX=10599 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=5 MCP=RUNNING | 250kRX=712 500kRX=5300 TX=10749 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STOP PATH] beginStopping: enter reason=operator OFF command
+Stopping: operator OFF command. Sending OFF until heater reports IDLE.
+[STOP PATH] beginStopping: clearing state flags
+[STOP PATH] beginStopping: before MCP reset
+[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
+[STOP PATH] beginStopping: after MCP reset
+[STOP PATH] beginStopping: before saveLiveState
+[STOP PATH] beginStopping: after saveLiveState
+[STOP PATH] beginStopping: done, phase=Stopping
+[UI] Queued 500k OFF command (0x54 OFF + config).
+[SEND OFF] OK: queued 0x54 OFF command.
+[SERIAL] ok=1
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5373 TX=10899 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5446 TX=11049 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5518 TX=11199 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5591 TX=11347 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5664 TX=11494 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5737 TX=11644 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5809 TX=11794 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5882 TX=11943 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=5955 TX=12093 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6027 TX=12243 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6100 TX=12393 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6173 TX=12542 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6246 TX=12689 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6318 TX=12838 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6391 TX=12988 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6464 TX=13138 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6537 TX=13287 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6609 TX=13437 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6682 TX=13587 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6755 TX=13737 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6829 TX=13885 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6901 TX=14032 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=6974 TX=14182 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7047 TX=14332 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7120 TX=14481 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7192 TX=14631 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7265 TX=14781 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7338 TX=14931 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7411 TX=15080 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7483 TX=15227 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7556 TX=15376 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7629 TX=15526 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7701 TX=15676 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7774 TX=15825 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7847 TX=15975 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7920 TX=16125 | Firefly=OFF 74F | AP=192.168.4.1 | heap=246320 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=7992 TX=16275 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8065 TX=16423 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8138 TX=16570 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8211 TX=16720 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8283 TX=16870 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8356 TX=17019 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8429 TX=17169 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8502 TX=17319 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8574 TX=17469 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8647 TX=17618 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=STOPPING | 250kRX=722 500kRX=8720 TX=17765 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+Heater is IDLE again after 232984 ms. Monitoring only.
+[TWAI] Reset to idle (500k normal, queues clear).
+[STATUS] UI=0 MCP=MONITOR | 250kRX=722 500kRX=8793 TX=17848 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=722 500kRX=8830 TX=17848 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245136 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=722 500kRX=8830 TX=17848 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=722 500kRX=8830 TX=17848 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[STATUS] UI=0 MCP=MONITOR | 250kRX=722 500kRX=8830 TX=17848 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[MCP FILTER] DGNS mask=0x03FFFF00 dgns=1FFE2,1FF9C,1FEF9,1FFE0,1FFE3,1FFF9 PASS
+[MCP MODE] NORMAL (RX-only, filters active) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP] ready on 250k Firefly (NORMAL, filtered=1) at 100000 Hz SPI (round 1, attempt 1)
+MCP2515 ready on 250k Firefly bus (NORMAL, filters active).
+[TWAI] Reset to idle (500k normal, queues clear).
+GO LIVE active — continuous bridge TX enabled on 500k heater bus.
+[UI] GO LIVE active. Bridge page open; tests are disabled.
+[SERIAL] ok=1
+[LIVE] Quiet bus: start 87 ms 0x60D wake burst like OEM.
+[LIVE] Wake burst done: 6 frames in 90 ms.
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Setpoint -> 74 F
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=728 500kRX=8877 TX=18030 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=738 500kRX=8948 TX=18180 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[LIVE] Idle sleep: all 500k TX stopped like the OEM. 250k listening stays on.
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=748 500kRX=9022 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=758 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=768 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245368 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=778 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=788 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=798 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=808 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=818 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=828 500kRX=9079 TX=18306 | Firefly=OFF 74F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Setpoint -> 73 F
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Setpoint -> 72 F
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Setpoint -> 71 F
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Setpoint -> 70 F
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=853 500kRX=9079 TX=18306 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+WARN: MCP2515 RX overflow (flags=0x40); frames were lost.
+[ERRLOG] MCP2515 RX overflow x1 (boot 32 +764s): RX overflow
+[LIVE] Heater silent. Wake with heartbeat + OFF traffic (no config set).
+[LIVE] Idle sleep ended. 500k TX resumes.
+[LIVE] Heat attempt watch started: waiting for heater HEATING.
+[LIVE] Quiet bus: start 87 ms 0x60D wake burst like OEM.
+[LIVE] Wake burst done: 6 frames in 88 ms.
+[LIVE] Heater answered. OFF gap before HEAT.
+[STATUS] UI=6 MCP=RUNNING | 250kRX=865 500kRX=9113 TX=18392 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=875 500kRX=9185 TX=18542 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[BRIDGE] HEAT ON setpoint=70 F spRaw=212 roomRaw=664
+[STATUS] UI=6 MCP=RUNNING | 250kRX=885 500kRX=9258 TX=18692 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[LIVE] Heater reports HEATING (0x09): start attempt confirmed.
+*** Heater reports HEATING (0x09): heat confirmed ***
+[STATUS] UI=6 MCP=RUNNING | 250kRX=895 500kRX=9331 TX=18842 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=905 500kRX=9404 TX=18992 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=915 500kRX=9476 TX=19142 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=925 500kRX=9549 TX=19292 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=935 500kRX=9622 TX=19442 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=945 500kRX=9694 TX=19596 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=955 500kRX=9767 TX=19746 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=965 500kRX=9840 TX=19896 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=975 500kRX=9913 TX=20046 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=985 500kRX=9985 TX=20196 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=995 500kRX=10058 TX=20346 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1005 500kRX=10131 TX=20496 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1015 500kRX=10204 TX=20649 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1025 500kRX=10276 TX=20800 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1035 500kRX=10349 TX=20950 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1045 500kRX=10422 TX=21100 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1055 500kRX=10495 TX=21250 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1065 500kRX=10567 TX=21400 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1075 500kRX=10640 TX=21550 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1085 500kRX=10713 TX=21700 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1095 500kRX=10785 TX=21854 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1105 500kRX=10858 TX=22004 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1115 500kRX=10931 TX=22154 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1125 500kRX=11004 TX=22304 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1135 500kRX=11076 TX=22454 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+STATUS phase=LIVE BRIDGE mcpPhase=RUNNING live=1 bussesOk=1 rx250=1143 rx500=11130 tx500=22562 txFailed=0 rxOverflows=1 twaiMiss=0 twaiErr=678 noAckSeq=2
+STATUS ffMode=HEAT ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=1 roomF=61.3 last250kId=0x19FF9C9A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x09 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=1327 setpoint=1327 room=277 rx250=277 heaterStatus=101 heaterAlive=1 rx500=1 tx500=80
+STATUS lastAction=GO LIVE active. Bridge page open; tests are disabled.
+[SERIAL] ok=1
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1145 500kRX=11149 TX=22604 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1155 500kRX=11222 TX=22754 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1165 500kRX=11295 TX=22904 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1175 500kRX=11367 TX=23058 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1185 500kRX=11440 TX=23208 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1195 500kRX=11513 TX=23358 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1205 500kRX=11586 TX=23508 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1215 500kRX=11658 TX=23658 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1225 500kRX=11731 TX=23808 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1235 500kRX=11804 TX=23958 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1245 500kRX=11877 TX=24108 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1255 500kRX=11949 TX=24262 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1265 500kRX=12022 TX=24412 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1275 500kRX=12095 TX=24562 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1285 500kRX=12167 TX=24712 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1295 500kRX=12240 TX=24862 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1305 500kRX=12313 TX=25012 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1315 500kRX=12386 TX=25162 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1325 500kRX=12458 TX=25316 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1335 500kRX=12532 TX=25466 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245360 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1345 500kRX=12605 TX=25616 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1355 500kRX=12678 TX=25766 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1365 500kRX=12750 TX=25916 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1375 500kRX=12823 TX=26066 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1385 500kRX=12896 TX=26216 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1395 500kRX=12969 TX=26366 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1405 500kRX=13041 TX=26520 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1415 500kRX=13114 TX=26670 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1425 500kRX=13187 TX=26820 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1435 500kRX=13259 TX=26971 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+STATUS phase=LIVE BRIDGE mcpPhase=RUNNING live=1 bussesOk=1 rx250=1437 rx500=13270 tx500=26994 txFailed=0 rxOverflows=1 twaiMiss=0 twaiErr=678 noAckSeq=2
+STATUS ffMode=HEAT ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=1 roomF=61.7 last250kId=0x19FFE29A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x09 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=501 setpoint=501 room=1450 rx250=501 heaterStatus=86 heaterAlive=69 rx500=69 tx500=40
+STATUS lastAction=GO LIVE active. Bridge page open; tests are disabled.
+[SERIAL] ok=1
+[ERRLOG] 1 entries, boot 32:
+[ERRLOG] #1 MCP2515 RX overflow x1 | boot 32 | first +764s | last +764s | RX overflow
+[SERIAL] ok=1
+[FRAMES] 500 RX 0x625 age=71ms: 25 00 CF BA 0D 54 5C 06
+[FRAMES] 500 RX 0x2C4 age=88ms: 09 20 00 00 99 02 00 00
+[FRAMES] 500 TX 0x60D age=56ms: 0D 10 79 AC 0A 20 70 00
+[FRAMES] 500 TX 0x054 age=44ms: 09 05 D4 00 99 02 00 00
+[FRAMES] 500 TX 0x055 age=43ms: 10 27 00 00 00 00 00 00
+[FRAMES] 500 TX 0x056 age=42ms: 10 27 00 00 00 00 00 00
+[FRAMES] 500 TX 0x057 age=42ms: 00 00 FE FF FE FF 00 00
+[FRAMES] 500 TX 0x065 age=18208ms: 99 02 03 00 00 00 00 00
+[SERIAL] ok=1
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1445 500kRX=13332 TX=27121 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1455 500kRX=13405 TX=27271 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1465 500kRX=13478 TX=27421 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1475 500kRX=13550 TX=27571 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1485 500kRX=13623 TX=27725 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1495 500kRX=13696 TX=27875 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1505 500kRX=13769 TX=28025 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1515 500kRX=13841 TX=28175 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1525 500kRX=13914 TX=28325 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1535 500kRX=13987 TX=28475 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1545 500kRX=14060 TX=28625 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=244900 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1555 500kRX=14132 TX=28779 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1565 500kRX=14205 TX=28929 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1575 500kRX=14278 TX=29079 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1585 500kRX=14350 TX=29229 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1595 500kRX=14423 TX=29379 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1603 500kRX=14496 TX=29529 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1613 500kRX=14569 TX=29679 | Firefly=HEAT 70F | AP=192.168.4.1 | heap=245348 largest=200692
+WARN: MCP2515 RX overflow (flags=0x40); frames were lost.
+[ERRLOG] MCP2515 RX overflow x2 (boot 32 +1142s): RX overflow
+[FIREFLY] Thermostat opMode=0 -> OFF
+[LIVE] Firefly OFF: 15 s settle, keeping old frames.
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1625 500kRX=14641 TX=29829 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1635 500kRX=14714 TX=29983 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1645 500kRX=14787 TX=30133 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[LIVE] Firefly OFF settled: OFF accepted.
+[BRIDGE] HEAT OFF (Firefly OFF / cooling / stale / setpoint hold)
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1655 500kRX=14860 TX=30283 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1665 500kRX=14932 TX=30433 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1675 500kRX=15005 TX=30583 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1685 500kRX=15078 TX=30733 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1695 500kRX=15151 TX=30883 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1705 500kRX=15223 TX=31033 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1715 500kRX=15296 TX=31187 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1725 500kRX=15369 TX=31337 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1735 500kRX=15442 TX=31487 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1745 500kRX=15514 TX=31637 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1755 500kRX=15587 TX=31787 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1765 500kRX=15660 TX=31937 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1775 500kRX=15732 TX=32087 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245352 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1785 500kRX=15805 TX=32241 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1795 500kRX=15878 TX=32391 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1805 500kRX=15951 TX=32541 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1815 500kRX=16023 TX=32691 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1825 500kRX=16096 TX=32841 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1835 500kRX=16169 TX=32991 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1845 500kRX=16242 TX=33141 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1855 500kRX=16314 TX=33291 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1865 500kRX=16387 TX=33445 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1875 500kRX=16460 TX=33595 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1885 500kRX=16533 TX=33745 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1895 500kRX=16605 TX=33895 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1905 500kRX=16678 TX=34045 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1915 500kRX=16751 TX=34195 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1925 500kRX=16823 TX=34345 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1935 500kRX=16897 TX=34495 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1945 500kRX=16970 TX=34649 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1955 500kRX=17043 TX=34799 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1965 500kRX=17115 TX=34949 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1975 500kRX=17188 TX=35099 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1985 500kRX=17261 TX=35249 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=1995 500kRX=17334 TX=35399 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2005 500kRX=17406 TX=35549 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2015 500kRX=17479 TX=35699 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2025 500kRX=17552 TX=35853 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2035 500kRX=17625 TX=36003 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[LIVE] Heat attempt watch started: waiting for heater HEATING.
+[BRIDGE] HEAT ON setpoint=70 F spRaw=212 roomRaw=673
+[FIREFLY] Thermostat opMode=0 -> OFF
+[LIVE] Firefly OFF: 15 s settle, keeping old frames.
+[LIVE] Heater reports HEATING (0x09): start attempt confirmed.
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2045 500kRX=17697 TX=36153 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+STATUS phase=LIVE BRIDGE mcpPhase=RUNNING live=1 bussesOk=1 rx250=2053 rx500=17744 tx500=36250 txFailed=0 rxOverflows=2 twaiMiss=0 twaiErr=678 noAckSeq=2
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=1 roomF=63.1 last250kId=0x19FFE29A cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x09 heaterFault=0x00 fanConfirmed=yes faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=72 setpoint=72 room=1019 rx250=72 heaterStatus=87 heaterAlive=29 rx500=29 tx500=5
+STATUS lastAction=GO LIVE active. Bridge page open; tests are disabled.
+[SERIAL] ok=1
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2055 500kRX=17770 TX=36303 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2065 500kRX=17843 TX=36453 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[LIVE] Firefly OFF settled: OFF accepted.
+[BRIDGE] HEAT OFF (Firefly OFF / cooling / stale / setpoint hold)
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2075 500kRX=17915 TX=36603 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2085 500kRX=17988 TX=36753 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[LIVE] Idle sleep: all 500k TX stopped like the OEM. 250k listening stays on.
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2095 500kRX=18061 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2105 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2115 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FRAMES] Recent 250k MCP2515 Firefly RX frames:
+[FRAMES] RX 19FFE29A (DGN 1FFE2): 91 00 00 C0 24 C0 24 FF
+[FRAMES] RX 19FF9C9A (DGN 1FF9C): 02 29 18 FF FF FF FF FF
+[FRAMES] RX 19FEF99F (DGN 1FEF9): 81 FF FF FF FF FF FF 01
+[SERIAL] ok=1
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2125 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2135 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2145 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2155 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2165 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2175 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2185 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2195 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2205 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2215 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2225 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2235 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2245 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2253 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2263 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2273 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2283 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2293 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2303 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2313 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2323 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2333 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2343 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2353 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2363 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2373 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2383 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2393 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2403 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2413 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2423 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2433 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2443 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2453 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2463 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2473 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2483 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2493 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2503 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2513 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2523 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2533 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2543 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2553 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2563 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2573 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2583 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2593 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2603 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2613 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2623 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2633 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2643 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2653 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2663 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2673 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2683 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2693 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2703 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2713 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2723 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2733 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2743 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2753 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2763 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2775 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2783 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2795 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2803 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2815 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2823 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2835 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2843 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2855 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2863 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2875 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2883 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2895 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2903 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2915 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2923 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245140 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2935 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2943 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2955 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2963 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2975 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2983 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=2995 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3003 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3015 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3023 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3035 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3045 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3055 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3065 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3075 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3085 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3095 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3105 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3115 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3125 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=245364 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3135 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3145 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3155 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3165 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3175 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3185 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3195 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3205 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3215 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3225 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3235 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3245 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3255 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3265 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3275 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3285 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3295 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3305 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3315 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3325 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3335 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3345 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3355 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3365 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3375 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3385 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3395 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3405 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3415 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3425 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3435 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3445 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3455 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3465 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3475 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3485 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3495 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3505 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3515 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3525 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3535 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3545 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[STATUS] UI=6 MCP=RUNNING | 250kRX=3555 500kRX=18121 TX=36889 | Firefly=OFF 70F | AP=192.168.4.1 | heap=246320 largest=200692
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF
+[FIREFLY] Thermostat opMode=2 -> HEAT
+[FIREFLY] Thermostat opMode=0 -> OFF

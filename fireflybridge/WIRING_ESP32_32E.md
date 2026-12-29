@@ -1,0 +1,248 @@
+# ESP32-DevKit-32E V2.0 Dual-CAN Wiring Guide
+
+**Project:** Buffy-Bridge 32E — Firefly 250k (MCP2515) to Espar Airtronic 500k (TWAI) bridge
+**Sketch:** `Buffy-bridge32E/Buffy-bridge32E.ino`
+**Board:** ESP32-DevKit-32E V2.0, 30-pin board, ESP32-WROOM-32E module
+**Level Shifter:** TXS0108E 8-channel bidirectional (3.3V <-> 5V) — MCP2515 SPI only
+**Last updated:** 2026-12-29
+
+This guide applies to `Buffy-bridge32E/` only. The older S3 SuperMini guide is
+`WIRING_ESP32C3_TWAI_MCP2515.md` (the filename keeps the old `C3` name).
+
+---
+
+## Board facts
+
+| Item | Value |
+|---|---|
+| Module | ESP32-WROOM-32E |
+| CPU | Dual-core Xtensa LX6, up to 240 MHz |
+| Flash | 4 MB (SPI flash inside the module) |
+| PSRAM | None |
+| USB / serial | CH340G USB-UART on UART0 (GPIO1 TX, GPIO3 RX) |
+| Logic level | 3.3 V |
+| Header | 30 pins (2 rows of 15) |
+| Board labels in photo | Top: `5V GND D13 D12 D14 D27 D26 D25 D33 D32 D35 D34 VN VP EN`; Bottom: `3V3 GND D15 D2 D4 RX2 TX2 D5 D18 D19 D21 RX0 TX0 D22 D23` |
+
+**Important:** The old S3 pin map does not fit this board. GPIO6, GPIO7 and
+GPIO10 are not on the 30-pin header, and GPIO1 is the UART0 TX/flash pin. This
+project uses the new pin map below.
+
+---
+
+## Pin map (new board)
+
+| Function | Sketch macro | ESP32 GPIO | Board label | Path |
+|---|---|---|---|---|
+| MCP2515 `SCK` | `CAN_SCK_PIN` | 18 | `D18` | via TXS0108E `A1`/`B1` |
+| MCP2515 `SI` (MOSI) | `CAN_MOSI_PIN` | 23 | `D23` | via TXS0108E `A2`/`B2` |
+| MCP2515 `SO` (MISO) | `CAN_MISO_PIN` | 19 | `D19` | via TXS0108E `A3`/`B3` |
+| MCP2515 `CS` | `CAN_CS_PIN` | 5 | `D5` | via TXS0108E `A4`/`B4` |
+| MCP2515 `INT` | `CAN_INT_PIN` | 27 | `D27` | via TXS0108E `A5`/`B5` |
+| SN65HVD230 `CTX` | `FIREFLY_TWAI_TX_PIN` | 25 | `D25` | direct, no shifter |
+| SN65HVD230 `CRX` | `FIREFLY_TWAI_RX_PIN` | 26 | `D26` | direct, no shifter |
+| Notify LED | `notify_pin` | 33 | `D33` | 330 Ω resistor to LED |
+
+These pins share no GPIO. GPIO18, 19, 23 and 5 are the standard ESP32 VSPI
+pins. GPIO25 and 26 are plain output-capable pins on this board. GPIO33 drives
+the notify LED and is not a strapping pin.
+
+### Old S3 pin to new 32E pin (for rewiring)
+
+| Signal | Old S3 GPIO | New 32E GPIO |
+|---|---|---|
+| MCP2515 `SCK` | 4 | **18** (`D18`) |
+| MCP2515 `MOSI` | 6 | **23** (`D23`) |
+| MCP2515 `MISO` | 5 | **19** (`D19`) |
+| MCP2515 `CS` | 10 | **5** (`D5`) |
+| MCP2515 `INT` | 1 | **27** (`D27`) |
+| TWAI `TX` | 7 | **25** (`D25`) |
+| TWAI `RX` | 3 | **26** (`D26`) |
+| Notify LED | 2 | **33** (`D33`) |
+
+Do not move a wire one-for-one from the old board. The GPIO numbers changed.
+
+---
+
+## Level shifter — TXS0108E (MCP2515 250k SPI only)
+
+| TXS0108E pin | Connect to | Notes |
+|---|---|---|
+| `VCCA` | ESP32 `3V3` | Low-side reference (3.3 V) |
+| `VCCB` | ESP32 `5V` | High-side reference (5 V) |
+| `GND` | Common `GND` | Shared ground |
+| `OE` | `3V3` (`VCCA`) | HIGH enables. LOW or floating = all channels Hi-Z. Never tie OE to 5 V. Measure OE: must be at least 2.1 V with the MCP2515 powered. |
+| `A1`–`A8` | 3.3 V side (ESP32) | Tracks `VCCA` |
+| `B1`–`B8` | 5 V side (MCP2515) | Tracks `VCCB` |
+
+- Auto-direction sensing: no direction pin is needed.
+- Internal pull-ups are about 4 kΩ when driving high and about 40 kΩ when
+  driving low. They are not fixed 4.7 kΩ resistors.
+- Start MCP SPI at 100 kHz. The firmware auto-probes 500k, 1M and 10M if 100k
+  fails. Keep wires short.
+- Remove any external MISO divider. The TXS0108E already shifts 5 V to 3.3 V.
+- Channels used: 5 of 8 (`A1`–`A5` / `B1`–`B5`). `A6`–`A8` / `B6`–`B8` are
+  spare.
+
+---
+
+## 1. 500k Airtronic heater bus — SN65HVD230 (`VP230`) module (ESP32 TWAI)
+
+- **Mode:** Normal (`TWAI_MODE_NORMAL`, 500 kbps)
+- **Power and logic:** 3.3 V only. Connect direct to the ESP32. No level shifter.
+
+| SN65HVD230 pin | Connect to | Notes |
+|---|---|---|
+| `3V3` | ESP32 `3V3` | **3.3 V only. Do not connect to 5 V.** |
+| `GND` | ESP32 `GND` | Common ground |
+| `CTX` | ESP32 `GPIO 25` (`D25`) | `FIREFLY_TWAI_TX_PIN`. Straight through: TX to CTX. Do not cross. |
+| `CRX` | ESP32 `GPIO 26` (`D26`) | `FIREFLY_TWAI_RX_PIN`. Straight through: RX to CRX. Do not cross. |
+| `CANH` | Heater 500k `CAN_H` | — |
+| `CANL` | Heater 500k `CAN_L` | — |
+
+### SN65HVD230 board notes
+
+1. Check `R2` (`121` = 120 Ω) on the blue 6-pin PCB. It is soldered across
+   `CANH` and `CANL`. If the heater bus already has 120 Ω terminators at both
+   ends (about 60 Ω total), remove `R2`. Keep `R2` only for a bench 2-node
+   cable with no other terminators. Measure with a meter before powering.
+2. Keep `R1` installed. It sets the slope-control/enable pin so the chip stays
+   active without an extra GPIO wire.
+
+---
+
+## 2. 250k Firefly bus — MCP2515 module (SPI) via TXS0108E
+
+- **Mode:** Normal with hardware filters (the bridge ACKs Firefly frames and
+  sends one panel-style heat OFF frame only after a LIVE heater failure,
+  Rule 21).
+- **Power:** MCP2515 `VCC` to `5V`. Its logic side is shifted to 3.3 V through
+  the TXS0108E.
+
+| TXS0108E channel | 3.3 V side (A) | 5 V side (B) | Connect to | Notes |
+|---|---|---|---|---|
+| `A1` / `B1` | ESP32 `GPIO 18` (`D18`) | `MCP2515 SCK` | `CAN_SCK_PIN` | — |
+| `A2` / `B2` | ESP32 `GPIO 23` (`D23`) | `MCP2515 SI` (`MOSI`) | `CAN_MOSI_PIN` | — |
+| `A3` / `B3` | ESP32 `GPIO 19` (`D19`) | `MCP2515 SO` (`MISO`) | `CAN_MISO_PIN` | — |
+| `A4` / `B4` | ESP32 `GPIO 5` (`D5`) | `MCP2515 CS` | `CAN_CS_PIN` | — |
+| `A5` / `B5` | ESP32 `GPIO 27` (`D27`) | `MCP2515 INT` | `CAN_INT_PIN` (`INPUT_PULLUP`) | — |
+
+| MCP2515 pin | Connect to | Notes |
+|---|---|---|
+| `VCC` | `5V` | Module powered at 5 V. Logic shifted to 3.3 V. |
+| `GND` | Common `GND` | — |
+| `CANH` / `CANL` | Firefly 250k `CAN_H` / `CAN_L` | Keep the Firefly bus's existing termination. |
+
+- The firmware assumes an 8 MHz crystal (`MCP_8MHZ`) and 250 kbps.
+- Keep the Firefly bus termination as it is. Do not add extra terminators.
+
+---
+
+## 2c. Notify LED (ESP32 `GPIO 33`, `notify_pin`)
+
+Optional status LED for `Buffy-bridge32E`. The pin constant is `notify_pin = 33`.
+It is active HIGH: pin HIGH turns the LED on, pin LOW turns it off.
+
+| Part | Connect to | Notes |
+|---|---|---|
+| ESP32 `GPIO 33` (`D33`) | `330 Ω` resistor -> LED anode (long leg) | `notify_pin` |
+| LED cathode (short leg, flat side) | ESP32 `GND` | Common ground |
+
+- Resistor: **330 Ω**, 1/4 W. 4-band colors: orange-orange-brown-gold (±5%).
+  5-band colors: orange-orange-black-black-brown (±1%).
+- Use a red, yellow or green LED (forward voltage about 2.0 V). At 3.3 V the
+  current is about 4 mA.
+- Do not drive the LED from 5 V. Do not go below 150 Ω.
+- On the old S3 board the LED was on GPIO 2. On this ESP32 board GPIO 2 is a
+  strapping pin, so the LED moved to GPIO 33.
+- LED meanings (normal states and blink codes 1-17) are in
+  `Buffy-bridge32E/USER_GUIDE.md` section "Notify LED" and `BRIDGE_RULES.md`
+  Rule 22.
+
+---
+
+## 3. ESP32-DevKit-32E V2.0 full GPIO pin audit
+
+| ESP32 GPIO | Board label | Assignment | Notes |
+|---|---|---|---|
+| `GPIO 1` | `TX0` | UART0 TX — USB serial and flashing | Reserved. Do not use for CAN or expansion. |
+| `GPIO 2` | `D2` | Free | Strapping pin. Avoid external pull-up at boot. On some boards this drives the onboard LED. |
+| `GPIO 3` | `RX0` | UART0 RX — USB serial and flashing | Reserved. Do not use for CAN or expansion. |
+| `GPIO 4` | `D4` | Free for expansion | Strapping pin. Avoid a strong external pull at boot. |
+| `GPIO 5` | `D5` | **MCP2515 `CS`** | Strapping pin. Standard ESP32 VSPI CS; idles HIGH. Do not add a pull-down. |
+| `GPIO 12` | `D12` | Avoid | Strapping pin for flash voltage (MTDI). Do not add external pull-up; keep for rare use only. |
+| `GPIO 13` | `D13` | Free for expansion | Plain GPIO, ADC2, touch. |
+| `GPIO 14` | `D14` | Free for expansion | Plain GPIO, ADC2, touch. |
+| `GPIO 15` | `D15` | Avoid at boot | Strapping pin (MTDO, boot log). Use only after boot, with care. |
+| `GPIO 16` | `RX2` | Free for expansion | UART2 RX / plain GPIO. |
+| `GPIO 17` | `TX2` | Free for expansion | UART2 TX / plain GPIO. |
+| `GPIO 18` | `D18` | **MCP2515 `SCK`** | VSPI SCK. |
+| `GPIO 19` | `D19` | **MCP2515 `MISO`** | VSPI MISO. |
+| `GPIO 21` | `D21` | Free for expansion | Default I2C SDA. |
+| `GPIO 22` | `D22` | Free for expansion | Default I2C SCL. |
+| `GPIO 23` | `D23` | **MCP2515 `MOSI`** | VSPI MOSI. |
+| `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CTX`. |
+| `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CRX`. |
+| `GPIO 27` | `D27` | **MCP2515 `INT`** | Via TXS0108E A5/B5. |
+| `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
+| `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
+| `GPIO 34` | `D34` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
+| `GPIO 35` | `D35` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
+| `GPIO 36` | `VN` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
+| `GPIO 39` | `VP` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
+
+GPIO6–GPIO11 are connected to the module's internal SPI flash and are not on
+the header. Do not use them.
+
+### Pins left for your other functions
+
+- Plain output-capable free pins: `D4` (strapping caution), `D13`, `D14`,
+  `RX2`/GPIO16, `TX2`/GPIO17, `D21`, `D22`, `D32`.
+- Input-only pins for sensors or switches: `D34`, `D35`, `VN`, `VP`.
+- I2C default pins `D21` (SDA) and `D22` (SCL) are free.
+- UART2 pins `RX2` and `TX2` are free.
+- Avoid using `D12` and `D15` for anything that holds them high or low at boot.
+- Avoid `D2` for a load that pulls it high at boot.
+- Loads on all free pins must use 3.3 V logic. Do not put 5 V on any GPIO.
+
+---
+
+## 4. Power and bring-up checklist
+
+1. Confirm TXS0108E `OE` is HIGH and measures at least 2.1 V with the MCP2515
+   powered. If it is lower, fix the OE pull-down or tie OE to `3V3`.
+2. Confirm TXS0108E `VCCA` to `3V3`, `VCCB` to `5V`, `GND` to common ground.
+   Add 0.1 µF decoupling at VCCA and VCCB if the breakout does not have it.
+3. Confirm the SN65HVD230 on the 500k heater bus: remove `R2` (`121`) only if
+   the bus already has its own 120 Ω terminators. Keep it only for a bench
+   2-node cable.
+4. Confirm SN65HVD230 `3V3` to `3.3V` (not `5V`), `GND` to `GND`, `CTX` to
+   `GPIO 25` (`D25`), `CRX` to `GPIO 26` (`D26`). Direct, no level shifter.
+5. Confirm MCP2515 `VCC` to `5V`, `GND` to `GND`, `SCK` to TXS0108E `B1`,
+   `SI` to `B2`, `SO` to `B3`, `CS` to `B4`, `INT` to `B5`. Remove any
+   external MISO divider.
+6. Confirm the notify LED: `D33` -> 330 Ω -> LED anode; cathode -> `GND`.
+7. Connect the board to the PC with a USB cable. The CH340G makes a serial COM
+   port. In Arduino IDE select board **ESP32 Dev Module** (`esp32:esp32:esp32`),
+   upload speed **115200**, flash size **4MB**, PSRAM **Disabled**. Close any
+   serial monitor before upload. If upload does not start, hold **BOOT**, tap
+   **EN**, then release **BOOT**.
+8. After boot, open the serial monitor at 115200 baud. Expect
+   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`, the AP address
+   `http://192.168.4.1/`, and `TWAI ready on 500k heater bus (normal mode).`
+9. Join Wi-Fi **`EsparFireflyBridge`** (default passphrase **`abcdefgh`**) and
+   open **`http://192.168.4.1/`**.
+10. On `/test-250k`, run the MCP test. Expect `Comms: rw@100000` or the first
+    working speed. If it shows `zero@...` or `CANSTAT=0x00`, check RESET, 5V,
+    CS, MOSI/MISO order, and TXS0108E channels. If only 100 kHz works, keep it;
+    that is the safe TXS0108E speed.
+
+### Bring-up notes
+
+- The board has a **Power** LED. The sketch drives the notify LED on `D33`.
+- The board has no native USB. `Serial` uses UART0 through the CH340G. Keep
+  GPIO1 and GPIO3 free for USB serial and flashing.
+- No PSRAM is present. Do not enable PSRAM in the build.
+- The firmware and pin map were compiled for `esp32:esp32:esp32`; see
+  `Buffy-bridge32E/BUILD_ESP32_32E.md` for the build result. The build has not
+  been flashed or tested on this board yet.
