@@ -47,7 +47,8 @@
 
 - Board: ESP32-DevKit-32E V2.0, 30-pin header, ESP32-WROOM-32E, 240 MHz dual core, 4 MB flash, no PSRAM, CH340G USB-UART on UART0 (GPIO1/GPIO3).
 - New pin map (revised 2026-12-29 at user request to group and reorder the MCP pins): MCP2515 via TXS0108E `INT=18`, `SCK=19`, `MOSI=21`, `MISO=22`, `CS=23`; TWAI via SN65HVD230 `TX=25`, `RX=26`; notify LED `notify_pin=33` (`D33`). The old S3 pins do not fit the 30-pin header: GPIO6, 7 and 10 are not brought out, and GPIO1 is UART0 TX.
-- Free expansion pins: `D4` (strapping caution), `D5` (strapping caution), `D13`, `D14`, `RX2` (GPIO16), `TX2` (GPIO17), `D27`, `D32`; input-only `D34`, `D35`, `VN`, `VP`. `D21`/`D22` are now MCP CS/INT, so I2C must use other free pins if needed. Avoid `D12` and `D15` at boot; see the wiring guide for the full 25-pin audit.
+- Free expansion pins: `D4` (strapping caution), `D5` (strapping caution), `D13`, `D14`, `RX2` (GPIO16), `TX2` (GPIO17), `D32`; input-only `D34`, `D35`, `VN`, `VP`. `D21`/`D22` are now MCP CS/INT, so I2C must use other free pins if needed. Avoid `D12` and `D15` at boot; see the wiring guide for the full 25-pin audit.
+- DS18B20 (2026-12-29, user): wiring added to the 32E guide. `DQ=GPIO27` (`D27`), `VDD=3V3`, `GND=GND`, 4.7 kΩ pull-up from DQ to 3V3. D27 is reserved for the sensor. Do not use input-only D34/D35/VN/VP for 1-Wire. No DS18B20 read code or library is added yet.
 - Compile for classic ESP32: FQBN `esp32:esp32:esp32` (ESP32 Dev Module, 4MB flash, 240 MHz, PSRAM disabled). Result 2026-12-29 after the MCP pin regroup: **compile PASS**, flash 1128888 bytes (86%) of 1310720, RAM 64632 bytes (19%) of 327680. **Not flashed and not tested on the 32E board.**
 - Next: wire the 32E board per `Buffy-bridge32E/WIRING_ESP32_32E.md`, flash after user approval, check boot log, run `SELFTEST` (expect `notify_pin GPIO 33`), then MCP and bus tests. No S3 hardware was touched.
 

@@ -29,6 +29,7 @@
 - Board pin map (also in `WIRING_ESP32_32E.md`):
   - MCP2515 (via TXS0108E): INT=18, SCK=19, MOSI=21, MISO=22, CS=23
   - TWAI heater (via SN65HVD230, direct 3.3 V): TX=25, RX=26
+  - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (reserved; no read code yet)
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
   the 30-pin header, and GPIO1 is the UART0 TX/flash pin.

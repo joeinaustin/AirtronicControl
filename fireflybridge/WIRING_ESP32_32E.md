@@ -41,6 +41,7 @@ project uses the new pin map below.
 | MCP2515 `INT` | `CAN_INT_PIN` | 18 | `D18` | via TXS0108E `A5`/`B5` |
 | SN65HVD230 `CTX` | `FIREFLY_TWAI_TX_PIN` | 25 | `D25` | direct, no shifter |
 | SN65HVD230 `CRX` | `FIREFLY_TWAI_RX_PIN` | 26 | `D26` | direct, no shifter |
+| DS18B20 `DQ` | reserved (no macro yet) | 27 | `D27` | 4.7 kΩ pull-up to `3V3` |
 | Notify LED | `notify_pin` | 33 | `D33` | 330 Ω resistor to LED |
 
 These pins share no GPIO. All five MCP2515 pins (18, 19, 21, 22, 23) are
@@ -48,7 +49,8 @@ plain output-capable pins in the bottom-right header group. None of them is a
 strapping pin or an input-only pin. The firmware passes these pins to
 `SPI.begin()`, so the ESP32 routes SPI through its GPIO matrix. They do not
 need to be the default VSPI pins. GPIO25 and 26 are plain output-capable pins
-on this board. GPIO33 drives the notify LED and is not a strapping pin.
+on this board. GPIO27 is reserved for the DS18B20 data line. GPIO33 drives the
+notify LED and is not a strapping pin.
 
 ### Old S3 pin to new 32E pin (for rewiring)
 
@@ -164,6 +166,38 @@ It is active HIGH: pin HIGH turns the LED on, pin LOW turns it off.
 
 ---
 
+## 2d. DS18B20 temperature sensor (optional, `GPIO 27`, `D27`)
+
+A DS18B20 1-Wire temperature sensor is assigned to the free plain GPIO `D27`.
+This pin is reserved for the sensor. No DS18B20 read code or library is in the
+firmware yet.
+
+| DS18B20 pin | Connect to | Notes |
+|---|---|---|
+| `VDD` (red wire on many waterproof probes) | ESP32 `3V3` | **3.3 V only.** Do not use 5 V. |
+| `GND` (black wire) | ESP32 `GND` | Common ground |
+| `DQ` (yellow or white wire) | ESP32 `GPIO 27` (`D27`) | 1-Wire data line |
+| Pull-up resistor | `4.7 kΩ` between `DQ` (`D27`) and `3V3` | Required. The ESP32 has no pull-up that is strong enough for 1-Wire. |
+
+- For a TO-92 package (flat face toward you, pins down): pin 1 = `GND`,
+  pin 2 = `DQ`, pin 3 = `VDD`. Check the datasheet for your part.
+- Waterproof probe wire colors can differ by seller. Check the probe datasheet
+  or test the wires before you connect power.
+- Use normal 3-wire power (`VDD`, `GND`, `DQ`). Do not use parasite power.
+- Optional: add a `0.1 µF` ceramic capacitor between `VDD` and `GND` near the
+  sensor if the cable is long.
+- Keep the data wire short. If the cable is longer than about 2–3 m, a
+  `2.2 kΩ` pull-up may work better. Test with a short cable first.
+- **Do not use `D34`, `D35`, `VN` or `VP` for the DS18B20.** Those pins are
+  input-only. A 1-Wire data line must also drive low, and input-only pins
+  cannot do that.
+- Several DS18B20 sensors can share the same `DQ` line (`D27`). Each sensor has
+  its own address.
+- `D27` is not a strapping pin. Keep the 4.7 kΩ pull-up on `D27`; it is safe at
+  boot.
+
+---
+
 ## 3. ESP32-DevKit-32E V2.0 full GPIO pin audit
 
 | ESP32 GPIO | Board label | Assignment | Notes |
@@ -186,7 +220,7 @@ It is active HIGH: pin HIGH turns the LED on, pin LOW turns it off.
 | `GPIO 23` | `D23` | **MCP2515 `CS`** | Via TXS0108E A4/B4. Plain GPIO. |
 | `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CTX`. |
 | `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CRX`. |
-| `GPIO 27` | `D27` | Free for expansion | Plain GPIO, ADC2, touch. |
+| `GPIO 27` | `D27` | **DS18B20 `DQ`** | 1-Wire data, 4.7 kΩ pull-up to `3V3`. Reserved; no read code yet. |
 | `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
 | `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
 | `GPIO 34` | `D34` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
@@ -200,7 +234,7 @@ the header. Do not use them.
 ### Pins left for your other functions
 
 - Plain output-capable free pins: `D4` (strapping caution), `D5` (strapping
-  caution), `D13`, `D14`, `RX2`/GPIO16, `TX2`/GPIO17, `D27`, `D32`.
+  caution), `D13`, `D14`, `RX2`/GPIO16, `TX2`/GPIO17, `D32`.
 - Input-only pins for sensors or switches: `D34`, `D35`, `VN`, `VP`.
 - The default I2C pins `D21` (SDA) and `D22` (SCL) are now used for the
   MCP2515. I2C can be moved to any free output-capable pins in your own code
@@ -227,17 +261,19 @@ the header. Do not use them.
    `SI` to `B2`, `SO` to `B3`, `CS` to `B4`, `INT` to `B5`. Remove any
    external MISO divider.
 6. Confirm the notify LED: `D33` -> 330 Ω -> LED anode; cathode -> `GND`.
-7. Connect the board to the PC with a USB cable. The CH340G makes a serial COM
+7. Confirm the DS18B20: `VDD` to `3V3`, `GND` to `GND`, `DQ` to `D27`, and a
+   `4.7 kΩ` resistor from `D27` to `3V3`.
+8. Connect the board to the PC with a USB cable. The CH340G makes a serial COM
    port. In Arduino IDE select board **ESP32 Dev Module** (`esp32:esp32:esp32`),
    upload speed **115200**, flash size **4MB**, PSRAM **Disabled**. Close any
    serial monitor before upload. If upload does not start, hold **BOOT**, tap
    **EN**, then release **BOOT**.
-8. After boot, open the serial monitor at 115200 baud. Expect
+9. After boot, open the serial monitor at 115200 baud. Expect
    `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`, the AP address
    `http://192.168.4.1/`, and `TWAI ready on 500k heater bus (normal mode).`
-9. Join Wi-Fi **`EsparFireflyBridge`** (default passphrase **`abcdefgh`**) and
-   open **`http://192.168.4.1/`**.
-10. On `/test-250k`, run the MCP test. Expect `Comms: rw@100000` or the first
+10. Join Wi-Fi **`EsparFireflyBridge`** (default passphrase **`abcdefgh`**) and
+    open **`http://192.168.4.1/`**.
+11. On `/test-250k`, run the MCP test. Expect `Comms: rw@100000` or the first
     working speed. If it shows `zero@...` or `CANSTAT=0x00`, check RESET, 5V,
     CS, MOSI/MISO order, and TXS0108E channels. If only 100 kHz works, keep it;
     that is the safe TXS0108E speed.
