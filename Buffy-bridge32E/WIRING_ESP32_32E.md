@@ -55,8 +55,8 @@ below and are left out here.
 | `D22` | TXS0108E `A5` | MCP2515 `MISO` (`SO`). |
 | `D23` | TXS0108E `A4` | MCP2515 `CS`. |
 | `D18` | TXS0108E `A8` | MCP2515 `INT`. |
-| `D25` | SN65HVD230 `CTX` | TWAI `TX` on the 500k heater bus. Direct, no shifter. |
-| `D26` | SN65HVD230 `CRX` | TWAI `RX` on the 500k heater bus. Direct, no shifter. |
+| `D25` | SN65HVD230 `CRX` | TWAI `TX` pin on the 500k heater bus. Direct, no shifter. Wires are crossed (2026-12-29): `D25` goes to `CRX`. |
+| `D26` | SN65HVD230 `CTX` | TWAI `RX` pin on the 500k heater bus. Direct, no shifter. Wires are crossed (2026-12-29): `D26` goes to `CTX`. |
 
 ### Pin that must be tied HIGH or LOW
 
@@ -84,8 +84,8 @@ below and are left out here.
 | MCP2515 `SO` (MISO) | `CAN_MISO_PIN` | 22 | `D22` | via TXS0108E `A5`/`B5` |
 | MCP2515 `CS` | `CAN_CS_PIN` | 23 | `D23` | via TXS0108E `A4`/`B4` |
 | MCP2515 `INT` | `CAN_INT_PIN` | 18 | `D18` | via TXS0108E `A8`/`B8` |
-| SN65HVD230 `CTX` | `FIREFLY_TWAI_TX_PIN` | 25 | `D25` | direct, no shifter |
-| SN65HVD230 `CRX` | `FIREFLY_TWAI_RX_PIN` | 26 | `D26` | direct, no shifter |
+| SN65HVD230 `CTX` | `FIREFLY_TWAI_RX_PIN` | 26 | `D26` | direct, no shifter, crossed wire |
+| SN65HVD230 `CRX` | `FIREFLY_TWAI_TX_PIN` | 25 | `D25` | direct, no shifter, crossed wire |
 | DS18B20 `DQ` | reserved (no macro yet) | 27 | `D27` | 4.7 kΩ pull-up to `3V3` |
 | Notify LED | `notify_pin` | 33 | `D33` | 330 Ω resistor to LED |
 
@@ -154,8 +154,14 @@ Do not move a wire one-for-one from the old board. The GPIO numbers changed.
 |---|---|---|
 | `3V3` | ESP32 `3V3` | **3.3 V only. Do not connect to 5 V.** |
 | `GND` | ESP32 `GND` | Common ground |
-| `CTX` | ESP32 `GPIO 25` (`D25`) | `FIREFLY_TWAI_TX_PIN`. Straight through: TX to CTX. Do not cross. |
-| `CRX` | ESP32 `GPIO 26` (`D26`) | `FIREFLY_TWAI_RX_PIN`. Straight through: RX to CRX. Do not cross. |
+| `CTX` | ESP32 `GPIO 26` (`D26`) | `FIREFLY_TWAI_RX_PIN`. Wires are crossed (2026-12-29): `D26` to `CTX`. |
+| `CRX` | ESP32 `GPIO 25` (`D25`) | `FIREFLY_TWAI_TX_PIN`. Wires are crossed (2026-12-29): `D25` to `CRX`. |
+
+**Wiring change (2026-12-29, user request):** the `CTX` and `CRX` wires are
+reversed. The firmware pins did not change (`TX` = GPIO 25, `RX` = GPIO 26).
+Only the two wires cross: GPIO 25 (`D25`, TWAI `TX`) goes to `CRX`, and GPIO 26
+(`D26`, TWAI `RX`) goes to `CTX`. Earlier notes said "straight through, do not
+cross"; that is now wrong. Follow this section.
 | `CANH` | Heater 500k `CAN_H` | — |
 | `CANL` | Heater 500k `CAN_L` | — |
 
@@ -273,8 +279,8 @@ firmware yet.
 | `GPIO 21` | `D21` | **MCP2515 `MOSI`** | Via TXS0108E A6/B6. Plain GPIO. |
 | `GPIO 22` | `D22` | **MCP2515 `MISO`** | Via TXS0108E A5/B5. Plain GPIO. |
 | `GPIO 23` | `D23` | **MCP2515 `CS`** | Via TXS0108E A4/B4. Plain GPIO. |
-| `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CTX`. |
-| `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CRX`. |
+| `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CRX` (crossed). |
+| `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CTX` (crossed). |
 | `GPIO 27` | `D27` | **DS18B20 `DQ`** | 1-Wire data, 4.7 kΩ pull-up to `3V3`. Reserved; no read code yet. |
 | `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
 | `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
@@ -311,7 +317,8 @@ the header. Do not use them.
    the bus already has its own 120 Ω terminators. Keep it only for a bench
    2-node cable.
 4. Confirm SN65HVD230 `3V3` to `3.3V` (not `5V`), `GND` to `GND`, `CTX` to
-   `GPIO 25` (`D25`), `CRX` to `GPIO 26` (`D26`). Direct, no level shifter.
+   `GPIO 26` (`D26`), `CRX` to `GPIO 25` (`D25`). Direct, no level shifter.
+   The two wires are crossed (2026-12-29).
 5. Confirm MCP2515 `VCC` to `5V`, `GND` to `GND`, `SCK` to TXS0108E `B7`,
    `SI` to `B6`, `SO` to `B5`, `CS` to `B4`, `INT` to `B8`. On the ESP32 side,
    `D18` to `A8`, `D19` to `A7`, `D21` to `A6`, `D22` to `A5`, `D23` to `A4`.

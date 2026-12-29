@@ -109,7 +109,7 @@ Dual-core split (2026-12-29): core 0 runs `canCoreTask` and owns both CAN buses 
 | Bus | Controller | Mode | Pins | Purpose |
 |-----|-----------|------|------|---------|
 | 250k | MCP2515 (SPI) | Normal accept-all (no hardware filters; CAN core software filter; sends one Firefly panel-style heat OFF frame on LIVE heater failure, Rule 21) | INT=18, SCK=19, MOSI=21, MISO=22, CS=23 | Firefly extended frames (ambient, mode, setpoint, cooling) and battery voltage DGN `1FFFD` |
-| 500k | TWAI (internal) | Normal | TX=25, RX=26 via SN65HVD230 | Heater standard frames (0x2C4 status, 0x625 alive, 0x54/0x60D TX) |
+| 500k | TWAI (internal) | Normal | TX=25, RX=26 via SN65HVD230 (wires crossed: D25 to CRX, D26 to CTX) | Heater standard frames (0x2C4 status, 0x625 alive, 0x54/0x60D TX) |
 
 ## Web Pages
 

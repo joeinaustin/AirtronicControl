@@ -31,7 +31,7 @@
   - TXS0108E channels (2026-12-29): INT `D18-A8/B8`, SCK `D19-A7/B7`,
     MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. `A1`-`A3`/`B1`-`B3` are
     spare. Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB).
-  - TWAI heater (via SN65HVD230, direct 3.3 V): TX=25, RX=26
+  - TWAI heater (via SN65HVD230, direct 3.3 V): TX=25, RX=26. Wires crossed (2026-12-29): GPIO 25 -> CRX, GPIO 26 -> CTX.
   - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (reserved; no read code yet)
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
