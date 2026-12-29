@@ -34,11 +34,11 @@ project uses the new pin map below.
 
 | Function | Sketch macro | ESP32 GPIO | Board label | Path |
 |---|---|---|---|---|
-| MCP2515 `SCK` | `CAN_SCK_PIN` | 19 | `D19` | via TXS0108E `A1`/`B1` |
-| MCP2515 `SI` (MOSI) | `CAN_MOSI_PIN` | 21 | `D21` | via TXS0108E `A2`/`B2` |
-| MCP2515 `SO` (MISO) | `CAN_MISO_PIN` | 22 | `D22` | via TXS0108E `A3`/`B3` |
+| MCP2515 `SCK` | `CAN_SCK_PIN` | 19 | `D19` | via TXS0108E `A7`/`B7` |
+| MCP2515 `SI` (MOSI) | `CAN_MOSI_PIN` | 21 | `D21` | via TXS0108E `A6`/`B6` |
+| MCP2515 `SO` (MISO) | `CAN_MISO_PIN` | 22 | `D22` | via TXS0108E `A5`/`B5` |
 | MCP2515 `CS` | `CAN_CS_PIN` | 23 | `D23` | via TXS0108E `A4`/`B4` |
-| MCP2515 `INT` | `CAN_INT_PIN` | 18 | `D18` | via TXS0108E `A5`/`B5` |
+| MCP2515 `INT` | `CAN_INT_PIN` | 18 | `D18` | via TXS0108E `A8`/`B8` |
 | SN65HVD230 `CTX` | `FIREFLY_TWAI_TX_PIN` | 25 | `D25` | direct, no shifter |
 | SN65HVD230 `CRX` | `FIREFLY_TWAI_RX_PIN` | 26 | `D26` | direct, no shifter |
 | DS18B20 `DQ` | reserved (no macro yet) | 27 | `D27` | 4.7 kΩ pull-up to `3V3` |
@@ -86,8 +86,11 @@ Do not move a wire one-for-one from the old board. The GPIO numbers changed.
 - Start MCP SPI at 100 kHz. The firmware auto-probes 500k, 1M and 10M if 100k
   fails. Keep wires short.
 - Remove any external MISO divider. The TXS0108E already shifts 5 V to 3.3 V.
-- Channels used: 5 of 8 (`A1`–`A5` / `B1`–`B5`). `A6`–`A8` / `B6`–`B8` are
+- Channels used: 5 of 8 (`A4`–`A8` / `B4`–`B8`). `A1`–`A3` / `B1`–`B3` are
   spare.
+- Channel order (2026-12-29): `A8`/`B8` = INT, `A7`/`B7` = SCK, `A6`/`B6` =
+  MOSI, `A5`/`B5` = MISO, `A4`/`B4` = CS. Each `An` must pair with `Bn` on
+  the same channel number.
 
 ---
 
@@ -126,11 +129,12 @@ Do not move a wire one-for-one from the old board. The GPIO numbers changed.
 
 | TXS0108E channel | 3.3 V side (A) | 5 V side (B) | Connect to | Notes |
 |---|---|---|---|---|
-| `A1` / `B1` | ESP32 `GPIO 19` (`D19`) | `MCP2515 SCK` | `CAN_SCK_PIN` | — |
-| `A2` / `B2` | ESP32 `GPIO 21` (`D21`) | `MCP2515 SI` (`MOSI`) | `CAN_MOSI_PIN` | — |
-| `A3` / `B3` | ESP32 `GPIO 22` (`D22`) | `MCP2515 SO` (`MISO`) | `CAN_MISO_PIN` | — |
+| `A8` / `B8` | ESP32 `GPIO 18` (`D18`) | `MCP2515 INT` | `CAN_INT_PIN` (`INPUT_PULLUP`) | — |
+| `A7` / `B7` | ESP32 `GPIO 19` (`D19`) | `MCP2515 SCK` | `CAN_SCK_PIN` | — |
+| `A6` / `B6` | ESP32 `GPIO 21` (`D21`) | `MCP2515 SI` (`MOSI`) | `CAN_MOSI_PIN` | — |
+| `A5` / `B5` | ESP32 `GPIO 22` (`D22`) | `MCP2515 SO` (`MISO`) | `CAN_MISO_PIN` | — |
 | `A4` / `B4` | ESP32 `GPIO 23` (`D23`) | `MCP2515 CS` | `CAN_CS_PIN` | — |
-| `A5` / `B5` | ESP32 `GPIO 18` (`D18`) | `MCP2515 INT` | `CAN_INT_PIN` (`INPUT_PULLUP`) | — |
+| `A1`–`A3` / `B1`–`B3` | Spare | Spare | — | Leave unconnected |
 
 | MCP2515 pin | Connect to | Notes |
 |---|---|---|
@@ -257,9 +261,10 @@ the header. Do not use them.
    2-node cable.
 4. Confirm SN65HVD230 `3V3` to `3.3V` (not `5V`), `GND` to `GND`, `CTX` to
    `GPIO 25` (`D25`), `CRX` to `GPIO 26` (`D26`). Direct, no level shifter.
-5. Confirm MCP2515 `VCC` to `5V`, `GND` to `GND`, `SCK` to TXS0108E `B1`,
-   `SI` to `B2`, `SO` to `B3`, `CS` to `B4`, `INT` to `B5`. Remove any
-   external MISO divider.
+5. Confirm MCP2515 `VCC` to `5V`, `GND` to `GND`, `SCK` to TXS0108E `B7`,
+   `SI` to `B6`, `SO` to `B5`, `CS` to `B4`, `INT` to `B8`. On the ESP32 side,
+   `D18` to `A8`, `D19` to `A7`, `D21` to `A6`, `D22` to `A5`, `D23` to `A4`.
+   Remove any external MISO divider.
 6. Confirm the notify LED: `D33` -> 330 Ω -> LED anode; cathode -> `GND`.
 7. Confirm the DS18B20: `VDD` to `3V3`, `GND` to `GND`, `DQ` to `D27`, and a
    `4.7 kΩ` resistor from `D27` to `3V3`.

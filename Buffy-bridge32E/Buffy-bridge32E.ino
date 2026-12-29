@@ -37,7 +37,7 @@ extern const char SETTINGS_HTML[] PROGMEM;
 //   MCP2515 (SPI, CS=23) -> 250k Firefly bus, receives extended frames; sends panel-style heat OFF after LIVE heater failure (Rule 21)
 //   TWAI  (internal, TX=25 RX=26) -> 500k heater bus, normal mode, TX+RX standard frames
 // Transceiver: SN65HVD230 on TWAI GPIO 25/26 (direct 3.3V, no shifter) for 500k heater.
-//   MCP2515 on TXS0108E (A1-A5/B1-B5: GPIO 19 SCK, 21 MOSI, 22 MISO, 23 CS, 18 INT) for 250k Firefly.
+//   MCP2515 on TXS0108E (A8/B8 INT GPIO 18, A7/B7 SCK 19, A6/B6 MOSI 21, A5/B5 MISO 22, A4/B4 CS 23) for 250k Firefly.
 // ============================================================================
 
 // ============================================================================
