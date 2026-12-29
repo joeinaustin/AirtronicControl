@@ -37,15 +37,17 @@ project uses the new pin map below.
 | MCP2515 `SCK` | `CAN_SCK_PIN` | 18 | `D18` | via TXS0108E `A1`/`B1` |
 | MCP2515 `SI` (MOSI) | `CAN_MOSI_PIN` | 23 | `D23` | via TXS0108E `A2`/`B2` |
 | MCP2515 `SO` (MISO) | `CAN_MISO_PIN` | 19 | `D19` | via TXS0108E `A3`/`B3` |
-| MCP2515 `CS` | `CAN_CS_PIN` | 5 | `D5` | via TXS0108E `A4`/`B4` |
-| MCP2515 `INT` | `CAN_INT_PIN` | 27 | `D27` | via TXS0108E `A5`/`B5` |
+| MCP2515 `CS` | `CAN_CS_PIN` | 21 | `D21` | via TXS0108E `A4`/`B4` |
+| MCP2515 `INT` | `CAN_INT_PIN` | 22 | `D22` | via TXS0108E `A5`/`B5` |
 | SN65HVD230 `CTX` | `FIREFLY_TWAI_TX_PIN` | 25 | `D25` | direct, no shifter |
 | SN65HVD230 `CRX` | `FIREFLY_TWAI_RX_PIN` | 26 | `D26` | direct, no shifter |
 | Notify LED | `notify_pin` | 33 | `D33` | 330 Ω resistor to LED |
 
-These pins share no GPIO. GPIO18, 19, 23 and 5 are the standard ESP32 VSPI
-pins. GPIO25 and 26 are plain output-capable pins on this board. GPIO33 drives
-the notify LED and is not a strapping pin.
+These pins share no GPIO. GPIO18, 19 and 23 are the standard ESP32 VSPI
+clock and data pins. GPIO21 and 22 are plain output-capable pins. All five
+MCP2515 pins (18, 19, 21, 22, 23) are in the bottom-right header group.
+GPIO25 and 26 are plain output-capable pins on this board. GPIO33 drives the
+notify LED and is not a strapping pin.
 
 ### Old S3 pin to new 32E pin (for rewiring)
 
@@ -54,8 +56,8 @@ the notify LED and is not a strapping pin.
 | MCP2515 `SCK` | 4 | **18** (`D18`) |
 | MCP2515 `MOSI` | 6 | **23** (`D23`) |
 | MCP2515 `MISO` | 5 | **19** (`D19`) |
-| MCP2515 `CS` | 10 | **5** (`D5`) |
-| MCP2515 `INT` | 1 | **27** (`D27`) |
+| MCP2515 `CS` | 10 | **21** (`D21`) |
+| MCP2515 `INT` | 1 | **22** (`D22`) |
 | TWAI `TX` | 7 | **25** (`D25`) |
 | TWAI `RX` | 3 | **26** (`D26`) |
 | Notify LED | 2 | **33** (`D33`) |
@@ -124,8 +126,8 @@ Do not move a wire one-for-one from the old board. The GPIO numbers changed.
 | `A1` / `B1` | ESP32 `GPIO 18` (`D18`) | `MCP2515 SCK` | `CAN_SCK_PIN` | — |
 | `A2` / `B2` | ESP32 `GPIO 23` (`D23`) | `MCP2515 SI` (`MOSI`) | `CAN_MOSI_PIN` | — |
 | `A3` / `B3` | ESP32 `GPIO 19` (`D19`) | `MCP2515 SO` (`MISO`) | `CAN_MISO_PIN` | — |
-| `A4` / `B4` | ESP32 `GPIO 5` (`D5`) | `MCP2515 CS` | `CAN_CS_PIN` | — |
-| `A5` / `B5` | ESP32 `GPIO 27` (`D27`) | `MCP2515 INT` | `CAN_INT_PIN` (`INPUT_PULLUP`) | — |
+| `A4` / `B4` | ESP32 `GPIO 21` (`D21`) | `MCP2515 CS` | `CAN_CS_PIN` | — |
+| `A5` / `B5` | ESP32 `GPIO 22` (`D22`) | `MCP2515 INT` | `CAN_INT_PIN` (`INPUT_PULLUP`) | — |
 
 | MCP2515 pin | Connect to | Notes |
 |---|---|---|
@@ -169,7 +171,7 @@ It is active HIGH: pin HIGH turns the LED on, pin LOW turns it off.
 | `GPIO 2` | `D2` | Free | Strapping pin. Avoid external pull-up at boot. On some boards this drives the onboard LED. |
 | `GPIO 3` | `RX0` | UART0 RX — USB serial and flashing | Reserved. Do not use for CAN or expansion. |
 | `GPIO 4` | `D4` | Free for expansion | Strapping pin. Avoid a strong external pull at boot. |
-| `GPIO 5` | `D5` | **MCP2515 `CS`** | Strapping pin. Standard ESP32 VSPI CS; idles HIGH. Do not add a pull-down. |
+| `GPIO 5` | `D5` | Free for expansion | Strapping pin. Standard ESP32 VSPI CS. Avoid a pull-down at boot. |
 | `GPIO 12` | `D12` | Avoid | Strapping pin for flash voltage (MTDI). Do not add external pull-up; keep for rare use only. |
 | `GPIO 13` | `D13` | Free for expansion | Plain GPIO, ADC2, touch. |
 | `GPIO 14` | `D14` | Free for expansion | Plain GPIO, ADC2, touch. |
@@ -178,12 +180,12 @@ It is active HIGH: pin HIGH turns the LED on, pin LOW turns it off.
 | `GPIO 17` | `TX2` | Free for expansion | UART2 TX / plain GPIO. |
 | `GPIO 18` | `D18` | **MCP2515 `SCK`** | VSPI SCK. |
 | `GPIO 19` | `D19` | **MCP2515 `MISO`** | VSPI MISO. |
-| `GPIO 21` | `D21` | Free for expansion | Default I2C SDA. |
-| `GPIO 22` | `D22` | Free for expansion | Default I2C SCL. |
+| `GPIO 21` | `D21` | **MCP2515 `CS`** | Plain GPIO. No strapping. |
+| `GPIO 22` | `D22` | **MCP2515 `INT`** | Plain GPIO. No strapping. `INPUT_PULLUP`. |
 | `GPIO 23` | `D23` | **MCP2515 `MOSI`** | VSPI MOSI. |
 | `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CTX`. |
 | `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CRX`. |
-| `GPIO 27` | `D27` | **MCP2515 `INT`** | Via TXS0108E A5/B5. |
+| `GPIO 27` | `D27` | Free for expansion | Plain GPIO, ADC2, touch. |
 | `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
 | `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
 | `GPIO 34` | `D34` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
@@ -196,10 +198,12 @@ the header. Do not use them.
 
 ### Pins left for your other functions
 
-- Plain output-capable free pins: `D4` (strapping caution), `D13`, `D14`,
-  `RX2`/GPIO16, `TX2`/GPIO17, `D21`, `D22`, `D32`.
+- Plain output-capable free pins: `D4` (strapping caution), `D5` (strapping
+  caution), `D13`, `D14`, `RX2`/GPIO16, `TX2`/GPIO17, `D27`, `D32`.
 - Input-only pins for sensors or switches: `D34`, `D35`, `VN`, `VP`.
-- I2C default pins `D21` (SDA) and `D22` (SCL) are free.
+- The default I2C pins `D21` (SDA) and `D22` (SCL) are now used for the
+  MCP2515. I2C can be moved to any free output-capable pins in your own code
+  (for example `D13`/`D14` or `RX2`/`TX2`).
 - UART2 pins `RX2` and `TX2` are free.
 - Avoid using `D12` and `D15` for anything that holds them high or low at boot.
 - Avoid `D2` for a load that pulls it high at boot.

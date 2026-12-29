@@ -97,7 +97,7 @@ Firefly tests (`T-6 Furnace OFF`, panel-style ON/setpoint).
 
 | Bus | Controller | Mode | Pins | Purpose |
 |-----|-----------|------|------|---------|
-| 250k | MCP2515 (SPI) | Normal (RX + ACKs; filters active; sends one Firefly panel-style heat OFF frame on LIVE heater failure, Rule 21) | CS=5, INT=27, SCK=18, MISO=19, MOSI=23 | Firefly extended frames (ambient, mode, setpoint, cooling) |
+| 250k | MCP2515 (SPI) | Normal (RX + ACKs; filters active; sends one Firefly panel-style heat OFF frame on LIVE heater failure, Rule 21) | SCK=18, MISO=19, CS=21, INT=22, MOSI=23 | Firefly extended frames (ambient, mode, setpoint, cooling) |
 | 500k | TWAI (internal) | Normal | TX=25, RX=26 via SN65HVD230 | Heater standard frames (0x2C4 status, 0x625 alive, 0x54/0x60D TX) |
 
 ## Web Pages

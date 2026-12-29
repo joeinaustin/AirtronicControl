@@ -27,13 +27,14 @@
 - Target board: ESP32-DevKit-32E V2.0, 30-pin header, ESP32-WROOM-32E,
   dual-core 240 MHz, 4 MB flash, no PSRAM.
 - Board pin map (also in `WIRING_ESP32_32E.md`):
-  - MCP2515 (via TXS0108E): CS=5, INT=27, SCK=18, MISO=19, MOSI=23
+  - MCP2515 (via TXS0108E): SCK=18, MISO=19, CS=21, INT=22, MOSI=23
   - TWAI heater (via SN65HVD230, direct 3.3 V): TX=25, RX=26
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
   the 30-pin header, and GPIO1 is the UART0 TX/flash pin.
 - No firmware logic changed from `Buffy-bridgeV2`. Only the board pin map,
   header notes, and the `notify_pin` selftest check changed.
+- MCP pins 18, 19, 21, 22, 23 are grouped on the bottom-right header.
 - The ESP32 classic uses the same `driver/twai.h` driver, `mcp2515` library,
   NVS, and `WebServer` as the S3 build.
 - GPIO1 and GPIO3 are UART0 (USB serial/flash). GPIO34, 35, 36 and 39 are
