@@ -119,6 +119,14 @@ The firmware accepts only 12 V-system readings (6.00 to 18.00 V, raw 120 to
 (`0xAF`, 12.60 V) and uses a 12 V-range priority-20 source (`0x9A`, 12.55 V)
 only as a fallback. This value is read-only and is not used by the bridge.
 
+**Van battery note (user, 2026-12-29):** this van has two different batteries
+plus solar. The 12 V battery is the chassis battery. The 53 V battery is the
+house battery. Tracking both batteries and solar is deferred to later work.
+For that later work, the `0x46` 53.8 V source is the house battery and must not
+stay rejected; the firmware will need separate 12 V chassis and 53 V house
+fields and solar data. Current firmware still accepts only the 12 V chassis
+range (6-18 V) and rejects the 53.8 V house source.
+
 Capture reference examples:
 - `0x19FFFD9A` data `B1 14 FB 00 FF FF FF FF` -> `FB 00` -> 251 x 0.05 = 12.55 V.
 - `0x19FFFDAF` data `A1 78 FC 00 AF 94 35 77` -> `FC 00` -> 252 x 0.05 = 12.60 V.
@@ -174,6 +182,10 @@ Before any frame arrives, the response is
    measurements show cross-core queue delay is too high.
 8. Add more 250k DGNs to `canDgnIsInteresting()` as needed. Each new data point
    can have a small decoder in the CAN core and read-only API path.
+8a. Later (noted 2026-12-29): track the 12 V chassis battery, the 53 V house
+   battery, and solar together in the shared table and API. The current 12 V
+   decoder rejects the 53.8 V house source on purpose for now; add a separate
+   house-battery/solar decode path when this work starts.
 9. Keep the EasyStart Pro disconnected from the 500k bus for real tests, as
    before.
 
@@ -219,7 +231,15 @@ Before any frame arrives, the response is
   bytes (87%) of 1310720; RAM 68672 bytes (20%) of 327680. **Not flashed. Not
   hardware tested.**
 
-## 9. Not verified yet
+## 9. Deferred: chassis battery, house battery, and solar (noted 2026-12-29)
+
+The user noted that this van has two different batteries and solar. The 12 V
+battery is the chassis battery. The 53 V battery is the house battery. The
+current firmware decodes only the 12 V chassis battery (6-18 V) and rejects the
+53.8 V house battery source (`0x46`). Later work will track both batteries and
+solar. This is noted only; no code change is made now.
+
+## 10. Not verified yet
 
 - New serial tests on the real 32E board (`CANCORE`, `CANFILETEST`,
   `BATTERY`, `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TXQUEUETEST`,
