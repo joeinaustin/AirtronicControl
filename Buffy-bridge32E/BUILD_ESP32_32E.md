@@ -28,6 +28,9 @@
   dual-core 240 MHz, 4 MB flash, no PSRAM.
 - Board pin map (also in `WIRING_ESP32_32E.md`):
   - MCP2515 (via TXS0108E): INT=18, SCK=19, MOSI=21, MISO=22, CS=23
+  - TXS0108E channels (2026-12-29): INT `D18-A8/B8`, SCK `D19-A7/B7`,
+    MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. `A1`-`A3`/`B1`-`B3` are
+    spare. Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB).
   - TWAI heater (via SN65HVD230, direct 3.3 V): TX=25, RX=26
   - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (reserved; no read code yet)
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
@@ -36,7 +39,9 @@
 - Base firmware logic came from `Buffy-bridgeV2`. The 32E sketch now also uses
   both cores (core 0 CAN task, core 1 app loop), has a shared RAM CAN data
   file, software 250k filtering (no hardware filters), and the read-only
-  `/api/battery` endpoint. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
+  `/api/battery` endpoint. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md`. The battery
+  decoder reads only the 12 V chassis battery for now (6-18 V). The 53 V house
+  battery source and solar are noted for later work.
 - MCP pins 18, 19, 21, 22, 23 are grouped on the bottom-right header.
   They are plain GPIO pins; `SPI.begin()` routes SPI through the GPIO matrix.
 - The ESP32 classic uses the same `driver/twai.h` driver, `mcp2515` library,
@@ -45,11 +50,17 @@
   input-only. GPIO12 and GPIO15 are strapping pins; avoid them. See
   `WIRING_ESP32_32E.md` for all 25 header GPIOs and free expansion pins.
 
+## Reference images
+
+In this folder: `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png`. See
+`WIRING_ESP32_32E.md` for the pin labels and channel map.
+
 ## Compile Status
 
 New project created 2026-12-29 from `Buffy-bridgeV2`. Built 2026-12-29 with
 Arduino CLI and ESP32 core 3.3.12, FQBN `esp32:esp32:esp32` (ESP32 Dev Module,
 4MB flash, 240 MHz, PSRAM disabled): **compile PASS**. Latest build after the
-dual-core / battery voltage change: Flash 1135628 bytes (86%) of 1310720;
-RAM 68624 bytes (20%) of 327680. Not flashed and not tested on the 32E board
+serial test command change: Flash 1146376 bytes (87%) of 1310720; RAM 68672
+bytes (20%) of 327680. The TXS0108E channel reorder after that changed only a
+comment, so it was not built again. Not flashed and not tested on the 32E board
 yet.

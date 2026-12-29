@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Bus Test Plan
 
-Date: 2026-12-25. Applies to current Buffy-bridge firmware (review items 1-20 applied).
+Date: 2026-12-25, updated 2026-12-29 for Buffy-bridge32E. Applies to current Buffy-bridge32E firmware (review items 1-20 applied, dual-core CAN split, shared RAM file, software filter, battery API, and new serial tests added).
 
 This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
 
@@ -18,8 +18,9 @@ This plan uses serial commands only. It starts with the 500k heater bus, then ch
 
 - ESP32-DevKit-32E on its CH340G COM port. No other serial monitor open.
 - 500k bus wired: TWAI TX=25, RX=26 through SN65HVD230. Heater bus powered.
-- 250k bus wired: MCP2515 with INT=18, SCK=19, MOSI=21, MISO=22, CS=23. Common ground.
+- 250k bus wired: MCP2515 with INT=18, SCK=19, MOSI=21, MISO=22, CS=23 through the TXS0108E: INT `D18-A8/B8`, SCK `D19-A7/B7`, MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB). Common ground. See `WIRING_ESP32_32E.md` and the pictures `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png` in this folder.
 - Notify LED on GPIO 33 (`D33`). See `WIRING_ESP32_32E.md`.
+- This firmware is compiled only for the 32E board, not flashed yet. The old S3 board is not used for this plan.
 - Terminators in place on both buses. Check 120 ohm between CANH and CANL when power is off if in doubt.
 - EasyStart Pro (OEM 500k controller) state is listed in each stage.
 - Safe area around the heater. Know where heater power can be removed if needed.

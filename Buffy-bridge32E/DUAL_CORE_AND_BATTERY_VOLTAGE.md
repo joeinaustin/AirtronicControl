@@ -2,6 +2,8 @@
 
 Date: 2026-12-29. Project: `Buffy-bridge32E/Buffy-bridge32E.ino`.
 Status: code compiles for ESP32-DevKit-32E V2.0. Not flashed. Not tested on hardware.
+All active 32E notes and images are in `Buffy-bridge32E/`. The wiring channel
+map changed on 2026-12-29 (see section 8 and `WIRING_ESP32_32E.md`).
 
 This file tracks progress, changes, the core-to-core method, the battery voltage
 source, the web path, and suggestions for later work.
@@ -230,6 +232,18 @@ Before any frame arrives, the response is
   Stage 0b), `README.md`. Compile PASS for `esp32:esp32:esp32`: flash 1146376
   bytes (87%) of 1310720; RAM 68672 bytes (20%) of 327680. **Not flashed. Not
   hardware tested.**
+- 2026-12-29: van battery note added (user): 12 V = chassis battery, 53 V =
+  house battery, two batteries plus solar to be tracked later. No code change.
+  See section 9.
+- 2026-12-29: TXS0108E channel order changed (user request): INT `D18-A8/B8`,
+  SCK `D19-A7/B7`, MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`;
+  `A1`-`A3`/`B1`-`B3` spare. GPIO pins unchanged. Comment-only sketch change;
+  not built again. Wiring guide rule added: 3.3 V stays on A, 5 V stays on B
+  (VCCA ≤ VCCB, VCCA max 3.6 V).
+- 2026-12-29: reference pictures added in `Buffy-bridge32E/`:
+  `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png` (committed). All 32E notes
+  updated (README, BUILD, WIRING, SERIAL_TESTING, SERIAL_BUS_TEST_PLAN,
+  USER_GUIDE, this file, `COMPUTER_TRANSFER_BUFFY.md`).
 
 ## 9. Deferred: chassis battery, house battery, and solar (noted 2026-12-29)
 

@@ -12,6 +12,15 @@ the Arduino IDE settings. The old S3 pin map does not fit this board.
 
 User guide: `USER_GUIDE.md` (plain-language guide for people using the bridge).
 
+Reference images in this folder: `esp32-s32e.png` (board pin labels),
+`TXS0108E.png` (level shifter pin labels), `MCP2515.png` (module pin labels).
+
+**Van note (2026-12-29):** the van has two batteries plus solar. The 12 V
+battery is the chassis battery. The 53 V battery is the house battery. The
+current battery decode reads only the 12 V chassis battery and rejects the
+53.8 V house source on purpose. Tracking both batteries and solar is deferred to
+later work. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` section 9.
+
 History: `Buffy-bridge/` is the frozen 2nd tier success baseline and a copy of
 `Kilo-bridge-2ndtry/`. `Buffy-bridgeV2/` is the active S3 project. The notes
 below include the S3 test history that this project was copied from.
@@ -305,6 +314,11 @@ see the last raw EFLG byte. RX overflows are counted separately.
 - MCP2515 is on the 250k Firefly bus, normal mode (ACK + filters; one Firefly
   heat OFF frame only on LIVE heater failure, Rule 21); TWAI/SN65HVD230 is on
   the 500k heater bus, normal mode.
+- Channel order (2026-12-29): INT `D18-A8/B8`, SCK `D19-A7/B7`, MOSI
+  `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. `A1`-`A3`/`B1`-`B3` are
+  spare. See `WIRING_ESP32_32E.md`.
+- Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB). The chip needs
+  VCCA ≤ VCCB and VCCA is 1.4-3.6 V, so 3.3 V cannot go on B with 5 V on A.
 - Tie TXS0108E OE high to VCCA/3.3V and measure >=2.1V with the MCP2515
   powered. OE low/floating = all channels Hi-Z. OE is referenced to VCCA, never
   5V.
@@ -327,13 +341,17 @@ The 32E sketch now uses both cores: core 0 CAN task, core 1 app loop. Shared
 RAM data file, software 250k filter (no hardware filters), TX queues, and
 read-only `/api/battery` are added. Battery voltage comes from DGN `1FFFD`
 (capture sources: 0xAF = 12.60 V, 0x9A = 12.55 V; 0x46 = 53.8 V rejected).
-Compile PASS: flash 1135628 bytes (86%), RAM 68624 bytes (20%). Not flashed,
-not hardware tested. Full details: `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
+Compile PASS (latest, after serial test commands): flash 1146376 bytes (87%),
+RAM 68672 bytes (20%). The later TXS0108E channel reorder changed only a
+comment, so it was not built again. Not flashed, not hardware tested. Full
+details: `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
 
 ## Current verification status (2026-12-25)
 
-- Earlier bring-up (2026-12-20): B5/A5 (INT) verified; MCP2515 SPI reads
-  returned `0xFF`. See `mcp2515_txs0108e_test/MCP2515_TXS0108E_BasicTest/`.
+- Earlier bring-up (2026-12-20, old S3 board and old channel map): B5/A5
+  (INT) verified; MCP2515 SPI reads returned `0xFF`. That test is in the repo
+  root `mcp2515_txs0108e_test/`, not in this folder, and does not match the new
+  32E `A8/B8` channel order.
 - Kilo v4/v5 filter fixes were never confirmed on the device.
 - On ESP32-C3 (COM3, bench) the sketch was flashed and serial-tested at commit
   `c6199f8`: `KILOVER v6 ...` marker, `listen250kf` printed

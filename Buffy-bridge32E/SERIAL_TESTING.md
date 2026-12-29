@@ -1,19 +1,19 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-29. Applies to Buffy-bridge32E, a copy of Buffy-bridgeV2 for the ESP32-DevKit-32E V2.0 board. Firmware logic is the same as V2. Board pins are new: MCP2515 INT=18, SCK=19, MOSI=21, MISO=22, CS=23; TWAI TX=25, RX=26; notify LED GPIO 33. Use the CH340G COM port and board `ESP32 Dev Module` (no PSRAM). Not flashed and not tested on the 32E board yet. The copied notes below record the S3 project history and tests. See `WIRING_ESP32_32E.md`, `BUILD_ESP32_32E.md`, and `COMPUTER_TRANSFER_BUFFY.md`.
+Updated: 2026-12-29. Applies to Buffy-bridge32E, a copy of Buffy-bridgeV2 for the ESP32-DevKit-32E V2.0 board. Firmware logic is the same as V2. Board pins are new: MCP2515 INT=18, SCK=19, MOSI=21, MISO=22, CS=23; TXS0108E channels INT `A8/B8`, SCK `A7/B7`, MOSI `A6/B6`, MISO `A5/B5`, CS `A4/B4` (3.3 V on A, 5 V on B); TWAI TX=25, RX=26; notify LED GPIO 33. Use the CH340G COM port and board `ESP32 Dev Module` (no PSRAM). Not flashed and not tested on the 32E board yet. The copied notes below record the S3 project history and tests. See `WIRING_ESP32_32E.md`, `BUILD_ESP32_32E.md`, and `COMPUTER_TRANSFER_BUFFY.md`.
 
 
 Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
 
 ## How to run
 
-From the project root in PowerShell:
+From the repo root in PowerShell:
 
 ```
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File Buffy-bridge\test_serial.ps1 -Port COM5
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Buffy-bridge32E\test_serial.ps1 -Port COM5
 ```
 
-The script saves the raw serial log to `Buffy-bridge/SERIAL_TEST_LAST_RUN.log` and exits 1 if any check fails. It collects serial output continuously while it waits; lines are not discarded.
+The script saves the raw serial log to `Buffy-bridge32E/SERIAL_TEST_LAST_RUN.log` and exits 1 if any check fails. The script and all 32E notes are in `Buffy-bridge32E/`. The copied notes below record the S3 project history and tests. The new dual-core, shared-file, battery, software filter, TX queue, and TX tests are under "Dual-core and battery serial tests" below. It collects serial output continuously while it waits; lines are not discarded.
 
 When DEBUG is ON (default), results of tests and commands started from the web UI also print on serial with `[SERIAL] ok=...` and `[TEST ...]` lines. So one serial monitor shows the result of every button test (old tests, `burst500`, `listen500`, stops, and async results like `[MCP TEST]`/`[TEST LISTEN500]`). Every test also stores a plain result sentence (`lastTestMsg`) and the UI shows it in Last Test Result on both test pages. With DEBUG OFF, web-triggered output is not printed on serial.
 

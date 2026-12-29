@@ -1,5 +1,7 @@
 # Buffy-Bridge v6 — Serial Test Results (2026-12-24)
 
+History note (2026-12-29): copied from the old S3 project. This is a record of the old S3 board tests. It does not describe the 32E board pins, channel map, or dual-core build. The 32E board is not flashed or tested yet. See `README.md` and `SERIAL_TESTING.md` for the current 32E state.
+
 - Firmware: `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode` (Buffy-bridge/Buffy-bridge.ino)
 - Port: COM18 @ 115200, 8N1, USB CDC (ESP32-S3). Note: the board is now on COM5; COM18 is the old port from these 2026-12-24 tests.
 - Method: PowerShell serial capture, single driver (serial only; UI not used concurrently)

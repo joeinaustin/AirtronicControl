@@ -12,7 +12,7 @@ param(
 )
 
 # Buffy-Bridge LIVE automated test runner (2026-12-26).
-# Plan: Buffy-bridge/LIVE_AUTOTEST_PLAN.md
+# Plan: Buffy-bridge32E/LIVE_AUTOTEST_PLAN.md
 #
 # The runner owns COM5. It sends serial commands, polls STATUS and ERRLOG, and
 # watches serial log lines to record PASS/FAIL. Physical actions (Firefly panel
@@ -28,7 +28,7 @@ param(
 #   -SkipRule21         skip T6 (heater fault -> Firefly heat OFF)
 #   -HttpWatch          poll http://192.168.4.1/api/status every 2 s (PC on bridge AP)
 #   -BridgeUrl <url>    bridge base URL for -HttpWatch
-#   -LogPath <file>     default Buffy-bridge/LIVE_AUTOTEST_LAST_RUN.log
+#   -LogPath <file>     default Buffy-bridge32E/LIVE_AUTOTEST_LAST_RUN.log
 #
 # Stop safely at any time: press Ctrl+C, or use FORCE_OFF / STOP_BRIDGE from
 # another terminal, or cut heater power if unsafe.

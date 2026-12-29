@@ -1,8 +1,8 @@
 # LIVE automated test plan (next live test run)
 
-Date: 2026-12-26
-Runner: `Buffy-bridge/live_autotest.ps1`
-Status: plan and script written; **not yet run on hardware**.
+Date: 2026-12-26, copied to Buffy-bridge32E on 2026-12-29.
+Runner: `Buffy-bridge32E/live_autotest.ps1` (same folder as this plan).
+Status: plan and script written; **not yet run on hardware**. The plan records S3 project history; the 32E board is not flashed or tested yet.
 
 This plan covers the open LIVE tests from the 2026-12-26 review:
 
@@ -88,7 +88,7 @@ timeout, that check is recorded as FAIL.
 From the project root:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Buffy-bridge\live_autotest.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Buffy-bridge32E\live_autotest.ps1
 ```
 
 Options:

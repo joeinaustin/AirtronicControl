@@ -1,5 +1,7 @@
 # Buffy v6 — UI "MCP Loopback" FAIL: investigation & analysis (2026-12-24)
 
+History note (2026-12-29): copied from the old S3 project. This is a record of the old S3 board tests. It does not describe the 32E board pins, channel map, or dual-core build. See `README.md` and `SERIAL_TESTING.md` for the current 32E state.
+
 Purpose: hand off everything needed for another computer/AI to understand the serial test results and WHY the UI loopback shows FAIL (while serial loopback PASSES), so it can generate and build a fix. **No code was modified. I did not connect to the web UI (per instruction).**
 
 ## Bottom line / key finding

@@ -9,6 +9,13 @@
 This guide applies to `Buffy-bridge32E/` only. The older S3 SuperMini guide is
 `WIRING_ESP32C3_TWAI_MCP2515.md` (the filename keeps the old `C3` name).
 
+Reference images in this folder: `esp32-s32e.png` (board pin labels),
+`TXS0108E.png` (level shifter pin labels), `MCP2515.png` (module pin labels).
+
+**Van note (2026-12-29):** the van has two batteries plus solar. The 12 V
+battery is the chassis battery. The 53 V battery is the house battery. Battery
+tracking for both batteries and solar is deferred to later work.
+
 ---
 
 ## Board facts
@@ -80,6 +87,12 @@ Do not move a wire one-for-one from the old board. The GPIO numbers changed.
 | `A1`–`A8` | 3.3 V side (ESP32) | Tracks `VCCA` |
 | `B1`–`B8` | 5 V side (MCP2515) | Tracks `VCCB` |
 
+- **Voltage rule: 3.3 V must stay on A, and 5 V must stay on B.** VCCA takes
+  1.4 V to 3.6 V. VCCB takes 1.65 V to 5.5 V. The chip needs VCCA ≤ VCCB.
+  If you put 3.3 V on B and 5 V on A, then VCCA is 5 V. That is above the
+  3.6 V A-side limit and breaks VCCA ≤ VCCB. Do not swap the supplies.
+- A and B are voltage sides, not input and output. Both sides work in both
+  directions. The A/B pair on one channel number must stay together.
 - Auto-direction sensing: no direction pin is needed.
 - Internal pull-ups are about 4 kΩ when driving high and about 40 kΩ when
   driving low. They are not fixed 4.7 kΩ resistors.
@@ -217,10 +230,10 @@ firmware yet.
 | `GPIO 15` | `D15` | Avoid at boot | Strapping pin (MTDO, boot log). Use only after boot, with care. |
 | `GPIO 16` | `RX2` | Free for expansion | UART2 RX / plain GPIO. |
 | `GPIO 17` | `TX2` | Free for expansion | UART2 TX / plain GPIO. |
-| `GPIO 18` | `D18` | **MCP2515 `INT`** | Via TXS0108E A5/B5. Plain GPIO, `INPUT_PULLUP`. |
-| `GPIO 19` | `D19` | **MCP2515 `SCK`** | Via TXS0108E A1/B1. Plain GPIO. |
-| `GPIO 21` | `D21` | **MCP2515 `MOSI`** | Via TXS0108E A2/B2. Plain GPIO. |
-| `GPIO 22` | `D22` | **MCP2515 `MISO`** | Via TXS0108E A3/B3. Plain GPIO. |
+| `GPIO 18` | `D18` | **MCP2515 `INT`** | Via TXS0108E A8/B8. Plain GPIO, `INPUT_PULLUP`. |
+| `GPIO 19` | `D19` | **MCP2515 `SCK`** | Via TXS0108E A7/B7. Plain GPIO. |
+| `GPIO 21` | `D21` | **MCP2515 `MOSI`** | Via TXS0108E A6/B6. Plain GPIO. |
+| `GPIO 22` | `D22` | **MCP2515 `MISO`** | Via TXS0108E A5/B5. Plain GPIO. |
 | `GPIO 23` | `D23` | **MCP2515 `CS`** | Via TXS0108E A4/B4. Plain GPIO. |
 | `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CTX`. |
 | `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CRX`. |
