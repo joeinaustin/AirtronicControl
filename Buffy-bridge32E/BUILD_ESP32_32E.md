@@ -82,3 +82,12 @@ PASS: flash 1149640 bytes (87%), RAM 68672 bytes (20%). Upload to COM9 PASS
 0x28, CRC OK, raw 401, **25.06 C (77.11 F)**, `PASS sensors=1 pin=D27`.
 `MCP LOOPBACK`: PASS (id `0x19FFE098`, data `DEADBEEF`). No web page and no CAN
 TX added; the temperature is not used by bridge logic.
+
+**DS18B20 ambient heat test + API page added (2026-12-30, compiled, NOT FLASHED):**
+`serviceDs18b20()` samples the sensor on D27 in `loop()` (no 750 ms block) and
+keeps a fresh reading in C/F. Serial `OEM_HEAT_DS [F]` (aliases `oem_ds`,
+`oem_heat_ts`) runs the OEM start heat path with DS18B20 ambient instead of the
+Firefly. New `/test-500k` button "OEM heat with DS18B20 ambient" uses the
+existing Setpoint box. New `GET /api/temperature` JSON and the `/api` page show
+DS18B20 temperature, Firefly ambient, and Firefly setpoint. Compile PASS:
+flash 1157616 bytes (88%), RAM 68720 bytes (20%). Not flashed.

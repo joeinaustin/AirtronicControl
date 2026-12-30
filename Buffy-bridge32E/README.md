@@ -131,8 +131,9 @@ Dual-core split (2026-12-29): core 0 runs `canCoreTask` and owns both CAN buses 
 - Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK
   behavior, error frames, counters, and what to check if errors rise
-- `/api` — read-only API page: shows live battery voltage and links to `/api/battery` (Home has an **Open API Page** button)
+- `/api` — read-only API page: shows live battery voltage, DS18B20 temperature (D27), Firefly ambient, and Firefly setpoint, with links to `/api/battery` and `/api/temperature` (Home has an **Open API Page** button)
 - `/api/battery` — read-only JSON battery voltage from 250k RV-C DGN `1FFFD` (DC_SOURCE_STATUS_1, bytes 2-3, x 0.05 V). Not used by bridge logic. Example: `http://192.168.4.1/api/battery`
+- `/api/temperature` — read-only JSON with DS18B20 temperature (C/F, fresh flag, age, ROM), Firefly ambient, and Firefly setpoint. Added 2026-12-30 (compiled, not flashed).
 - `/settings` — AP SSID (saved to NVS), Notify LED flash rate (0.1-5.0 s, default 0.5 s, saved in NVS `bridge`/`led_rate`), Debug ON/OFF stacked; AP password is fixed in firmware and is never saved to NVS, returned by an API, or shown
   vertically, saved to NVS, default ON, `Cache-Control: no-store`
 - `/debug` — Serial debug placeholder

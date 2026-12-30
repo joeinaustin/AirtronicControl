@@ -6,7 +6,9 @@
 - Working branches: `main`, `buffy-v6`, and `freebuff/31b9e05d17e70916e3848f19` — all point to the same commits and are pushed.
 - Latest code commit: see `git log --oneline -1` (doc commits follow each code change).
 - `main` now contains the Buffy-Bridge v6 work (fast-forward merge of `buffy-v6`, approved by the user on 2026-12-24).
-- Last updated: 2026-12-30 (32E flashed and no-TX serial test passed)
+- Last updated: 2026-12-30 (32E DS18B20 ambient heat test, UI button, API page; compiled, NOT FLASHED)
+
+**Latest change (2026-12-30, compiled, NOT FLASHED):** `Buffy-bridge32E` adds a non-blocking DS18B20 sampler on D27 (`serviceDs18b20()` in `loop()`), which keeps a cached CRC-checked temperature in C/F and a heater room word. New heat test `OEM_HEAT_DS [F]` (aliases `oem_ds`, `oem_heat_ts`; test result cmd `oem_heat_ds`) uses the DS18B20 as the ambient source instead of the Firefly: same OEM start path (`beginOemHeatRun(..., useFfAmbient=false, useDsAmbient=true)`), listens 2 s, fails to start with a plain message and no TX if no fresh DS18B20 reading, and stops with OFF if the reading is lost for 15 s. New button "OEM heat with DS18B20 ambient" on `/test-500k` uses the existing Setpoint °F box. New read-only JSON `GET /api/temperature` and the `/api` page now show DS18B20 temperature, Firefly ambient, and Firefly setpoint (plus battery as before). `test_serial.ps1` adds `OEM_HEAT_DS` help check, bad-setpoint rejection (`oem_heat_ds 40`, no TX), and `DS18B20` probe PASS check. Compile PASS: flash 1157616 bytes (88%), RAM 68720 bytes (20%). Not flashed; serial runner not run on the board yet.
 - New board project: `Buffy-bridge32E/Buffy-bridge32E.ino` — copy of `Buffy-bridgeV2` for the ESP32-DevKit-32E V2.0 (ESP32-WROOM-32E, dual-core 240 MHz, 30-pin, CH340G USB-UART, no PSRAM), created 2026-12-29
 - Active S3 sketch: `Buffy-bridgeV2/Buffy-bridgeV2.ino` — new working sketch for S3 updates (copy of the baseline, 2026-12-26)
 - 2nd tier success baseline (FROZEN): `Buffy-bridge/Buffy-bridge.ino` — do not edit this folder for new work

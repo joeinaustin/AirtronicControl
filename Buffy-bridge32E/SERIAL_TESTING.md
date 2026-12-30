@@ -50,6 +50,8 @@ preference. Also prints the live shared battery value if present.
 5. `SOFTFILTERTEST` (aliases `FILTERTEST`, `CANFILTERTEST`) - no TX. Checks the
 software filter keeps the 6 Firefly DGNs plus `1FFFD`, and rejects foreign/other
 DGNs. Hardware filters are off; MCP2515 runs accept-all.
+5c. `OEM_HEAT_DS [F]` (aliases `oem_ds`, `oem_heat_ts`) - TX. OEM start heat using the DS18B20 sensor on D27 as ambient instead of the Firefly; uses the given setpoint F (or the current Firefly setpoint) and checks the sensor at the end of the 2 s listen. Fails to start with no TX if no fresh DS18B20 reading. New `/test-500k` button uses the Setpoint box. No-TX check in `test_serial.ps1`: `oem_heat_ds 40` is rejected.
+5d. `DS18B20` and `GET /api/temperature` - no TX. The `/api` page shows DS18B20, Firefly ambient, and Firefly setpoint.
 5b. `DS18B20` (alias `TEMP_SENSOR`) - no TX, no state change. Probes the 1-Wire
 bus on `D27` (GPIO 27), prints the ROM code and CRC, starts a conversion, and
 prints each sensor's temperature in C and F. PASS when a sensor answers with a

@@ -274,6 +274,23 @@ bool g_heatTestRunning = false;   // true while test_heat is actively running
 bool g_fakeAmbientActive = false;
 uint16_t g_fakeAmbientF = 65;
 uint16_t g_testRoomRaw = 0;       // room word used by the active heat test
+// DS18B20 temperature sensor on D27 (GPIO 27). Sampled in loop by
+// serviceDs18b20(). Used as ambient by the OEM DS heat test and by /api.
+static constexpr uint8_t DS18B20_PIN = 27;
+static constexpr uint32_t DS18B20_STALE_MS = 15000UL;
+static uint8_t g_ds18b20Addr[8] = {0};
+static bool g_ds18b20HaveAddr = false;
+static bool g_ds18b20ConvPending = false;
+static uint32_t g_ds18b20ConvStartMs = 0;
+static uint32_t g_ds18b20NextSearchMs = 0;
+static uint32_t g_ds18b20NextStartMs = 0;
+static bool g_ds18b20Valid = false;
+static uint8_t g_ds18b20FailCount = 0;
+static float g_ds18b20TempC = 0.0f;
+static float g_ds18b20TempF = 0.0f;
+static uint16_t g_ds18b20RoomRaw = 0;   // heater room word from the sensor
+static uint32_t g_ds18b20Ms = 0;
+static uint32_t g_ds18b20Updates = 0;
 static constexpr uint32_t TEST_HEAT_WAKE_GRACE_MS = 15000UL; // wait for heater after OEM test TX starts
 static uint32_t g_testTxStartMs = 0;       // OEM test TX start (after the 2 s listen)
 static constexpr uint32_t BURST500_RESPONSE_MS = 1500UL;   // wake response listen window
@@ -614,9 +631,11 @@ static constexpr uint32_t OEM_LISTEN_MS = 2000UL;
 static bool g_oemHeatTest = false;
 static char g_oemTestCmd[24] = "oem_heat";  // lastTestCmd for the OEM heat run
 static bool g_oemFfAmbientTest = false;      // OEM heat with FF (Firefly) ambient
+static bool g_oemDsAmbientTest = false;      // OEM heat with DS18B20 ambient (D27)
 static const char* oemTestLabel() {
   if (strcmp(g_oemTestCmd, "test_heat") == 0) return "Test Live HEAT";
   if (strcmp(g_oemTestCmd, "oem_heat_ff") == 0) return "OEM heat with FF ambient";
+  if (strcmp(g_oemTestCmd, "oem_heat_ds") == 0) return "OEM heat with DS18B20 ambient";
   return "OEM start heat";
 }
 static bool g_oemListenActive = false;
@@ -807,6 +826,69 @@ uint16_t celsiusToClampedFahrenheit(float tempC) {
 
 bool controlRoomFresh(uint32_t now) {
   return g_fireflyRoomValid && (now - g_fireflyRoomRxMs) <= ROOM_STALE_MS;
+}
+
+// True when the DS18B20 on D27 has a recent, CRC-valid reading.
+static bool ds18b20Fresh(uint32_t now) {
+  return g_ds18b20Valid && g_ds18b20Ms != 0 &&
+         (now - g_ds18b20Ms) <= DS18B20_STALE_MS;
+}
+
+// Non-blocking DS18B20 sampler (D27). It searches the 1-Wire bus, starts a
+// conversion, and reads the scratchpad 750 ms later. No CAN TX.
+static void serviceDs18b20(uint32_t now) {
+  OneWire ow(DS18B20_PIN);
+  if (!g_ds18b20HaveAddr) {
+    if (g_ds18b20NextSearchMs != 0 &&
+        static_cast<int32_t>(now - g_ds18b20NextSearchMs) < 0) return;
+    g_ds18b20NextSearchMs = now + 2000UL;
+    uint8_t addr[8];
+    ow.reset_search();
+    while (ow.search(addr)) {
+      if (addr[0] == 0x28 && OneWire::crc8(addr, 7) == addr[7]) {
+        memcpy(g_ds18b20Addr, addr, 8);
+        g_ds18b20HaveAddr = true;
+        g_ds18b20NextStartMs = now;
+        Serial.printf("[DS18B20] Sensor found on D27, ROM %02X%02X%02X%02X%02X%02X%02X%02X. Ambient sampling ON.\n",
+                      addr[0], addr[1], addr[2], addr[3], addr[4], addr[5], addr[6], addr[7]);
+        break;
+      }
+      delay(1);
+    }
+    if (!g_ds18b20HaveAddr) return;
+  }
+  if (g_ds18b20ConvPending) {
+    if ((now - g_ds18b20ConvStartMs) < 750UL) return;
+    g_ds18b20ConvPending = false;
+    uint8_t data[9] = {0};
+    ow.reset();
+    ow.select(g_ds18b20Addr);
+    ow.write(0xBE);
+    for (uint8_t j = 0; j < 9; j++) data[j] = ow.read();
+    const bool crcOk = (OneWire::crc8(data, 8) == data[8]);
+    if (crcOk) {
+      const int16_t raw = static_cast<int16_t>((data[1] << 8) | data[0]);
+      const float c = static_cast<float>(raw) * 0.0625f;
+      g_ds18b20TempC = c;
+      g_ds18b20TempF = c * 9.0f / 5.0f + 32.0f;
+      g_ds18b20RoomRaw = celsiusToHeaterRaw(c);
+      g_ds18b20Valid = true;
+      g_ds18b20FailCount = 0;
+      g_ds18b20Ms = now;
+      g_ds18b20Updates++;
+    } else {
+      if (g_ds18b20FailCount < 255) g_ds18b20FailCount++;
+      if (g_ds18b20FailCount >= 2) g_ds18b20Valid = false;
+    }
+    g_ds18b20NextStartMs = now + 1000UL;
+    return;
+  }
+  if (static_cast<int32_t>(now - g_ds18b20NextStartMs) < 0) return;
+  ow.reset();
+  ow.select(g_ds18b20Addr);
+  ow.write(0x44);
+  g_ds18b20ConvPending = true;
+  g_ds18b20ConvStartMs = now;
 }
 
 // LIVE may use the last known Firefly ambient value during the grace period.
@@ -1672,6 +1754,7 @@ void beginStopping(const char* reason) {
   g_heatSetpointRaw = 0;
   g_oemHeatTest = false;
   g_oemFfAmbientTest = false;
+  g_oemDsAmbientTest = false;
   g_oemListenActive = false;
   g_oemWakeBurstActive = false;
   g_testWakeBurstActive = false;
@@ -2180,7 +2263,9 @@ void sendOemCommandGroup() {
   static const uint8_t cfg_a[8] = {0x10, 0x27, 0, 0, 0, 0, 0, 0};
   static const uint8_t cfg_c[8] = {0x00, 0x00, 0xFE, 0xFF, 0xFE, 0xFF, 0, 0};
   const uint16_t spRaw = g_heatSetpointRaw;
-  if (g_oemFfAmbientTest && controlRoomFresh(millis())) {
+  if (g_oemDsAmbientTest && ds18b20Fresh(millis())) {
+    g_oemRoomRaw = g_ds18b20RoomRaw;   // live DS18B20 ambient update
+  } else if (g_oemFfAmbientTest && controlRoomFresh(millis())) {
     g_oemRoomRaw = g_fireflyRoomRaw;   // live Firefly ambient update
   }
   const uint16_t room = g_oemRoomRaw != 0 ? g_oemRoomRaw : 0x0258;
@@ -2200,7 +2285,9 @@ void sendOemCommandGroup() {
 }
 
 void sendOemStatusFrame() {
-  if (g_oemFfAmbientTest && controlRoomFresh(millis())) {
+  if (g_oemDsAmbientTest && ds18b20Fresh(millis())) {
+    g_oemRoomRaw = g_ds18b20RoomRaw;   // live DS18B20 ambient update
+  } else if (g_oemFfAmbientTest && controlRoomFresh(millis())) {
     g_oemRoomRaw = g_fireflyRoomRaw;   // live Firefly ambient update
   }
   const uint16_t room = g_oemRoomRaw != 0 ? g_oemRoomRaw : 0xFFFE;
@@ -2229,7 +2316,8 @@ void startOemHeatTraffic(uint32_t now, bool silentBus) {
   // heartbeat steps (10 78 ...), matching the proven oem_heat run.
   g_oemColdStart = silentBus || !(have_status &&
                      static_cast<int32_t>(now - last_status_ms) <= static_cast<int32_t>(HEATER_STALE_MS));
-  g_oemRoomRaw = g_oemFfAmbientTest ? g_fireflyRoomRaw : g_testRoomRaw;
+  g_oemRoomRaw = g_oemDsAmbientTest ? g_ds18b20RoomRaw
+                : (g_oemFfAmbientTest ? g_fireflyRoomRaw : g_testRoomRaw);
   g_oemInitGroupIdx = 0;
   g_oemInitNextMs = now + LIVE_INIT_DELAY_MS;
   g_oemStatusLeft = 0;
@@ -2265,22 +2353,32 @@ void serviceOemHeat() {
                   static_cast<unsigned long>(g_oemListenFrames),
                   static_cast<unsigned long>(elapsed),
                   silentBus ? "Silent bus." : "Bus not silent.");
-    if (g_oemFfAmbientTest) {
-      const bool ffOk = g_fireflyRoomValid && controlRoomFresh(now);
-      Serial.printf("[OEM HEAT FF] Firefly ambient check: %s.\n", ffOk ? "available" : "NOT available");
+    if (g_oemFfAmbientTest || g_oemDsAmbientTest) {
+      const bool ffOk = g_oemDsAmbientTest ? ds18b20Fresh(now)
+                                           : (g_fireflyRoomValid && controlRoomFresh(now));
+      Serial.printf("[OEM HEAT %s] %s ambient check: %s.\n",
+                    g_oemDsAmbientTest ? "DS" : "FF",
+                    g_oemDsAmbientTest ? "DS18B20" : "Firefly",
+                    ffOk ? "available" : "NOT available");
       if (!ffOk) {
         char emsg[192];
-        snprintf(emsg, sizeof(emsg), "%s did not start: no Firefly ambient is available. Check the 250k Firefly connection and try again.", oemTestLabel());
+        if (g_oemDsAmbientTest) {
+          snprintf(emsg, sizeof(emsg), "%s did not start: no DS18B20 ambient is available. Check the sensor on D27 and try again.", oemTestLabel());
+        } else {
+          snprintf(emsg, sizeof(emsg), "%s did not start: no Firefly ambient is available. Check the 250k Firefly connection and try again.", oemTestLabel());
+        }
         Serial.printf("[OEM HEAT] FAIL: %s\n", emsg);
         snprintf(g_testWarnMsg, sizeof(g_testWarnMsg), "%s", emsg);
         g_testWarnSeq++;
         setTestResult(g_oemTestCmd, false, "%s", emsg);
-        setActionMsg("OEM heat test failed: no Firefly ambient.");
+        setActionMsg(g_oemDsAmbientTest ? "OEM heat test failed: no DS18B20 ambient."
+                                        : "OEM heat test failed: no Firefly ambient.");
         g_heatTestRunning = false;
         g_heatSetpointRaw = 0;
         g_oemHeatTest = false;
         g_oemListenActive = false;
         g_oemFfAmbientTest = false;
+        g_oemDsAmbientTest = false;
         g_testTxStartMs = 0;
         g_oemWakeBurstActive = false;
         phase = Phase::Monitor;
@@ -2499,7 +2597,13 @@ void serviceSafety(uint32_t now) {
       reason = "heater status/heartbeat lost";
     } else if (isHeaterFaultNow()) {
       reason = "heater reported a fault";
-    } else if (g_heatTestRunning && (g_oemFfAmbientTest || !g_fakeAmbientActive) &&
+    } else if (g_heatTestRunning && g_oemDsAmbientTest && !ds18b20Fresh(now)) {
+      reason = "DS18B20 ambient missing";
+      snprintf(g_testWarnMsg, sizeof(g_testWarnMsg),
+               "Test HEAT stopped: the DS18B20 ambient reading is missing (15 s). The bridge sent OFF until the heater is idle.");
+      g_testWarnSeq++;
+      logError(ERR_TEST_ROOM_LOST, "Test heat: DS18B20 ambient lost");
+    } else if (g_heatTestRunning && !g_oemDsAmbientTest && (g_oemFfAmbientTest || !g_fakeAmbientActive) &&
                (!g_fireflyRoomValid || (now - g_fireflyRoomRxMs) >= TEST_HEAT_ROOM_LOST_MS)) {
       reason = "Firefly room ambient missing (about 3 frames in a row)";
       snprintf(g_testWarnMsg, sizeof(g_testWarnMsg),
@@ -2714,13 +2818,15 @@ void startTestHeaterTraffic(uint32_t now) {
 // scheduler, OEM heartbeat/command/status frames, and the 4 config groups.
 // cmdName selects the result label (test_heat, oem_heat, oem_heat_ff);
 // useFfAmbient=true forwards live Firefly room temp, false uses fake ambient.
-void beginOemHeatRun(const char* cmdName, uint16_t spF, bool useFfAmbient) {
+void beginOemHeatRun(const char* cmdName, uint16_t spF, bool useFfAmbient, bool useDsAmbient) {
   const uint32_t cmdNow = millis();
   snprintf(g_oemTestCmd, sizeof(g_oemTestCmd), "%s", cmdName);
   g_oemFfAmbientTest = useFfAmbient;
+  g_oemDsAmbientTest = useDsAmbient;
   g_heatSetpointF = spF;
   g_heatSetpointRaw = fahrenheitToHeaterSetpointRaw(spF);
-  g_testRoomRaw = useFfAmbient ? g_fireflyRoomRaw : fahrenheitToHeaterRaw(g_fakeAmbientF);
+  g_testRoomRaw = useDsAmbient ? g_ds18b20RoomRaw
+                : (useFfAmbient ? g_fireflyRoomRaw : fahrenheitToHeaterRaw(g_fakeAmbientF));
   g_mcpTestActive = false;
   g_mcpListening = false;
   g_mcpFiltered = false;
@@ -2780,7 +2886,7 @@ bool mcpStartHeat() {
   const bool useFfAmbient = !g_fakeAmbientActive;
   Serial.printf("Starting HEAT run at %u F with OEM start sequence (listen 2 s first).\n",
                 g_fireflySetpointF);
-  beginOemHeatRun("test_heat", g_fireflySetpointF, useFfAmbient);
+  beginOemHeatRun("test_heat", g_fireflySetpointF, useFfAmbient, false);
   setTestResult("test_heat", true,
                 "Heat test started at %u F with %s ambient. Listening 2 s on 500k, then sending the OEM start sequence. It runs until OFF, STOP_BRIDGE, or a safety stop.",
                 static_cast<unsigned>(g_heatSetpointF),
@@ -4600,7 +4706,7 @@ static bool runSoftFilterTest() {
 
 // DS18B20 1-Wire probe on D27 (GPIO 27). Read-only test, no CAN TX.
 static bool runDs18b20Probe() {
-  const uint8_t pin = 27;
+  const uint8_t pin = DS18B20_PIN;
   OneWire ow(pin);
   uint8_t addr[8];
   uint8_t found[4][8];
@@ -4675,7 +4781,7 @@ static void printSerialTestList() {
   Serial.println("[TESTLIST] 12 MCPTX (TX: one Firefly panel heat OFF frame via CAN core MCP TX path; manual only)");
   Serial.println("[TESTLIST] 13 HB500 / WAKE500 / BURST500 (TX 500k via new TWAI queue; manual only)");
   Serial.println("[TESTLIST] 14 SEND_OFF / TEST_OFF / FORCE_OFF / FORCE_OFF_STOP (TX 500k; manual only)");
-  Serial.println("[TESTLIST] 15 AMBIENT <F|OFF>; TEMP-ONLY-BRIDGE (TX); TEST_HEAT / OEM_HEAT / OEM_HEAT_FF (TX; phone/panel checks)");
+  Serial.println("[TESTLIST] 15 AMBIENT <F|OFF>; TEMP-ONLY-BRIDGE (TX); TEST_HEAT / OEM_HEAT / OEM_HEAT_FF / OEM_HEAT_DS (TX; phone/panel checks)");
   Serial.println("[TESTLIST] 16 SIM_COOLING ON|OFF; GO LIVE -> STATUS/FRAMES -> STOP_BRIDGE or STOP_BRIDGE_SILENT");
   Serial.println("[TESTLIST] 17 HELLO / HEAT / OFF (legacy TX); STEP_NEXT/STEP_PREV; RESET_PASSIVE (no TX)");
 }
@@ -4727,7 +4833,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (phase == Phase::Stopping &&
       (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" || cmdWord == "listen250k" || cmdWord == "listen250kf" ||
        cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" || cmdWord == "send_off" || cmdWord == "test_off" ||
-       cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "oem_heat_ff" || cmdWord == "oem_ff" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
+       cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "oem_heat_ff" || cmdWord == "oem_ff" || cmdWord == "oem_heat_ds" || cmdWord == "oem_ds" || cmdWord == "oem_heat_ts" || cmdWord == "temp-only-bridge" || cmdWord == "test" || cmdWord == "heat" ||
        cmdWord == "hello" || cmdWord == "off" ||
        cmdWord == "txqueuetest" || cmdWord == "mcptx" || cmdWord == "mcptx_test" || cmdWord == "ffoff_test" ||
        cmdWord == "golive")) {
@@ -4755,7 +4861,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     const bool startCmd = (cmdWord == "mcp_test" || cmdWord == "mcp_loopback" ||
                            cmdWord == "listen250k" || cmdWord == "listen250kf" ||
                            cmdWord == "hb500" || cmdWord == "wake500" || cmdWord == "burst500" || cmdWord == "listen500" ||
-                           cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "oem_heat_ff" || cmdWord == "oem_ff" || cmdWord == "temp-only-bridge" ||
+                           cmdWord == "test_heat" || cmdWord == "oem_heat" || cmdWord == "oem_start_heat" || cmdWord == "oem_heat_ff" || cmdWord == "oem_ff" || cmdWord == "oem_heat_ds" || cmdWord == "oem_ds" || cmdWord == "oem_heat_ts" || cmdWord == "temp-only-bridge" ||
                            cmdWord == "hello" || cmdWord == "heat" ||
                            cmdWord == "txqueuetest" || cmdWord == "mcptx" || cmdWord == "mcptx_test" || cmdWord == "ffoff_test" ||
                            (cmdWord == "send_off" && !heatRunning));
@@ -4836,6 +4942,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)");
       Serial.println("OEM_HEAT [F] [AMB]  - OEM start heat: listen 2 s first, then OEM start sequence at F with fake ambient AMB (TX)");
       Serial.println("OEM_HEAT_FF [F]     - OEM heat with FF ambient: listen 2 s and check Firefly ambient; fails to start if none (TX)");
+      Serial.println("OEM_HEAT_DS [F]     - OEM heat with DS18B20 ambient on D27: listen 2 s and check the sensor; fails to start if none (TX)");
       Serial.println("AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (41-100 F; no TX)");
       Serial.println("TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)");
       Serial.println("SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)");
@@ -5240,6 +5347,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_heatSetpointRaw = 0;
     g_oemHeatTest = false;
     g_oemFfAmbientTest = false;
+    g_oemDsAmbientTest = false;
     g_listen500Active = false;
     if (phase == Phase::Monitor || phase == Phase::Hello) {
       startLiveRun(false);
@@ -5599,6 +5707,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_heatSetpointRaw = 0;
     g_oemHeatTest = false;
     g_oemFfAmbientTest = false;
+    g_oemDsAmbientTest = false;
     g_oemListenActive = false;
     g_oemWakeBurstActive = false;
     g_testWakeBurstActive = false;
@@ -5742,7 +5851,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       g_heatSetpointF = static_cast<uint16_t>(spArg.toInt());
     }
     const bool useFfAmbient = !g_fakeAmbientActive;
-    beginOemHeatRun("test_heat", g_heatSetpointF, useFfAmbient);
+    beginOemHeatRun("test_heat", g_heatSetpointF, useFfAmbient, false);
     float roomF = g_fakeAmbientActive ? static_cast<float>(g_fakeAmbientF)
                                       : (static_cast<float>(g_testRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f;
     float spF = static_cast<float>(g_heatSetpointF);
@@ -5804,7 +5913,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     if (spArg.length() > 0) {
       g_heatSetpointF = static_cast<uint16_t>(spArg.toInt());
     }
-    beginOemHeatRun("oem_heat", g_heatSetpointF, !g_fakeAmbientActive);
+    beginOemHeatRun("oem_heat", g_heatSetpointF, !g_fakeAmbientActive, false);
     const float roomF = g_fakeAmbientActive ? static_cast<float>(g_fakeAmbientF)
                                             : (static_cast<float>(g_testRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f;
     const float spF = static_cast<float>(g_heatSetpointF);
@@ -5860,11 +5969,58 @@ void processBridgeCmd(const char* cmd, const char* source) {
       serialPrint("[SERIAL] ok=0");
       return;
     }
-    beginOemHeatRun("oem_heat_ff", g_heatSetpointF, true);
+    beginOemHeatRun("oem_heat_ff", g_heatSetpointF, true, false);
     const float spF = static_cast<float>(g_heatSetpointF);
     setTestResult("oem_heat_ff", true, "OEM heat with FF ambient: listening 2 s on 500k and checking Firefly ambient, then sends the OEM start sequence at %.0f F. It fails to start if no Firefly ambient is available. It runs until OFF, STOP_BRIDGE, or a safety stop.", spF);
     setActionMsg("OEM heat with FF ambient: listening 2 s and checking Firefly ambient.");
     serialPrintf("[OEM HEAT FF] OK: listening 2 s and checking Firefly ambient, setpoint=%.0fF", spF);
+    serialPrint("[SERIAL] ok=1");
+    return;
+  }
+
+  if (cmdWord == "oem_heat_ds" || cmdWord == "oem_ds" || cmdWord == "oem_heat_ts") {
+    if (g_liveMode) {
+      setTestResult("oem_heat_ds", false, "Bridge is LIVE. Stop LIVE first.");
+      serialPrint("[OEM HEAT DS] Blocked: bridge is LIVE.");
+      serialPrint("[SERIAL] ok=0");
+      return;
+    }
+    String spArg = cmdArgs;
+    int spSpace = spArg.indexOf(' ');
+    if (spSpace >= 0) spArg = spArg.substring(0, spSpace);
+    spArg.trim();
+    if (spArg.length() > 0) {
+      const int spF = spArg.toInt();
+      if (!setpointInRange(spF)) {
+        char emsg[ERR_DETAIL_MAX];
+        snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
+        setTestResult("oem_heat_ds", false, "%s", emsg);
+        serialPrintf("[OEM HEAT DS] Blocked: %s", emsg);
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
+    }
+    g_heatSetpointF = g_fireflySetpointF;
+    if (spArg.length() > 0) {
+      g_heatSetpointF = static_cast<uint16_t>(spArg.toInt());
+    }
+    if (!ds18b20Fresh(now)) {
+      const char* emsg = "OEM heat with DS18B20 ambient did not start: no DS18B20 reading is available. Check the sensor on D27 and try again.";
+      Serial.printf("[OEM HEAT DS] FAIL: %s\n", emsg);
+      snprintf(g_testWarnMsg, sizeof(g_testWarnMsg), "%s", emsg);
+      g_testWarnSeq++;
+      setTestResult("oem_heat_ds", false, "%s", emsg);
+      setActionMsg("OEM heat with DS18B20 ambient failed: no sensor reading.");
+      serialPrintf("[OEM HEAT DS] FAIL: %s", emsg);
+      serialPrint("[SERIAL] ok=0");
+      return;
+    }
+    beginOemHeatRun("oem_heat_ds", g_heatSetpointF, false, true);
+    const float spF = static_cast<float>(g_heatSetpointF);
+    const float ambF = g_ds18b20TempF;
+    setTestResult("oem_heat_ds", true, "OEM heat with DS18B20 ambient: listening 2 s on 500k and checking the DS18B20 sensor, then sends the OEM start sequence at %.0f F with ambient %.1f F. It fails to start if the sensor reading is lost. It runs until OFF, STOP_BRIDGE, or a safety stop.", spF, ambF);
+    setActionMsg("OEM heat with DS18B20 ambient: listening 2 s and checking the DS18B20 sensor.");
+    serialPrintf("[OEM HEAT DS] OK: listening 2 s and checking DS18B20 ambient, setpoint=%.0fF ambient=%.1fF", spF, ambF);
     serialPrint("[SERIAL] ok=1");
     return;
   }
@@ -5996,6 +6152,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_heatTestRunning = false;
     g_oemHeatTest = false;
     g_oemFfAmbientTest = false;
+    g_oemDsAmbientTest = false;
     g_oemListenActive = false;
     g_oemWakeBurstActive = false;
     mcpResetToIdle();
@@ -6438,6 +6595,10 @@ static const char API_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
   button{border:0;border-radius:10px;padding:14px 20px;font-weight:700;cursor:pointer;font-size:16px;background:#4f46e5;color:#fff;margin:4px 0}
   code{background:#111827;padding:2px 6px;border-radius:6px;color:#93c5fd}
   .val{font-size:30px;font-weight:800;color:#a7f3d0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0}
+  .kv{background:#111827;border-radius:8px;padding:12px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase;margin-bottom:4px}
+  .sub{font-size:12px;color:#9ca3af;margin:4px 0 0}
   p{font-size:14px;color:#9ca3af}
 </style>
 </head>
@@ -6445,19 +6606,55 @@ static const char API_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <div class="card">
   <h2>Read-only API</h2>
   <p>Battery voltage from the 250k RV-C bus. DGN <code>0x1FFFD</code> (DC_SOURCE_STATUS_1), bytes 2-3, value x 0.05 V. Not used by bridge logic.</p>
-  <div class="val" id="v">loading...</div>
-  <p>JSON path: <code>GET /api/battery</code></p>
+  <p>DS18B20 temperature sensor on D27. Firefly ambient and Firefly setpoint come from the 250k Firefly bus.</p>
+  <div class="grid">
+    <div class="kv"><b>Battery</b><div class="val" id="v">loading...</div></div>
+    <div class="kv"><b>DS18B20 sensor (D27)</b><div class="val" id="ds">loading...</div><p class="sub" id="dsSub"></p></div>
+    <div class="kv"><b>Firefly ambient</b><div class="val" id="ffa">loading...</div><p class="sub" id="ffaSub"></p></div>
+    <div class="kv"><b>Firefly setpoint</b><div class="val" id="ffs">loading...</div><p class="sub" id="ffsSub"></p></div>
+  </div>
+  <p>JSON paths: <code>GET /api/battery</code>, <code>GET /api/temperature</code></p>
   <p>Other read-only paths: <code>/api/status</code>, <code>/api/errlog</code>, <code>/api/settings</code></p>
 </div>
 <button onclick="location.href='/'">Home</button>
 <button onclick="location.href='/api/battery'">Open /api/battery JSON</button>
+<button onclick="location.href='/api/temperature'">Open /api/temperature JSON</button>
 <script>
+function ageText(ms){
+  const n = Number(ms);
+  if(ms === null || ms === undefined || isNaN(n) || n < 0) return 'never';
+  if(n < 1000) return 'now';
+  const s = Math.floor(n / 1000);
+  if(s < 60) return s + ' s ago';
+  return Math.floor(s / 60) + ' min ago';
+}
 async function load(){
   try{
     const r = await fetch('/api/battery', {cache:'no-store'});
     const j = await r.json();
     document.getElementById('v').textContent = j.batteryVoltage != null ? (Number(j.batteryVoltage).toFixed(2) + ' V') : 'No voltage frame yet';
   }catch(e){ document.getElementById('v').textContent = 'Request failed'; }
+  try{
+    const r = await fetch('/api/temperature', {cache:'no-store'});
+    const t = await r.json();
+    const ds = t.ds18b20 || {};
+    const fa = t.fireflyAmbient || {};
+    const fs = t.fireflySetpoint || {};
+    const dsOk = ds.valid === true;
+    const dsFresh = ds.fresh === true;
+    document.getElementById('ds').textContent = dsOk ? (Number(ds.tempF).toFixed(1) + ' \u00b0F (' + Number(ds.tempC).toFixed(2) + ' \u00b0C)') : 'No reading';
+    document.getElementById('dsSub').textContent = dsOk ? (dsFresh ? 'Fresh, ' : 'Stale, ') + ageText(ds.ageMs) + (ds.rom ? ' - ROM ' + ds.rom : '') : 'Check the sensor on D27';
+    const faOk = fa.valid === true;
+    document.getElementById('ffa').textContent = faOk ? (Number(fa.tempF).toFixed(1) + ' \u00b0F') : 'No reading';
+    document.getElementById('ffaSub').textContent = faOk ? (fa.fresh === true ? 'Fresh, ' : 'Stale, ') + ageText(fa.ageMs) : 'No Firefly ambient frame yet';
+    const fsOk = fs.valid === true;
+    document.getElementById('ffs').textContent = fsOk ? (Number(fs.tempF).toFixed(0) + ' \u00b0F') : 'No reading';
+    document.getElementById('ffsSub').textContent = fsOk ? ageText(fs.ageMs) : 'No Firefly setpoint frame yet';
+  }catch(e){
+    document.getElementById('ds').textContent = 'Request failed';
+    document.getElementById('ffa').textContent = 'Request failed';
+    document.getElementById('ffs').textContent = 'Request failed';
+  }
 }
 load();
 setInterval(load, 2000);
@@ -6496,6 +6693,45 @@ void handleApiBattery() {
     snprintf(json, sizeof(json),
              "{\"ok\":false,\"batteryVoltage\":null,\"unit\":\"V\",\"dgn\":\"1FFFD\",\"readOnly\":true,\"msg\":\"No battery voltage frame received yet\"}");
   }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
+void handleApiTemperature() {
+  const uint32_t now = millis();
+  const bool dsOk = g_ds18b20Valid && g_ds18b20Ms != 0;
+  const bool dsFresh = ds18b20Fresh(now);
+  const long dsAge = dsOk ? static_cast<long>(now - g_ds18b20Ms) : -1L;
+  const bool ffAmbOk = g_fireflyRoomValid && g_fireflyRoomRxMs != 0;
+  const bool ffAmbFresh = controlRoomFresh(now);
+  const long ffAmbAge = ffAmbOk ? static_cast<long>(now - g_fireflyRoomRxMs) : -1L;
+  float ffAmbF = 0.0f;
+  if (g_fireflyRoomValid) {
+    float c = static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f;
+    ffAmbF = c * 9.0f / 5.0f + 32.0f;
+  }
+  const bool ffSpOk = g_hasFireflySetpoint && g_setpointRxMs != 0;
+  const long ffSpAge = ffSpOk ? static_cast<long>(now - g_setpointRxMs) : -1L;
+  char rom[24] = "";
+  if (g_ds18b20HaveAddr) {
+    snprintf(rom, sizeof(rom), "%02X%02X%02X%02X%02X%02X%02X%02X",
+             g_ds18b20Addr[0], g_ds18b20Addr[1], g_ds18b20Addr[2], g_ds18b20Addr[3],
+             g_ds18b20Addr[4], g_ds18b20Addr[5], g_ds18b20Addr[6], g_ds18b20Addr[7]);
+  }
+  char json[600];
+  snprintf(json, sizeof(json),
+           "{\"ok\":true,"
+           "\"ds18b20\":{\"valid\":%s,\"fresh\":%s,\"tempC\":%.2f,\"tempF\":%.2f,\"ageMs\":%ld,\"updates\":%lu,\"pin\":\"D27\",\"rom\":\"%s\"},"
+           "\"fireflyAmbient\":{\"valid\":%s,\"fresh\":%s,\"tempF\":%.1f,\"ageMs\":%ld},"
+           "\"fireflySetpoint\":{\"valid\":%s,\"tempF\":%u,\"ageMs\":%ld},"
+           "\"readOnly\":true}",
+           dsOk ? "true" : "false", dsFresh ? "true" : "false",
+           static_cast<double>(dsOk ? g_ds18b20TempC : 0.0f),
+           static_cast<double>(dsOk ? g_ds18b20TempF : 0.0f),
+           dsAge, static_cast<unsigned long>(g_ds18b20Updates), rom,
+           ffAmbOk ? "true" : "false", ffAmbFresh ? "true" : "false",
+           static_cast<double>(ffAmbF), ffAmbAge,
+           ffSpOk ? "true" : "false", static_cast<unsigned>(g_fireflySetpointF), ffSpAge);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
 }
@@ -7697,6 +7933,7 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
     <button class="btn-red" onclick="act('test_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">Test Live HEAT (500k TWAI) @ <span id="heatSpVal">80</span>°F</button>
     <button class="btn-red" onclick="act('oem_heat ' + el('heatSetpointF').value + ' ' + el('heatAmbientF').value)">OEM start heat</button>
     <button class="btn-red" onclick="act('oem_heat_ff ' + el('heatSetpointF').value)" title="Uses Firefly 250k ambient; ignores fake ambient. Fails to start if no Firefly ambient is available.">OEM heat with FF ambient</button>
+    <button class="btn-red" onclick="act('oem_heat_ds ' + el('heatSetpointF').value)" title="Uses the DS18B20 sensor on D27 as ambient and the Setpoint box. Fails to start if the sensor has no fresh reading.">OEM heat with DS18B20 ambient</button>
   </div>
   <button id="heatOffBtn500k" class="btn-pri" onclick="act('send_off')">Heat OFF (send OFF frame, 500k TWAI)</button>
   <button class="btn-sec" onclick="act('wake500')">Send heartbeat wakeup</button>
@@ -7922,7 +8159,7 @@ async function refresh(){
       resDiv.textContent = 'Listen 500k test running: listening until Stop all tests, no TX...';
     } else if(hasAge(s.ageTestMs)){
       const ok = s.lastTestOk === 'true';
-              const names = {'test_off':'Test OFF','test_heat':'Test HEAT','oem_heat':'OEM start heat','oem_heat_ff':'OEM heat with FF ambient','wake500':'Bus wakeup frame','hb500':'Heartbeat frame (0x60D)','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
+              const names = {'test_off':'Test OFF','test_heat':'Test HEAT','oem_heat':'OEM start heat','oem_heat_ff':'OEM heat with FF ambient','oem_heat_ds':'OEM heat with DS18B20 ambient','wake500':'Bus wakeup frame','hb500':'Heartbeat frame (0x60D)','burst500':'Wake burst (87 ms 0x60D)','listen500':'500k listen-only test (no TX)','temp-only-bridge':'Temp-only bridge','send_off':'Heat OFF','stop_all':'Stop all','stop_all_and_off':'Stop all + stop frame'};
       const nm = names[s.lastTestCmd] || s.lastTestCmd;
       const detail = cleanMsg(s.lastTestMsg || '').replace(/^(PASS|FAIL)\s*[:—-]?\s*/, '');
       const suffix = detail ? (' — ' + (ok ? 'PASS: ' : 'FAIL: ') + detail) : (ok ? ' — PASS: done.' : ' — FAIL: command was blocked or not accepted.');
@@ -8398,6 +8635,7 @@ void setup() {
   server.on("/mcp-safety", HTTP_GET, handleMcpSafety);
   server.on("/api", HTTP_GET, handleApiPage);
   server.on("/api/battery", HTTP_GET, handleApiBattery);
+  server.on("/api/temperature", HTTP_GET, handleApiTemperature);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/errlog", HTTP_GET, handleErrLog);
   server.on("/api/settings", HTTP_GET, handleSettings);
@@ -8434,6 +8672,7 @@ void loop() {
   serviceLiveIssues(now);
   serviceLiveSleep(now);
   serviceSafety(now);
+  serviceDs18b20(now);
   serviceOemHeat();
   servicePeriodic(now);
   serviceForceOff(now);

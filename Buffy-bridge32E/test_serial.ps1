@@ -207,7 +207,7 @@ try {
         "KILOVER", "DEBUG ON/OFF", "STATUS", "SELFTEST", "ERRLOG", "ERRLOG_CLEAR", "FRAMES 250K", "FRAMES 500",
         "LISTEN250KF", "LISTEN250K", "MCP TEST", "MCP LOOPBACK", "STOP_ALL", "STOP_ALL_AND_OFF",
         "HB500", "WAKE500", "TEST_OFF", "SEND_OFF", "FORCE_OFF", "FORCE_OFF_STOP", "TEST_HEAT",
-        "TEMP-ONLY-BRIDGE", "SIM_COOLING", "GO LIVE", "STOP_BRIDGE", "STOP_BRIDGE_SILENT", "OFF", "HELLO / HEAT", "STEP_NEXT/STEP_PREV",
+        "TEMP-ONLY-BRIDGE", "OEM_HEAT_DS", "SIM_COOLING", "GO LIVE", "STOP_BRIDGE", "STOP_BRIDGE_SILENT", "OFF", "HELLO / HEAT", "STEP_NEXT/STEP_PREV",
         "CLEAR_FRAMES", "RESET_PASSIVE"
     )
     $missing = @()
@@ -287,7 +287,11 @@ try {
 
     Add-Section "Blocked test guards"
     [void](Test-Cmd "TEST HEAT blocked without heater" "test_heat" "\[TEST HEAT\] Blocked: Firefly ambient temp not fresh yet" $false 1200)
+    [void](Test-Cmd "OEM HEAT DS bad setpoint rejected" "oem_heat_ds 40" "outside the OEM controller range 41-100 F" $false 1200)
     [void](Test-Cmd "TEMP-ONLY blocked without ambient" "temp-only-bridge" "\[TEMP-ONLY-BRIDGE\] Blocked" $false 1200)
+
+    Add-Section "DS18B20 sensor (no TX)"
+    [void](Test-Cmd "DS18B20 probe PASS" "ds18b20" "\[DS18B20\] PASS" $true 4000)
 
     Add-Section "MCP2515 tests"
     [void](Test-Cmd "MCP LOOPBACK" "mcp_loopback" "\[MCP LOOPBACK\] PASS" $true 3000)
