@@ -21,6 +21,11 @@ current battery decode reads only the 12 V chassis battery and rejects the
 53.8 V house source on purpose. Tracking both batteries and solar is deferred to
 later work. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` section 9.
 
+**Wireless switch todo (2026-12-30):** the user will put a switch on `D35`
+(`GPIO 35`) with an external 10 kΩ pull-up to `3V3` and the switch to `GND`.
+When `D35` is LOW, the wireless is ON. `D35` has no internal pull-up. This is
+not in the firmware yet. See `WIRING_ESP32_32E.md` section 2e.
+
 History: `Buffy-bridge/` is the frozen 2nd tier success baseline and a copy of
 `Kilo-bridge-2ndtry/`. `Buffy-bridgeV2/` is the active S3 project. The notes
 below include the S3 test history that this project was copied from.

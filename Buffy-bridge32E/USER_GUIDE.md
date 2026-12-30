@@ -390,3 +390,7 @@ cause.
 - The van has a 12 V chassis battery and a 53 V house battery, plus solar. The
   bridge reads only the 12 V chassis battery for now. Tracking both batteries
   and solar will come later.
+- Todo (2026-12-30, not in the firmware yet): a switch on `D35` will control
+  the wireless. Use an external 10 kΩ pull-up from `D35` to `3V3`, and connect
+  the switch to `GND`. When `D35` is LOW, the wireless is ON. See
+  `WIRING_ESP32_32E.md` section 2e.

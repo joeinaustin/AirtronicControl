@@ -190,6 +190,10 @@ Before any frame arrives, the response is
    house-battery/solar decode path when this work starts.
 9. Keep the EasyStart Pro disconnected from the 500k bus for real tests, as
    before.
+10. Todo (noted 2026-12-30): read the wireless switch on `D35` (`GPIO 35`,
+    input-only, external 10 kΩ pull-up to `3V3`, switch to `GND`). `D35` LOW
+    means wireless ON. Do not implement until the user asks. See
+    `WIRING_ESP32_32E.md` section 2e.
 
 ## 8. Progress and change log
 
@@ -240,6 +244,10 @@ Before any frame arrives, the response is
   `A1`-`A3`/`B1`-`B3` spare. GPIO pins unchanged. Comment-only sketch change;
   not built again. Wiring guide rule added: 3.3 V stays on A, 5 V stays on B
   (VCCA ≤ VCCB, VCCA max 3.6 V).
+- 2026-12-30: wireless switch note added (user): switch on `D35` with an
+  external 10 kΩ pull-up to `3V3` and switch to `GND`; `D35` LOW = wireless ON.
+  Saved as todo only. No code change. See section 7 item 10 and
+  `WIRING_ESP32_32E.md` section 2e.
 - 2026-12-29: reference pictures added in `Buffy-bridge32E/`:
   `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png` (committed). All 32E notes
   updated (README, BUILD, WIRING, SERIAL_TESTING, SERIAL_BUS_TEST_PLAN,

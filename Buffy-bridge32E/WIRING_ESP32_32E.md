@@ -4,7 +4,7 @@
 **Sketch:** `Buffy-bridge32E/Buffy-bridge32E.ino`
 **Board:** ESP32-DevKit-32E V2.0, 30-pin board, ESP32-WROOM-32E module
 **Level Shifter:** TXS0108E 8-channel bidirectional (3.3V <-> 5V) — MCP2515 SPI only
-**Last updated:** 2026-12-29
+**Last updated:** 2026-12-30
 
 This guide applies to `Buffy-bridge32E/` only. The older S3 SuperMini guide is
 `WIRING_ESP32C3_TWAI_MCP2515.md` (the filename keeps the old `C3` name).
@@ -259,6 +259,28 @@ firmware yet.
 
 ---
 
+## 2e. Wireless switch (todo, `GPIO 35`, `D35`)
+
+**Status: wiring noted by the user on 2026-12-30. Not in the firmware yet.**
+This is saved as a todo. No code reads `D35` now.
+
+A switch on `D35` will control the wireless function. When `D35` is LOW, the
+wireless is ON. When `D35` is HIGH, the wireless is OFF.
+
+| Part | Connect to | Notes |
+|---|---|---|
+| Switch side 1 | ESP32 `GPIO 35` (`D35`) | Input only. `D35` has no internal pull-up or pull-down. |
+| Switch side 2 | ESP32 `GND` | Closing the switch pulls `D35` LOW (wireless ON). |
+| Pull-up resistor | `10 kΩ` between `D35` and `3V3` | Required. Holds `D35` HIGH (wireless OFF) when the switch is open. |
+
+- Use `3V3` for the pull-up, not `5V`. ESP32 pins accept only 3.3 V.
+- `D35` is not a strapping pin. The pull-up is safe at boot.
+- `D35` can only read. It cannot drive an output. Do not use it for 1-Wire.
+- Todo for firmware: read `D35`, and turn the wireless (Wi-Fi AP) on when the
+  pin is LOW. Do not implement this until the user asks.
+
+---
+
 ## 3. ESP32-DevKit-32E V2.0 full GPIO pin audit
 
 | ESP32 GPIO | Board label | Assignment | Notes |
@@ -285,7 +307,7 @@ firmware yet.
 | `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
 | `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
 | `GPIO 34` | `D34` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
-| `GPIO 35` | `D35` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
+| `GPIO 35` | `D35` | **Wireless switch (todo)** | Input only. Add external 10 kΩ pull-up to `3V3`; switch to `GND`. LOW = wireless ON. No output, no internal pull-up or pull-down. Not in firmware yet. |
 | `GPIO 36` | `VN` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
 | `GPIO 39` | `VP` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
 
@@ -296,7 +318,7 @@ the header. Do not use them.
 
 - Plain output-capable free pins: `D4` (strapping caution), `D5` (strapping
   caution), `D13`, `D14`, `RX2`/GPIO16, `TX2`/GPIO17, `D32`.
-- Input-only pins for sensors or switches: `D34`, `D35`, `VN`, `VP`.
+- Input-only pins for sensors or switches: `D34`, `VN`, `VP`. (`D35` is now reserved for the wireless switch todo; see section 2e.)
 - The default I2C pins `D21` (SDA) and `D22` (SCL) are now used for the
   MCP2515. I2C can be moved to any free output-capable pins in your own code
   (for example `D13`/`D14` or `RX2`/`TX2`).
