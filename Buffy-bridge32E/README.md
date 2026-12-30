@@ -346,10 +346,13 @@ The 32E sketch now uses both cores: core 0 CAN task, core 1 app loop. Shared
 RAM data file, software 250k filter (no hardware filters), TX queues, and
 read-only `/api/battery` are added. Battery voltage comes from DGN `1FFFD`
 (capture sources: 0xAF = 12.60 V, 0x9A = 12.55 V; 0x46 = 53.8 V rejected).
-Compile PASS (latest, after serial test commands): flash 1146376 bytes (87%),
-RAM 68672 bytes (20%). The later TXS0108E channel reorder changed only a
-comment, so it was not built again. Not flashed, not hardware tested. Full
-details: `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
+Compile PASS (latest): flash 1146392 bytes (87%), RAM 68672 bytes (20%).
+**Flashed to the 32E board (COM9) on 2026-12-30; upload and hash verify PASS.**
+No-TX serial test script: 47 passed, 0 failed (`SELFTEST` 48/0, `MCP LOOPBACK`
+PASS, `MCP TEST` PASS at 100000 Hz SPI, `CANCORE` task running on core 0,
+`BATTERYTEST`/`SOFTFILTERTEST`/`TXQUEUE`/`TESTLIST` PASS). `CANFILETEST 3`
+failed only because no 250k frames came in (bus silent). No TX or live bus
+test yet. Full details: `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
 
 ## Current verification status (2026-12-25)
 

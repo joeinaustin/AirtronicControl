@@ -1,0 +1,572 @@
+[DEBUG] Debug mode ON
+[SERIAL] ok=1
+KILOVER v6 buffy-normal-mode-filter+real-dgn+decode
+[SERIAL] ok=1
+[DEBUG] Debug mode OFF
+[SERIAL] ok=1
+[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.
+[SERIAL] ok=0
+[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.
+[SERIAL] ok=0
+KILOVER v6 buffy-normal-mode-filter+real-dgn+decode
+[SERIAL] ok=1
+=== Kilo-Bridge Serial Commands ===
+KILOVER             - Show firmware version
+DEBUG ON/OFF        - Show or set serial debug mode (default ON, saved in NVS)
+STATUS              - Full bridge status (includes ffSpReq, ffSpOor, livePending)
+CANCORE / CANFILE   - Show CAN core task, shared data file, queues, battery (no TX)
+CANFILETEST [S]     - Prove CAN core fills shared file for S seconds, default 3 (no TX; needs bus/listen)
+BATTERY             - Show shared battery voltage and API path (no TX)
+BATTERYTEST         - Check battery decode with capture frames (no TX)
+SOFTFILTERTEST      - Check software 250k DGN filter, hardware accept-all (no TX)
+TXQUEUE             - Show TX queue and CAN core queue counters (no TX)
+TXQUEUETEST         - Send one 0x60D via CAN core TX queue and verify (TX; manual only)
+MCPTX               - Send Firefly panel heat OFF frame via CAN core MCP TX path (TX; manual only)
+TESTLIST / SERIALTEST - Print ordered test list (new dual-core tests + old tests)
+SELFTEST            - Built-in checks of setpoint, timers, battery, filter, dual-core setup (no TX)
+ERRLOG              - Show persistent error log (100 entries max)
+ERRLOG_CLEAR        - Clear persistent error log (manual only; old name ERRCLEAR still works)
+FRAMES 250K / RX    - Dump recent 250k MCP2515 Firefly frames
+FRAMES 500 [RX|TX]  - Dump recent 500k heater frames and age
+LISTEN250KF         - Listen 250k Firefly IDs only (filter active, no TX)
+LISTEN250K          - Listen 250k all IDs (accept-all test, no TX)
+MCP TEST            - 15 s MCP2515 init/recovery test (no bus TX)
+MCP LOOPBACK        - MCP2515 internal loopback test (no bus TX)
+STOP_ALL            - Stop tests/listening, no stop frame sent
+STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX; manual only)
+HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX; HB500 is manual only)
+BURST500            - Send one 87 ms 0x60D wake burst like OEM LIVE wake (TX)
+LISTEN500           - Listen to the 500k bus, no TX, until Stop all tests, then show what was heard
+TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX; manual only)
+SEND_OFF            - Queue 500k OFF command group (TX)
+FORCE_OFF           - Start OFF-until-idle sequence (TX)
+FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)
+TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)
+OEM_HEAT [F] [AMB]  - OEM start heat: listen 2 s first, then OEM start sequence at F with fake ambient AMB (TX)
+OEM_HEAT_FF [F]     - OEM heat with FF ambient: listen 2 s and check Firefly ambient; fails to start if none (TX)
+AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (41-100 F; no TX)
+TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)
+SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)
+GO LIVE / GOLIVE    - Start LIVE bridge (500k TX; tests disabled)
+STOP_BRIDGE         - Stop LIVE/tests. Sends OFF until heater idle unless heater is known idle (old names PAUSE/STOP work)
+STOP_BRIDGE_SILENT  - Stop at once with NO OFF frames (manual only; heater may keep running)
+OFF                 - Stop HELLO/HEAT sequence (manual only)
+HELLO / HEAT        - Legacy 500k wake / heat commands (TX; manual only)
+STEP_NEXT/STEP_PREV - Move commissioning step forward/back (manual only; old names NEXT/PREV still work)
+CLEAR_FRAMES        - Clear recent frame buffers (manual only; old name CLEAR still works)
+RESET_PASSIVE       - HARD reset to passive listen (manual only). Cancels a run or stop at once and sends NO OFF frames. Use STOP_BRIDGE or FORCE_OFF if the heater may be running. Old name RESET still works.
+[SERIAL] ok=1
+[DEBUG] Debug mode ON
+[SERIAL] ok=1
+[DEBUG] Debug mode is ON
+[SERIAL] ok=1
+=== Kilo-Bridge Serial Commands ===
+KILOVER             - Show firmware version
+DEBUG ON/OFF        - Show or set serial debug mode (default ON, saved in NVS)
+STATUS              - Full bridge status (includes ffSpReq, ffSpOor, livePending)
+CANCORE / CANFILE   - Show CAN core task, shared data file, queues, battery (no TX)
+CANFILETEST [S]     - Prove CAN core fills shared file for S seconds, default 3 (no TX; needs bus/listen)
+BATTERY             - Show shared battery voltage and API path (no TX)
+BATTERYTEST         - Check battery decode with capture frames (no TX)
+SOFTFILTERTEST      - Check software 250k DGN filter, hardware accept-all (no TX)
+TXQUEUE             - Show TX queue and CAN core queue counters (no TX)
+TXQUEUETEST         - Send one 0x60D via CAN core TX queue and verify (TX; manual only)
+MCPTX               - Send Firefly panel heat OFF frame via CAN core MCP TX path (TX; manual only)
+TESTLIST / SERIALTEST - Print ordered test list (new dual-core tests + old tests)
+SELFTEST            - Built-in checks of setpoint, timers, battery, filter, dual-core setup (no TX)
+ERRLOG              - Show persistent error log (100 entries max)
+ERRLOG_CLEAR        - Clear persistent error log (manual only; old name ERRCLEAR still works)
+FRAMES 250K / RX    - Dump recent 250k MCP2515 Firefly frames
+FRAMES 500 [RX|TX]  - Dump recent 500k heater frames and age
+LISTEN250KF         - Listen 250k Firefly IDs only (filter active, no TX)
+LISTEN250K          - Listen 250k all IDs (accept-all test, no TX)
+MCP TEST            - 15 s MCP2515 init/recovery test (no bus TX)
+MCP LOOPBACK        - MCP2515 internal loopback test (no bus TX)
+STOP_ALL            - Stop tests/listening, no stop frame sent
+STOP_ALL_AND_OFF    - Stop tests/listening and queue 500k OFF (TX; manual only)
+HB500 / WAKE500     - Queue one 0x60D heartbeat/wake frame on 500k (TX; HB500 is manual only)
+BURST500            - Send one 87 ms 0x60D wake burst like OEM LIVE wake (TX)
+LISTEN500           - Listen to the 500k bus, no TX, until Stop all tests, then show what was heard
+TEST_OFF            - Stop tests/listening and queue 500k OFF probe (TX; manual only)
+SEND_OFF            - Queue 500k OFF command group (TX)
+FORCE_OFF           - Start OFF-until-idle sequence (TX)
+FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)
+TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)
+OEM_HEAT [F] [AMB]  - OEM start heat: listen 2 s first, then OEM start sequence at F with fake ambient AMB (TX)
+OEM_HEAT_FF [F]     - OEM heat with FF ambient: listen 2 s and check Firefly ambient; fails to start if none (TX)
+AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (41-100 F; no TX)
+TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)
+SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)
+GO LIVE / GOLIVE    - Start LIVE bridge (500k TX; tests disabled)
+STOP_BRIDGE         - Stop LIVE/tests. Sends OFF until heater idle unless heater is known idle (old names PAUSE/STOP work)
+STOP_BRIDGE_SILENT  - Stop at once with NO OFF frames (manual only; heater may keep running)
+OFF                 - Stop HELLO/HEAT sequence (manual only)
+HELLO / HEAT        - Legacy 500k wake / heat commands (TX; manual only)
+STEP_NEXT/STEP_PREV - Move commissioning step forward/back (manual only; old names NEXT/PREV still work)
+CLEAR_FRAMES        - Clear recent frame buffers (manual only; old name CLEAR still works)
+RESET_PASSIVE       - HARD reset to passive listen (manual only). Cancels a run or stop at once and sends NO OFF frames. Use STOP_BRIDGE or FORCE_OFF if the heater may be running. Old name RESET still works.
+[SERIAL] ok=1
+[SELFTEST] PASS raw 41F->50
+[SELFTEST] PASS raw 75F->239
+[SELFTEST] PASS raw 100F->378
+[SELFTEST] PASS raw 40F no clamp->45
+[SELFTEST] PASS raw 110F no clamp->434
+[SELFTEST] PASS raw 65F->184
+[SELFTEST] PASS raw 70F->212
+[SELFTEST] PASS test setpoint limit 41-100F
+[SELFTEST] PASS setpoint reject 40F
+[SELFTEST] PASS setpoint allow 41F
+[SELFTEST] PASS setpoint allow 100F
+[SELFTEST] PASS setpoint reject 101F
+[SELFTEST] PASS firefly clamp -20C->45F
+[SELFTEST] PASS firefly clamp 50C->99F
+[SELFTEST] PASS room stale 20s
+[SELFTEST] PASS room timeout 60s
+[SELFTEST] PASS thermostat stale 120s
+[SELFTEST] PASS test room lost 15s <= room stale
+[SELFTEST] PASS OFF settle 15s
+[SELFTEST] PASS setpoint settle 30s
+[SELFTEST] PASS 250k start wait 60s
+[SELFTEST] PASS 250k loss wait 30s
+[SELFTEST] PASS 250k accept-all 12s
+[SELFTEST] PASS 250k any wait 60s
+[SELFTEST] PASS 250k retest 60s
+[SELFTEST] PASS 250k wait order ok
+[SELFTEST] PASS idle sleep 10s
+[SELFTEST] PASS init delay 2s
+[SELFTEST] PASS wake burst 87ms
+[SELFTEST] PASS error log cap 100
+[SELFTEST] PASS error rate limit 60s
+[SELFTEST] PASS LIVE heat start timeout 4 min
+[SELFTEST] PASS LIVE heater fault grace 15s
+[SELFTEST] PASS LIVE heater lost timeout 4 min
+[SELFTEST] PASS FF heat OFF retry 30s
+[SELFTEST] PASS error names set 1-23
+[SELFTEST] PASS notify_pin GPIO 33
+[SELFTEST] PASS notify blink codes 1-17
+[SELFTEST] PASS notify rate default 0.5s
+[SELFTEST] PASS notify multi gap 3x
+[SELFTEST] PASS battery capture 0xAF raw 252
+[SELFTEST] PASS battery capture 0x9A raw 251
+[SELFTEST] PASS battery capture 0x46 rejected
+[SELFTEST] PASS battery priority 120 wins
+[SELFTEST] PASS software filter keeps Firefly DGNs + 1FFFD
+[SELFTEST] PASS software filter rejects foreign DGNs
+[SELFTEST] PASS shared rings 250k=128 500k=64
+[SELFTEST] PASS dual-core task and queues ready
+[SELFTEST] SUMMARY pass=48 fail=0
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
+[SERIAL] ok=1
+[ERRLOG] 0 entries, boot 1:
+[ERRLOG] Log is empty.
+[SERIAL] ok=1
+[FRAMES] Recent 250k MCP2515 Firefly RX frames:
+[FRAMES] No 250k frames yet.
+[SERIAL] ok=1
+[FRAMES] No 500k frames yet.
+[SERIAL] ok=1
+[FRAMES] No 500k frames yet.
+[SERIAL] ok=1
+[FRAMES] Usage: FRAMES 250K | RX | 500 [RX|TX]
+[SERIAL] ok=0
+[SERIAL] Frame buffers cleared (250k, 500k TX, 500k RX).
+[SERIAL] ok=1
+[UI] Simulated AC cooling ON.
+[TEST COOL] Simulated cooling is ON
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=1 coolSim=1 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Simulated AC cooling ON.
+[SERIAL] ok=1
+[UI] Simulated AC cooling OFF.
+[TEST COOL] Simulated cooling is OFF
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Simulated AC cooling OFF.
+[SERIAL] ok=1
+[UI] Wake Verify
+[SERIAL] ok=1
+STATUS phase=Wake Verify mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Wake Verify
+[SERIAL] ok=1
+[UI] Passive Listen
+[SERIAL] ok=1
+[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
+[TWAI] Reset to idle (500k normal, queues clear).
+[UI] Reset passive. Returned to passive listen (zero TX, no OFF sent).
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
+[SERIAL] ok=1
+[SERIAL] ok=0 Unknown command.
+[TEST HEAT] Blocked: Firefly ambient temp not fresh yet. Enter a fake ambient temp.
+[SERIAL] ok=0
+[TEMP-ONLY-BRIDGE] Blocked: no Firefly ambient temp from 250k MCP2515 bus.
+[SERIAL] ok=0
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP] ready on 250k Firefly (NORMAL, filtered=0) at 100000 Hz SPI (round 1, attempt 1)
+[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
+[MCP LOOPBACK] PASS: frame sent and received back (id=0x19FFE098 data=DEADBEEF)
+[SERIAL] ok=1
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP] ready on 250k Firefly (NORMAL, filtered=0) at 100000 Hz SPI (round 1, attempt 1)
+[LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=0)
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=1 mcpFiltered=1 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
+[SERIAL] ok=1
+[STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=1
+[STOP PATH] stop_all: clearing test flags
+[STOP PATH] stop_all: flags cleared heatRunning=0 any=1
+[STOP PATH] stop_all: before MCP reset
+[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
+[STOP PATH] stop_all: after MCP reset
+[STOP PATH] stop_all: before clearTxQueue/twaiResetToIdle
+[TWAI] Reset to idle (500k normal, queues clear).
+[STOP PATH] stop_all: after twaiResetToIdle
+[UI] Stopped all tests and listening. No frame was sent.
+[STOP ALL] OK: stopped all tests and listening. No frame sent.
+[SERIAL] ok=1
+[STOP PATH] stop_all: done
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP] ready on 250k Firefly (NORMAL, filtered=0) at 100000 Hz SPI (round 1, attempt 1)
+[LISTEN250K] OK: listening on 250k for all IDs (rx250=0)
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=1 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Stopped all tests and listening. No frame was sent.
+[SERIAL] ok=1
+[STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=1
+[STOP PATH] stop_all: clearing test flags
+[STOP PATH] stop_all: flags cleared heatRunning=0 any=1
+[STOP PATH] stop_all: before MCP reset
+[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
+[STOP PATH] stop_all: after MCP reset
+[STOP PATH] stop_all: before clearTxQueue/twaiResetToIdle
+[TWAI] Reset to idle (500k normal, queues clear).
+[STOP PATH] stop_all: after twaiResetToIdle
+[UI] Stopped all tests and listening. No frame was sent.
+[STOP ALL] OK: stopped all tests and listening. No frame sent.
+[SERIAL] ok=1
+[STOP PATH] stop_all: done
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Stopped all tests and listening. No frame was sent.
+[SERIAL] ok=1
+[STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=0
+[STOP PATH] stop_all: clearing test flags
+[STOP PATH] stop_all: flags cleared heatRunning=0 any=0
+[STOP PATH] stop_all: MCP reset skipped (chip not initialized)
+[STOP PATH] stop_all: before clearTxQueue/twaiResetToIdle
+[TWAI] Reset to idle (500k normal, queues clear).
+[STOP PATH] stop_all: after twaiResetToIdle
+[UI] Nothing was running. All tests are stopped.
+[STOP ALL] OK: nothing was running. All tests are stopped.
+[SERIAL] ok=1
+[STOP PATH] stop_all: done
+[MCP probe-final] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0x00 CNF3=0x00 CANINTF=0x00 EFLG=0x00
+[MCP DIAG] CANSTAT=0x80 CFG=0x80 EFLG=0x00 RW=yes comms=rw@100000
+[MCP TEST] Started: MCP2515 self-test runs for 15 seconds.
+[SERIAL] ok=1
+[TEST] Blocked: the MCP2515 test is running. Stop it first (STOP_ALL or STOP_BRIDGE).
+[SERIAL] ok=0
+[TEST] Blocked: the MCP2515 test is running. Stop it first (STOP_ALL or STOP_BRIDGE).
+[SERIAL] ok=0
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 1
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 2
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 3
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 4
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 5
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 6
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 7
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 8
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 9
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 10
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 11
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 12
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 13
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 14
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 15
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 16
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 17
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 18
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 19
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 20
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 21
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 22
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 23
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 24
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 25
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 26
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 27
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 28
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 29
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 30
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 31
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 32
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 33
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 34
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 35
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 36
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 37
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 38
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 39
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 40
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 41
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 42
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 43
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 44
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 45
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 46
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 47
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 48
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 49
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 50
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 51
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 52
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 53
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 54
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 55
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 56
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 57
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 58
+[MCP FILTER] ACCEPT-ALL masks=0 PASS
+[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP TEST] OK attempt 59
+[MCP TEST] PASS attempts=59 recoveries=0 lastComms=rw@100000
+[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
+[STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=0
+[STOP PATH] stop_all: clearing test flags
+[STOP PATH] stop_all: flags cleared heatRunning=0 any=0
+[STOP PATH] stop_all: MCP reset skipped (chip not initialized)
+[STOP PATH] stop_all: before clearTxQueue/twaiResetToIdle
+[TWAI] Reset to idle (500k normal, queues clear).
+[STOP PATH] stop_all: after twaiResetToIdle
+[UI] Nothing was running. All tests are stopped.
+[STOP ALL] OK: nothing was running. All tests are stopped.
+[SERIAL] ok=1
+[STOP PATH] stop_all: done
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Nothing was running. All tests are stopped.
+[SERIAL] ok=1
+[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
+[TWAI] Reset to idle (500k normal, queues clear).
+[UI] Reset passive. Returned to passive listen (zero TX, no OFF sent).
+[SERIAL] ok=1
+[DEBUG] Debug mode ON
+[SERIAL] ok=1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
+[SERIAL] ok=1
+
+SUMMARY: 47 passed, 0 failed

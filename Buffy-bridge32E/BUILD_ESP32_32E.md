@@ -62,5 +62,15 @@ Arduino CLI and ESP32 core 3.3.12, FQBN `esp32:esp32:esp32` (ESP32 Dev Module,
 4MB flash, 240 MHz, PSRAM disabled): **compile PASS**. Latest build after the
 serial test command change: Flash 1146376 bytes (87%) of 1310720; RAM 68672
 bytes (20%) of 327680. The TXS0108E channel reorder after that changed only a
-comment, so it was not built again. Not flashed and not tested on the 32E board
-yet.
+comment, so it was not built again.
+
+**Flashed 2026-12-30 (user said "Flash it and run a test"):** rebuild after the
+doc/comment changes: compile PASS, flash 1146392 bytes (87%), RAM 68672 bytes
+(20%). Upload to COM9 PASS (ESP32-D0WD-V3 rev 3.1, 240 MHz, hash verified,
+hard reset). No-TX serial test script: **47 passed, 0 failed**. `SELFTEST`
+48 pass, 0 fail. `MCP LOOPBACK` PASS and `MCP TEST` PASS at 100000 Hz SPI
+(attempts=59, recoveries=0). `CANCORE` shows the CAN task running on core 0
+with loops advancing. `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TESTLIST`
+PASS. `CANFILETEST 3` failed only because no CAN frames came in (the 250k bus
+was silent; `LISTEN250KF` saw 0 frames). No TX test was run. The boot log was
+not captured through the DTR reset. See `COMPUTER_TRANSFER_BUFFY.md`.

@@ -1,7 +1,7 @@
 # Dual-core CAN split and battery voltage API
 
 Date: 2026-12-29. Project: `Buffy-bridge32E/Buffy-bridge32E.ino`.
-Status: code compiles for ESP32-DevKit-32E V2.0. Not flashed. Not tested on hardware.
+Status: flashed to the ESP32-DevKit-32E V2.0 on 2026-12-30. No-TX serial checks passed. Bus, TX, and web tests still pending.
 All active 32E notes and images are in `Buffy-bridge32E/`. The wiring channel
 map changed on 2026-12-29 (see section 8 and `WIRING_ESP32_32E.md`).
 
@@ -244,6 +244,7 @@ Before any frame arrives, the response is
   `A1`-`A3`/`B1`-`B3` spare. GPIO pins unchanged. Comment-only sketch change;
   not built again. Wiring guide rule added: 3.3 V stays on A, 5 V stays on B
   (VCCA ≤ VCCB, VCCA max 3.6 V).
+- 2026-12-30: flashed to the 32E board on COM9 after user said "Flash it and run a test" (compile PASS, flash 1146392 bytes 87%, RAM 68672 bytes 20%, upload and hash verify PASS). No-TX serial test script: 47 passed, 0 failed (`SELFTEST` 48/0, `MCP LOOPBACK` PASS, `MCP TEST` PASS at 100000 Hz SPI, attempts=59 recoveries=0). `CANCORE`: CAN task running on core 0, loops advancing, software filter 6 DGNs + 1FFFD, MCP accept-all. `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TESTLIST` PASS. `CANFILETEST 3` FAIL because no CAN frames came in (the 250k bus was silent, `LISTEN250KF` saw 0 frames). No TX test run. Boot log not captured through DTR reset. Fixed old message patterns in `test_serial.ps1` (TEST HEAT block text, MCP TEST block text, and STOP_ALL before LISTEN250K).
 - 2026-12-30: wireless switch note added (user): switch on `D35` with an
   external 10 kΩ pull-up to `3V3` and switch to `GND`; `D35` LOW = wireless ON.
   Saved as todo only. No code change. See section 7 item 10 and

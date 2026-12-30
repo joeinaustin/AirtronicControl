@@ -384,9 +384,10 @@ cause.
   `SERIAL_BUS_TEST_PLAN.md`. Dual-core, shared-file, battery, and TX serial
   tests are listed in `SERIAL_TESTING.md`; `TESTLIST` prints them on serial.
 - This guide describes the firmware as of 2026-12-26, copied to the 32E
-  project. The 32E build is compiled only. It is not flashed or tested on the
-  32E board yet. See `BUILD_ESP32_32E.md` and
-  `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the new changes.
+  project. The 32E build was flashed on 2026-12-30 and passed the no-TX serial
+  test script (47/47). Bus, TX, heat, and web page tests are still pending. See
+  `BUILD_ESP32_32E.md` and `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the new
+  changes.
 - The van has a 12 V chassis battery and a 53 V house battery, plus solar. The
   bridge reads only the 12 V chassis battery for now. Tracking both batteries
   and solar will come later.

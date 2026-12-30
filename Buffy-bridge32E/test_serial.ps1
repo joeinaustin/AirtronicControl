@@ -222,7 +222,8 @@ try {
     $stOk = $stMatch.Success -and $stMatch.Groups[2].Value -eq "0" -and
             $stMatch.Groups[1].Value -eq "$passLines" -and $failLines -eq 0 -and
             ($st -match "\[SERIAL\] ok=1")
-    Add-Result "SELFTEST all rule checks" $stOk (if ($stMatch.Success) { $stMatch.Value + " lines=" + $passLines } else { Get-Line $st "SELFTEST" })
+    $stDetail = if ($stMatch.Success) { $stMatch.Value + " lines=" + $passLines } else { Get-Line $st "SELFTEST" }
+    Add-Result "SELFTEST all rule checks" $stOk $stDetail
 
     Add-Section "Status fields"
     $status = Get-Status
@@ -285,13 +286,14 @@ try {
     [void](Test-Cmd "Unknown command rejected" "boguscommand" "Unknown command" $false 1200)
 
     Add-Section "Blocked test guards"
-    [void](Test-Cmd "TEST HEAT blocked without heater" "test_heat" "\[TEST HEAT\] Blocked: no fresh 500k" $false 1200)
+    [void](Test-Cmd "TEST HEAT blocked without heater" "test_heat" "\[TEST HEAT\] Blocked: Firefly ambient temp not fresh yet" $false 1200)
     [void](Test-Cmd "TEMP-ONLY blocked without ambient" "temp-only-bridge" "\[TEMP-ONLY-BRIDGE\] Blocked" $false 1200)
 
     Add-Section "MCP2515 tests"
     [void](Test-Cmd "MCP LOOPBACK" "mcp_loopback" "\[MCP LOOPBACK\] PASS" $true 3000)
     [void](Test-Cmd "LISTEN250KF starts filtered" "listen250kf" "\[LISTEN250KF\] OK" $true 3000)
     Test-Status "STATUS filtered listen active" "mcpListening=1 mcpFiltered=1"
+    [void](Test-Cmd "STOP_ALL before accept-all" "stop_all" "No frame sent" $true 1500)
     [void](Test-Cmd "LISTEN250K accept-all starts" "listen250k" "\[LISTEN250K\] OK" $true 3000)
     Test-Status "STATUS accept-all active" "mcpListening=1 mcpFiltered=0"
     [void](Test-Cmd "STOP_ALL stops listening, no frame" "stop_all" "No frame sent" $true 1500)
@@ -301,8 +303,8 @@ try {
     if (-not $SkipMcpTest) {
         $start = Send-Cmd -Cmd "mcp_test" -TimeoutMs 1500
         Add-Result "MCP TEST starts" (($start -match "\[MCP TEST\] Started") -and ($start -match "\[SERIAL\] ok=1")) (Get-Line $start "\[MCP TEST\]")
-        [void](Test-Cmd "MCP LOOPBACK blocked during MCP TEST" "mcp_loopback" "Blocked: MCP test is running" $false 1500)
-        [void](Test-Cmd "MCP TEST second start rejected" "mcp_test" "Already running" $false 1500)
+        [void](Test-Cmd "MCP LOOPBACK blocked during MCP TEST" "mcp_loopback" "Blocked: the MCP2515 test is running" $false 1500)
+        [void](Test-Cmd "MCP TEST second start rejected" "mcp_test" "Blocked: the MCP2515 test is running" $false 1500)
         $done = Wait-ForPattern -Pattern "\[MCP TEST\] (PASS|FAIL)" -TimeoutMs 18000
         Add-Result "MCP TEST 15s finishes PASS" ($done -match "\[MCP TEST\] PASS") (Get-Line $done "\[MCP TEST\] (PASS|FAIL)")
     }
