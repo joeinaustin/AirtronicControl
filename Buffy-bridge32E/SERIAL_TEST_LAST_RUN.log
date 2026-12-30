@@ -1,3 +1,4 @@
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=194072 largest=110580
 [DEBUG] Debug mode ON
 [SERIAL] ok=1
 KILOVER v6 buffy-normal-mode-filter+real-dgn+decode
@@ -19,6 +20,7 @@ CANFILETEST [S]     - Prove CAN core fills shared file for S seconds, default 3 
 BATTERY             - Show shared battery voltage and API path (no TX)
 BATTERYTEST         - Check battery decode with capture frames (no TX)
 SOFTFILTERTEST      - Check software 250k DGN filter, hardware accept-all (no TX)
+DS18B20             - Read DS18B20 1-Wire sensor(s) on D27 (no TX)
 TXQUEUE             - Show TX queue and CAN core queue counters (no TX)
 TXQUEUETEST         - Send one 0x60D via CAN core TX queue and verify (TX; manual only)
 MCPTX               - Send Firefly panel heat OFF frame via CAN core MCP TX path (TX; manual only)
@@ -44,6 +46,7 @@ FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)
 TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)
 OEM_HEAT [F] [AMB]  - OEM start heat: listen 2 s first, then OEM start sequence at F with fake ambient AMB (TX)
 OEM_HEAT_FF [F]     - OEM heat with FF ambient: listen 2 s and check Firefly ambient; fails to start if none (TX)
+OEM_HEAT_DS [F]     - OEM heat with DS18B20 ambient on D27: listen 2 s and check the sensor; fails to start if none (TX)
 AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (41-100 F; no TX)
 TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)
 SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)
@@ -69,6 +72,7 @@ CANFILETEST [S]     - Prove CAN core fills shared file for S seconds, default 3 
 BATTERY             - Show shared battery voltage and API path (no TX)
 BATTERYTEST         - Check battery decode with capture frames (no TX)
 SOFTFILTERTEST      - Check software 250k DGN filter, hardware accept-all (no TX)
+DS18B20             - Read DS18B20 1-Wire sensor(s) on D27 (no TX)
 TXQUEUE             - Show TX queue and CAN core queue counters (no TX)
 TXQUEUETEST         - Send one 0x60D via CAN core TX queue and verify (TX; manual only)
 MCPTX               - Send Firefly panel heat OFF frame via CAN core MCP TX path (TX; manual only)
@@ -94,6 +98,7 @@ FORCE_OFF_STOP      - Stop LIVE then start OFF-until-idle (TX)
 TEST_HEAT [F] [AMB] - Start 500k heat test at F with fake ambient AMB (TX; wakes silent heater with burst)
 OEM_HEAT [F] [AMB]  - OEM start heat: listen 2 s first, then OEM start sequence at F with fake ambient AMB (TX)
 OEM_HEAT_FF [F]     - OEM heat with FF ambient: listen 2 s and check Firefly ambient; fails to start if none (TX)
+OEM_HEAT_DS [F]     - OEM heat with DS18B20 ambient on D27: listen 2 s and check the sensor; fails to start if none (TX)
 AMBIENT [F|OFF]     - Set or clear fake ambient temp F for test_heat (41-100 F; no TX)
 TEMP-ONLY-BRIDGE    - Queue 0x54 room-temp-only frame (TX)
 SIM_COOLING ON/OFF  - Toggle simulated AC cooling (manual only; old name TEST COOL still works)
@@ -106,6 +111,7 @@ STEP_NEXT/STEP_PREV - Move commissioning step forward/back (manual only; old nam
 CLEAR_FRAMES        - Clear recent frame buffers (manual only; old name CLEAR still works)
 RESET_PASSIVE       - HARD reset to passive listen (manual only). Cancels a run or stop at once and sends NO OFF frames. Use STOP_BRIDGE or FORCE_OFF if the heater may be running. Old name RESET still works.
 [SERIAL] ok=1
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=190248 largest=110580
 [SELFTEST] PASS raw 41F->50
 [SELFTEST] PASS raw 75F->239
 [SELFTEST] PASS raw 100F->378
@@ -160,9 +166,9 @@ STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 t
 STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
 STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
 STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
-STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
+STATUS lastAction=Listening passively on both buses. TX is locked until you approve it via the web UI.
 [SERIAL] ok=1
-[ERRLOG] 0 entries, boot 1:
+[ERRLOG] 0 entries, boot 4:
 [ERRLOG] Log is empty.
 [SERIAL] ok=1
 [FRAMES] Recent 250k MCP2515 Firefly RX frames:
@@ -217,8 +223,14 @@ STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sen
 [SERIAL] ok=0 Unknown command.
 [TEST HEAT] Blocked: Firefly ambient temp not fresh yet. Enter a fake ambient temp.
 [SERIAL] ok=0
+[OEM HEAT DS] Blocked: Test setpoint 40 F is outside the OEM controller range 41-100 F.
+[SERIAL] ok=0
 [TEMP-ONLY-BRIDGE] Blocked: no Firefly ambient temp from 250k MCP2515 bus.
 [SERIAL] ok=0
+[DS18B20] ROM 28FFEAEAB21605F7 family=0x28 crc=OK
+[DS18B20] sensor 1 raw=444 temp=27.75 C (81.95 F) crc=OK
+[DS18B20] PASS sensors=1 pin=D27
+[SERIAL] ok=1
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -282,6 +294,7 @@ STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBl
 STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [SERIAL] ok=1
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=189964 largest=110580
 [STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=0
 [STOP PATH] stop_all: clearing test flags
 [STOP PATH] stop_all: flags cleared heatRunning=0 any=0
@@ -377,6 +390,7 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 19
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=189964 largest=110580
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -457,6 +471,7 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 39
+[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=189964 largest=110580
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -569,4 +584,4 @@ STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterA
 STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
 [SERIAL] ok=1
 
-SUMMARY: 47 passed, 0 failed
+SUMMARY: 49 passed, 0 failed

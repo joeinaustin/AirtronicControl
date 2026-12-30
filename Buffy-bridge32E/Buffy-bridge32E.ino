@@ -5992,7 +5992,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     if (spArg.length() > 0) {
       const int spF = spArg.toInt();
       if (!setpointInRange(spF)) {
-        char emsg[ERR_DETAIL_MAX];
+        char emsg[192];
         snprintf(emsg, sizeof(emsg), "Test setpoint %d F is outside the OEM controller range 41-100 F.", spF);
         setTestResult("oem_heat_ds", false, "%s", emsg);
         serialPrintf("[OEM HEAT DS] Blocked: %s", emsg);

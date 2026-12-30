@@ -90,4 +90,9 @@ keeps a fresh reading in C/F. Serial `OEM_HEAT_DS [F]` (aliases `oem_ds`,
 Firefly. New `/test-500k` button "OEM heat with DS18B20 ambient" uses the
 existing Setpoint box. New `GET /api/temperature` JSON and the `/api` page show
 DS18B20 temperature, Firefly ambient, and Firefly setpoint. Compile PASS:
-flash 1157616 bytes (88%), RAM 68720 bytes (20%). Not flashed.
+flash 1157616 bytes (88%), RAM 68720 bytes (20%). Flashed COM9 PASS (hash
+verified, hard reset). Fixed `OEM_HEAT_DS` bad-setpoint message buffer
+(24 -> 192 bytes), rebuilt and reflashed COM9 PASS. No-TX serial test script:
+**49 passed, 0 failed** (`DS18B20 probe PASS` 27.75 C / 81.95 F,
+`OEM HEAT DS bad setpoint rejected`, `MCP LOOPBACK` PASS, `MCP TEST` PASS).
+No TX test, heat run, UI button view, or API page check was done.
