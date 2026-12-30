@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-30. Applies to Buffy-bridge32E, a copy of Buffy-bridgeV2 for the ESP32-DevKit-32E V2.0 board. Firmware logic is the same as V2. Board pins are new: MCP2515 INT=18, SCK=19, MOSI=21, MISO=22, CS=23; TXS0108E channels INT `A8/B8`, SCK `A7/B7`, MOSI `A6/B6`, MISO `A5/B5`, CS `A4/B4` (3.3 V on A, 5 V on B); TWAI TX=25, RX=26 (wires crossed: D25 to CRX, D26 to CTX); notify LED GPIO 33. Use the CH340G COM port and board `ESP32 Dev Module` (no PSRAM). Flashed to the 32E board (COM9) on 2026-12-30: no-TX test script passed 47/47, `SELFTEST` 48/0, `MCP LOOPBACK` and `MCP TEST` PASS at 100000 Hz SPI. `CANFILETEST 3` failed only because the 250k bus was silent (0 frames). Bus, TX, and web tests are still pending. The copied notes below record the S3 project history and tests. See `WIRING_ESP32_32E.md`, `BUILD_ESP32_32E.md`, and `COMPUTER_TRANSFER_BUFFY.md`.
+Updated: 2026-12-30. Applies to Buffy-bridge32E, a copy of Buffy-bridgeV2 for the ESP32-DevKit-32E V2.0 board. Firmware logic is the same as V2. Board pins are new: MCP2515 INT=18, SCK=19, MOSI=21, MISO=22, CS=23; TXS0108E channels INT `A8/B8`, SCK `A7/B7`, MOSI `A6/B6`, MISO `A5/B5`, CS `A4/B4` (3.3 V on A, 5 V on B); TWAI TX=25, RX=26 (wires crossed: D25 to CRX, D26 to CTX); notify LED GPIO 33. Use the CH340G COM port and board `ESP32 Dev Module` (no PSRAM). Flashed to the 32E board (COM9) on 2026-12-30: no-TX test script passed 47/47, `SELFTEST` 48/0, `MCP LOOPBACK` and `MCP TEST` PASS at 100000 Hz SPI. DS18B20 probe on D27 PASS (25.06 C), and `MCP LOOPBACK` PASS again after the OneWire probe build. `CANFILETEST 3` failed only because the 250k bus was silent (0 frames). Bus, TX, and web tests are still pending. The copied notes below record the S3 project history and tests. See `WIRING_ESP32_32E.md`, `BUILD_ESP32_32E.md`, and `COMPUTER_TRANSFER_BUFFY.md`.
 
 
 Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
@@ -50,6 +50,11 @@ preference. Also prints the live shared battery value if present.
 5. `SOFTFILTERTEST` (aliases `FILTERTEST`, `CANFILTERTEST`) - no TX. Checks the
 software filter keeps the 6 Firefly DGNs plus `1FFFD`, and rejects foreign/other
 DGNs. Hardware filters are off; MCP2515 runs accept-all.
+5b. `DS18B20` (alias `TEMP_SENSOR`) - no TX, no state change. Probes the 1-Wire
+bus on `D27` (GPIO 27), prints the ROM code and CRC, starts a conversion, and
+prints each sensor's temperature in C and F. PASS when a sensor answers with a
+good CRC. Tested PASS on 2026-12-30: one sensor `28FFEAEAB21605F7`, 25.06 C
+(77.11 F). Serial only; no web page, not used by bridge logic.
 6. `TXQUEUE` (alias `QUEUE`) - no TX. Shows TWAI queue free slots, queued/sent/
 drop counters, and MCP TX request counters.
 7. `TXQUEUETEST` - **TX, manual only.** Sends one `0x60D` heartbeat through the
@@ -60,8 +65,8 @@ Firefly panel heat OFF frame (`1FEF9`) through the CAN core MCP transmit path.
 Inits accept-all MCP if needed and restores idle after. Blocked while LIVE or
 another test runs.
 
-`CANCORE`, `CANFILETEST`, `BATTERY*`, `SOFTFILTERTEST`, and `TXQUEUE` do not send
-CAN frames. `TXQUEUETEST` and `MCPTX` send frames; use them only with the OEM
+`CANCORE`, `CANFILETEST`, `BATTERY*`, `SOFTFILTERTEST`, `DS18B20`, and `TXQUEUE`
+do not send CAN frames. `TXQUEUETEST` and `MCPTX` send frames; use them only with the OEM
 controller disconnected from the 500k bus and the heater area safe.
 
 ## Default checks (no TX)

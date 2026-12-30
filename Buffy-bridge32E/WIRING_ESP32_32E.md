@@ -230,8 +230,11 @@ It is active HIGH: pin HIGH turns the LED on, pin LOW turns it off.
 ## 2d. DS18B20 temperature sensor (optional, `GPIO 27`, `D27`)
 
 A DS18B20 1-Wire temperature sensor is assigned to the free plain GPIO `D27`.
-This pin is reserved for the sensor. No DS18B20 read code or library is in the
-firmware yet.
+This pin is reserved for the sensor. The firmware has a serial probe command
+`DS18B20` (serial only, no web page, no CAN TX). It reads the ROM code, checks
+the CRC, and prints the temperature in C and F. Tested PASS on 2026-12-30:
+ROM `28FFEAEAB21605F7`, 25.06 C (77.11 F). The reading is not used by bridge
+logic yet.
 
 | DS18B20 pin | Connect to | Notes |
 |---|---|---|
@@ -303,7 +306,7 @@ wireless is ON. When `D35` is HIGH, the wireless is OFF.
 | `GPIO 23` | `D23` | **MCP2515 `CS`** | Via TXS0108E A4/B4. Plain GPIO. |
 | `GPIO 25` | `D25` | **TWAI `TX`** | Direct to SN65HVD230 `CRX` (crossed). |
 | `GPIO 26` | `D26` | **TWAI `RX`** | Direct from SN65HVD230 `CTX` (crossed). |
-| `GPIO 27` | `D27` | **DS18B20 `DQ`** | 1-Wire data, 4.7 kΩ pull-up to `3V3`. Reserved; no read code yet. |
+| `GPIO 27` | `D27` | **DS18B20 `DQ`** | 1-Wire data, 4.7 kΩ pull-up to `3V3`. Serial `DS18B20` probe command (tested 2026-12-30). |
 | `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
 | `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
 | `GPIO 34` | `D34` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
@@ -347,7 +350,8 @@ the header. Do not use them.
    Remove any external MISO divider.
 6. Confirm the notify LED: `D33` -> 330 Ω -> LED anode; cathode -> `GND`.
 7. Confirm the DS18B20: `VDD` to `3V3`, `GND` to `GND`, `DQ` to `D27`, and a
-   `4.7 kΩ` resistor from `D27` to `3V3`.
+   `4.7 kΩ` resistor from `D27` to `3V3`. After boot, send serial `DS18B20`;
+   expect the ROM line, a temperature, and `[DS18B20] PASS`.
 8. Connect the board to the PC with a USB cable. The CH340G makes a serial COM
    port. In Arduino IDE select board **ESP32 Dev Module** (`esp32:esp32:esp32`),
    upload speed **115200**, flash size **4MB**, PSRAM **Disabled**. Close any
@@ -370,5 +374,6 @@ the header. Do not use them.
   GPIO1 and GPIO3 free for USB serial and flashing.
 - No PSRAM is present. Do not enable PSRAM in the build.
 - The firmware and pin map were compiled for `esp32:esp32:esp32`; see
-  `Buffy-bridge32E/BUILD_ESP32_32E.md` for the build result. The build has not
-  been flashed or tested on this board yet.
+  `Buffy-bridge32E/BUILD_ESP32_32E.md` for the build result. The 32E board was
+  flashed on 2026-12-30; no-TX serial checks, the `DS18B20` probe, and
+  `MCP LOOPBACK` passed. Bus, TX, heat, and web tests are still pending.

@@ -381,8 +381,10 @@ cause.
   and `BUILD_ESP32_32E.md`. Reference pictures are `esp32-s32e.png`,
   `TXS0108E.png`, and `MCP2515.png` in this folder.
 - Serial commands and the guided bus test plan are in `SERIAL_TESTING.md` and
-  `SERIAL_BUS_TEST_PLAN.md`. Dual-core, shared-file, battery, and TX serial
-  tests are listed in `SERIAL_TESTING.md`; `TESTLIST` prints them on serial.
+  `SERIAL_BUS_TEST_PLAN.md`. Dual-core, shared-file, battery, DS18B20, and TX
+  serial tests are listed in `SERIAL_TESTING.md`; `TESTLIST` prints them on
+  serial. Send `DS18B20` to read the temperature sensor on `D27`. It only
+  prints on serial; the bridge does not use the reading yet.
 - This guide describes the firmware as of 2026-12-26, copied to the 32E
   project. The 32E build was flashed on 2026-12-30 and passed the no-TX serial
   test script (47/47). Bus, TX, heat, and web page tests are still pending. See

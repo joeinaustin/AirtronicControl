@@ -74,3 +74,11 @@ with loops advancing. `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TESTLIST`
 PASS. `CANFILETEST 3` failed only because no CAN frames came in (the 250k bus
 was silent; `LISTEN250KF` saw 0 frames). No TX test was run. The boot log was
 not captured through the DTR reset. See `COMPUTER_TRANSFER_BUFFY.md`.
+
+**DS18B20 serial probe added + reflashed 2026-12-30:** added `#include <OneWire.h>`
+and serial command `DS18B20` (alias `TEMP_SENSOR`) on `D27` (GPIO 27). Compile
+PASS: flash 1149640 bytes (87%), RAM 68672 bytes (20%). Upload to COM9 PASS
+(hash verified, hard reset). Serial `DS18B20`: ROM `28FFEAEAB21605F7`, family
+0x28, CRC OK, raw 401, **25.06 C (77.11 F)**, `PASS sensors=1 pin=D27`.
+`MCP LOOPBACK`: PASS (id `0x19FFE098`, data `DEADBEEF`). No web page and no CAN
+TX added; the temperature is not used by bridge logic.

@@ -352,7 +352,11 @@ No-TX serial test script: 47 passed, 0 failed (`SELFTEST` 48/0, `MCP LOOPBACK`
 PASS, `MCP TEST` PASS at 100000 Hz SPI, `CANCORE` task running on core 0,
 `BATTERYTEST`/`SOFTFILTERTEST`/`TXQUEUE`/`TESTLIST` PASS). `CANFILETEST 3`
 failed only because no 250k frames came in (bus silent). No TX or live bus
-test yet. Full details: `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
+test yet. Added serial `DS18B20` probe on `D27` (OneWire): flash 1149640 bytes
+(87%), RAM 68672 bytes (20%), reflashed 2026-12-30, PASS (one sensor, 25.06 C /
+77.11 F). `MCP LOOPBACK` PASS again (id `0x19FFE098`, data `DEADBEEF`). The
+temperature is not used by bridge logic yet. Full details:
+`DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
 
 ## Current verification status (2026-12-25)
 

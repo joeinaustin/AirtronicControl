@@ -17,6 +17,7 @@
 #include <driver/twai.h>
 #include <esp_system.h>
 #include <mcp2515.h>
+#include <OneWire.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -4597,6 +4598,52 @@ static bool runSoftFilterTest() {
   return ok;
 }
 
+// DS18B20 1-Wire probe on D27 (GPIO 27). Read-only test, no CAN TX.
+static bool runDs18b20Probe() {
+  const uint8_t pin = 27;
+  OneWire ow(pin);
+  uint8_t addr[8];
+  uint8_t found[4][8];
+  uint8_t count = 0;
+  ow.reset_search();
+  while (count < 4 && ow.search(addr)) {
+    const bool crcOk = (OneWire::crc8(addr, 7) == addr[7]);
+    Serial.printf("[DS18B20] ROM %02X%02X%02X%02X%02X%02X%02X%02X family=0x%02X crc=%s\n",
+                  addr[0], addr[1], addr[2], addr[3], addr[4], addr[5], addr[6], addr[7],
+                  addr[0], crcOk ? "OK" : "FAIL");
+    if (crcOk) memcpy(found[count++], addr, 8);
+    delay(2);
+  }
+  if (count == 0) {
+    Serial.println("[DS18B20] No 1-Wire sensor found on D27 (GPIO 27). Check VDD=3V3, GND, DQ=D27, 4.7k pull-up to 3V3.");
+    Serial.println("[DS18B20] FAIL");
+    return false;
+  }
+  // Start conversion on all sensors (3-wire power, no parasite power).
+  ow.reset();
+  ow.skip();
+  ow.write(0x44);
+  delay(750);
+  bool ok = true;
+  for (uint8_t i = 0; i < count; i++) {
+    uint8_t data[9] = {0};
+    ow.reset();
+    ow.select(found[i]);
+    ow.write(0xBE);
+    for (uint8_t j = 0; j < 9; j++) data[j] = ow.read();
+    const bool crcOk = (OneWire::crc8(data, 8) == data[8]);
+    const int16_t raw = static_cast<int16_t>((data[1] << 8) | data[0]);
+    const float c = static_cast<float>(raw) * 0.0625f;
+    const float f = c * 9.0f / 5.0f + 32.0f;
+    Serial.printf("[DS18B20] sensor %u raw=%d temp=%.2f C (%.2f F) crc=%s\n",
+                  static_cast<unsigned>(i + 1), static_cast<int>(raw),
+                  static_cast<double>(c), static_cast<double>(f), crcOk ? "OK" : "FAIL");
+    if (!crcOk) ok = false;
+  }
+  Serial.printf("[DS18B20] %s sensors=%u pin=D27\n", ok ? "PASS" : "FAIL", static_cast<unsigned>(count));
+  return ok;
+}
+
 static void printTxQueueStats() {
   CanCoreStats s;
   sharedCanGetStats(s);
@@ -4617,6 +4664,7 @@ static void printSerialTestList() {
   Serial.println("[TESTLIST] 2 CANFILETEST 3        - no TX: prove CAN core fills shared file (run LISTEN250KF first for 250k)");
   Serial.println("[TESTLIST] 3 BATTERY / BATTERYTEST - no TX: live battery value + capture-frame decode checks");
   Serial.println("[TESTLIST] 4 SOFTFILTERTEST      - no TX: software 250k DGN filter (hardware accept-all)");
+  Serial.println("[TESTLIST] 4b DS18B20             - no TX: 1-Wire temperature sensor probe on D27 (GPIO 27)");
   Serial.println("[TESTLIST] 5 TXQUEUE / TXQUEUETEST - TXQUEUE no TX; TXQUEUETEST sends one 0x60D via CAN core TX queue (TX)");
   Serial.println("[TESTLIST] 6 SELFTEST / STATUS / ERRLOG / DEBUG ON|OFF");
   Serial.println("[TESTLIST] 7 FRAMES 250K | FRAMES 500 RX | FRAMES 500 TX | CLEAR_FRAMES");
@@ -4762,6 +4810,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
       Serial.println("BATTERY             - Show shared battery voltage and API path (no TX)");
       Serial.println("BATTERYTEST         - Check battery decode with capture frames (no TX)");
       Serial.println("SOFTFILTERTEST      - Check software 250k DGN filter, hardware accept-all (no TX)");
+      Serial.println("DS18B20             - Read DS18B20 1-Wire sensor(s) on D27 (no TX)");
       Serial.println("TXQUEUE             - Show TX queue and CAN core queue counters (no TX)");
       Serial.println("TXQUEUETEST         - Send one 0x60D via CAN core TX queue and verify (TX; manual only)");
       Serial.println("MCPTX               - Send Firefly panel heat OFF frame via CAN core MCP TX path (TX; manual only)");
@@ -4838,6 +4887,12 @@ void processBridgeCmd(const char* cmd, const char* source) {
 
   if (cmdWord == "softfiltertest" || cmdWord == "filtertest" || cmdWord == "canfiltertest") {
     bool ok = runSoftFilterTest();
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
+    return;
+  }
+
+  if (cmdWord == "ds18b20" || cmdWord == "temp_sensor") {
+    bool ok = runDs18b20Probe();
     serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
   }
