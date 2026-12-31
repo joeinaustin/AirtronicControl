@@ -32,16 +32,20 @@
     MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. `A1`-`A3`/`B1`-`B3` are
     spare. Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB).
   - TWAI heater (via SN65HVD230, direct 3.3 V): TX=26, RX=25. Confirmed 2026-12-30: GPIO 26 (D26) -> CTX, GPIO 25 (D25) <- CRX.
-  - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (reserved; no read code yet)
+  - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (used by `serviceDs18b20()` and serial `DS18B20`)
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
   the 30-pin header, and GPIO1 is the UART0 TX/flash pin.
-- Base firmware logic came from `Buffy-bridgeV2`. The 32E sketch now also uses
-  both cores (core 0 CAN task, core 1 app loop), has a shared RAM CAN data
-  file, software 250k filtering (no hardware filters), and the read-only
-  `/api/battery` endpoint. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md`. The battery
-  decoder reads only the 12 V chassis battery for now (6-18 V). The 53 V house
-  battery source and solar are noted for later work.
+- Base firmware logic came from `Buffy-bridgeV2`. The 32E sketch uses both
+  cores: **CAN task on core 1 at priority 10** and **app loop on core 0** via
+  `build_opt.h` (`-DARDUINO_RUNNING_CORE=0`). It has a shared RAM CAN data file,
+  software 250k filtering (no hardware filters), non-blocking TWAI TX, RX drain
+  first, and the read-only `/api/battery` endpoint. MCP2515 SPI probes **1 MHz
+  first** (boot confirms 1,000,000 Hz), then 500 kHz, 100 kHz, and 10 MHz
+  fallback. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` and
+  `CORE_FIX_2026-12-31_RX_OVERFLOW.md`. The current battery decoder reads only
+  the 12 V chassis battery (6-18 V); the 53 V house battery source and solar
+  are noted for later work.
 - MCP pins 18, 19, 21, 22, 23 are grouped on the bottom-right header.
   They are plain GPIO pins; `SPI.begin()` routes SPI through the GPIO matrix.
 - The ESP32 classic uses the same `driver/twai.h` driver, `mcp2515` library,
@@ -64,16 +68,16 @@ serial test command change: Flash 1146376 bytes (87%) of 1310720; RAM 68672
 bytes (20%) of 327680. The TXS0108E channel reorder after that changed only a
 comment, so it was not built again.
 
-**Flashed 2026-12-30 (user said "Flash it and run a test"):** rebuild after the
-doc/comment changes: compile PASS, flash 1146392 bytes (87%), RAM 68672 bytes
-(20%). Upload to COM9 PASS (ESP32-D0WD-V3 rev 3.1, 240 MHz, hash verified,
-hard reset). No-TX serial test script: **47 passed, 0 failed**. `SELFTEST`
-48 pass, 0 fail. `MCP LOOPBACK` PASS and `MCP TEST` PASS at 100000 Hz SPI
-(attempts=59, recoveries=0). `CANCORE` shows the CAN task running on core 0
-with loops advancing. `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TESTLIST`
+**Earlier flash 2026-12-30 (before the 2026-12-31 core fix):** compile PASS,
+flash 1146392 bytes (87%), RAM 68672 bytes (20%). Upload to COM9 PASS
+(ESP32-D0WD-V3 rev 3.1, 240 MHz, hash verified, hard reset). No-TX serial test
+script: **47 passed, 0 failed**. `SELFTEST` 48 pass, 0 fail. `MCP LOOPBACK`
+PASS and `MCP TEST` PASS at the old 100000 Hz SPI. `CANCORE` then showed the
+CAN task on core 0. `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TESTLIST`
 PASS. `CANFILETEST 3` failed only because no CAN frames came in (the 250k bus
 was silent; `LISTEN250KF` saw 0 frames). No TX test was run. The boot log was
-not captured through the DTR reset. See `COMPUTER_TRANSFER_BUFFY.md`.
+not captured through the DTR reset. Superseded by the 2026-12-31 core-fix build
+below.
 
 **DS18B20 serial probe added + reflashed 2026-12-30:** added `#include <OneWire.h>`
 and serial command `DS18B20` (alias `TEMP_SENSOR`) on `D27` (GPIO 27). Compile
@@ -107,4 +111,20 @@ jumper test passed (0 mismatches, TWAI restore OK). Compile PASS: flash
 1158612 bytes (88%), RAM 68720 bytes (20%). Reflashed COM9 PASS. `LISTEN500`
 read-only test then heard heater frames: 291 frames in 10 s, heater status age
 63 ms, heartbeat age 24 ms, `heaterState=0x21`, `twaiErr=0`, `tx500=0`.
-TX, heat, and web tests are still pending.
+TX, heat, and web tests were still pending at that point.
+
+**Core fix: RX overflow + room temperature timeout (2026-12-31, FLASHED, verified with heat ON):**
+moved `canCoreTask` to **core 1 at priority 10**, moved the Arduino app loop to
+**core 0** via new `build_opt.h` (`-DARDUINO_RUNNING_CORE=0`), replaced
+`vTaskDelay(1)` with `taskYIELD()`, moved MCP2515 250k RX drain first, made TWAI
+500k TX non-blocking (`xQueuePeek` + `twai_transmit(&m, 0)`, max 8 per loop),
+and changed the SPI probe order to **1,000,000 Hz first** (`{1000000, 500000,
+100000, 10000000}`). Boot logs: `[CORE] app loop running on core 0`,
+`[CORE] CAN task started on core 1 only (priority 10)...`, and `[MCP MODE]
+NORMAL ... at 1000000 Hz SPI`. Compile PASS: flash **1,158,936 bytes (88%)**,
+RAM **68,720 bytes (20%)**. Flashed COM9 PASS, hash verified, boot 34. Verified
+with heat ON: `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`,
+`heaterState=0x09`, `txFailed=0`, `CANCORE core=1`; stable run `rx250All=35398`,
+`tx500=8482`; boot burst 912 TX frames with 0 overflows; CANable 250k room
+frames 14-16 per 15 s, max gap 2.015 s. Full notes:
+`CORE_FIX_2026-12-31_RX_OVERFLOW.md`.

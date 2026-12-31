@@ -339,6 +339,16 @@ struct CanFrameRecord {
   uint8_t data[8];
 };
 
+// Latest raw frame + source info for one read-only API DC value.
+struct ApiDcSnapshot {
+  uint8_t valid;
+  uint8_t sa;
+  uint8_t dlc;
+  uint8_t data[8];
+  uint32_t ms;
+  uint32_t updates;
+};
+
 static constexpr uint16_t CAN_RX250_RING_SIZE = 128; // power of 2
 static constexpr uint16_t CAN_RX500_RING_SIZE = 64;  // power of 2
 
@@ -389,6 +399,13 @@ struct SharedCanFile {
   uint8_t batteryPriority;   // RV-C device priority byte (120 = battery device)
   uint32_t batteryMs;
   uint32_t batteryUpdates;
+
+  // Read-only API DC snapshots decoded by the CAN core.
+  ApiDcSnapshot dcHouse;      // 1FFFD house bank voltage/current (SA 0x46)
+  ApiDcSnapshot dcSoc;        // 1FFFC house SOC/temperature (SA 0x46)
+  ApiDcSnapshot dcBmsCharger; // 0FF83 BMS-reported charger voltage/current
+  ApiDcSnapshot dcCharger;    // 1FEA3 charger measured DC output
+  ApiDcSnapshot dcInverter;   // 1FEE8 inverter DC voltage/amperage
 
   // Latest TWAI status snapshot for the app core.
   uint8_t twaiStatusValid;
@@ -3422,6 +3439,23 @@ static void sharedCanUpdateBattery(uint8_t sa, uint8_t priority, uint16_t raw, u
   portEXIT_CRITICAL(&g_sharedCanMux);
 }
 
+static void sharedCanUpdateDcSnapshot(ApiDcSnapshot* snap, uint8_t sa,
+                                      uint8_t dlc, const uint8_t* data,
+                                      uint32_t now) {
+  if (snap == nullptr || data == nullptr) return;
+  const uint8_t n = dlc <= 8 ? dlc : 8;
+  portENTER_CRITICAL(&g_sharedCanMux);
+  snap->valid = 1;
+  snap->sa = sa;
+  snap->dlc = n;
+  memset(snap->data, 0, sizeof(snap->data));
+  memcpy(snap->data, data, n);
+  snap->ms = now;
+  snap->updates++;
+  g_sharedCan.version++;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+}
+
 static void sharedTwaiStoreStatus(const twai_status_info_t& st) {
   portENTER_CRITICAL(&g_sharedCanMux);
   g_sharedCan.twaiStatusValid = 1;
@@ -3524,9 +3558,27 @@ static void canCoreTask(void* arg) {
           g_sharedCan.last250Dgn = dgn;
           portEXIT_CRITICAL(&g_sharedCanMux);
           if (!rtr && ext) {
+            const uint8_t sa = static_cast<uint8_t>(id29 & 0xFFUL);
             uint16_t battRaw = 0;
-            if (dgn == 0x1FFFDUL && batteryCandidateFromFrame(f.can_dlc, f.data, &battRaw)) {
-              sharedCanUpdateBattery(static_cast<uint8_t>(id29 & 0xFFUL), f.data[1], battRaw, now);
+            if (dgn == 0x1FFFDUL) {
+              if (batteryCandidateFromFrame(f.can_dlc, f.data, &battRaw)) {
+                sharedCanUpdateBattery(sa, f.data[1], battRaw, now);
+              }
+              if (sa == 0x46 && f.can_dlc >= 8) {
+                const uint16_t houseRaw = static_cast<uint16_t>(f.data[2]) |
+                                          (static_cast<uint16_t>(f.data[3]) << 8);
+                if (houseRaw >= 600 && houseRaw <= 1400) { // 30.00 V .. 70.00 V
+                  sharedCanUpdateDcSnapshot(&g_sharedCan.dcHouse, sa, f.can_dlc, f.data, now);
+                }
+              }
+            } else if (dgn == 0x1FFFCUL && f.can_dlc >= 7) {
+              sharedCanUpdateDcSnapshot(&g_sharedCan.dcSoc, sa, f.can_dlc, f.data, now);
+            } else if (dgn == 0x0FF83UL && f.can_dlc >= 7) {
+              sharedCanUpdateDcSnapshot(&g_sharedCan.dcBmsCharger, sa, f.can_dlc, f.data, now);
+            } else if (dgn == 0x1FEA3UL && f.can_dlc >= 7) {
+              sharedCanUpdateDcSnapshot(&g_sharedCan.dcCharger, sa, f.can_dlc, f.data, now);
+            } else if (dgn == 0x1FEE8UL && f.can_dlc >= 5) {
+              sharedCanUpdateDcSnapshot(&g_sharedCan.dcInverter, sa, f.can_dlc, f.data, now);
             }
             if (keepAll || canDgnIsInteresting(dgn)) {
               CanFrameRecord rec{};
@@ -6672,13 +6724,16 @@ static const char API_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
   .kv{background:#111827;border-radius:8px;padding:12px}
   .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase;margin-bottom:4px}
   .sub{font-size:12px;color:#9ca3af;margin:4px 0 0}
+  .dcgrid{display:grid;grid-template-columns:1fr;gap:12px;margin:12px 0}
+  .dc{background:#111827;border:1px solid #374151;border-radius:8px;padding:12px}
+  .dc h3{margin:0 0 4px;font-size:16px;color:#f3f4f6}
   p{font-size:14px;color:#9ca3af}
 </style>
 </head>
 <body>
 <div class="card">
   <h2>Read-only API</h2>
-  <p>Battery voltage from the 250k RV-C bus. DGN <code>0x1FFFD</code> (DC_SOURCE_STATUS_1), bytes 2-3, value x 0.05 V. Not used by bridge logic.</p>
+  <p>12 V battery voltage from the 250k RV-C bus. DGN <code>0x1FFFD</code> (DC_SOURCE_STATUS_1), bytes 2-3, value x 0.05 V. Not used by bridge logic.</p>
   <p>DS18B20 temperature sensor on D27. Firefly ambient and Firefly setpoint come from the 250k Firefly bus.</p>
   <div class="grid">
     <div class="kv"><b>Battery</b><div class="val" id="v">loading...</div></div>
@@ -6686,12 +6741,16 @@ static const char API_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
     <div class="kv"><b>Firefly ambient</b><div class="val" id="ffa">loading...</div><p class="sub" id="ffaSub"></p></div>
     <div class="kv"><b>Firefly setpoint</b><div class="val" id="ffs">loading...</div><p class="sub" id="ffsSub"></p></div>
   </div>
-  <p>JSON paths: <code>GET /api/battery</code>, <code>GET /api/temperature</code></p>
+  <h2>Lithionics DC values (250k RV-C)</h2>
+  <p>Read-only values from source 0x46 (Lithionics BMS) and 0x85 (charger/inverter). Each card shows the value, source frame, meaning, decode formula, and confidence.</p>
+  <div id="dcCards" class="dcgrid"><p class="sub">Loading...</p></div>
+  <p>JSON paths: <code>GET /api/battery</code>, <code>GET /api/temperature</code>, <code>GET /api/dc</code></p>
   <p>Other read-only paths: <code>/api/status</code>, <code>/api/errlog</code>, <code>/api/settings</code></p>
 </div>
 <button onclick="location.href='/'">Home</button>
 <button onclick="location.href='/api/battery'">Open /api/battery JSON</button>
 <button onclick="location.href='/api/temperature'">Open /api/temperature JSON</button>
+<button onclick="location.href='/api/dc'">Open /api/dc JSON</button>
 <script>
 function ageText(ms){
   const n = Number(ms);
@@ -6729,8 +6788,116 @@ async function load(){
     document.getElementById('ffs').textContent = 'Request failed';
   }
 }
+function dcLine(card, text){
+  const p = document.createElement('p');
+  p.className = 'sub';
+  p.textContent = text;
+  card.appendChild(p);
+}
+function dcCard(title, big, lines){
+  const card = document.createElement('div');
+  card.className = 'dc';
+  const h = document.createElement('h3');
+  h.textContent = title;
+  card.appendChild(h);
+  const b = document.createElement('div');
+  b.className = 'val';
+  b.textContent = big;
+  card.appendChild(b);
+  lines.forEach(function(t){ if(t) dcLine(card, t); });
+  return card;
+}
+function dcSourceLine(o){
+  return 'Source: 0x' + o.dgn + ' ' + o.message + ' | CAN ID 0x' + o.canId + ' | source address 0x' + o.sourceAddress + ' (' + o.sourceName + ') | frame priority ' + o.framePriority + ' | DLC ' + o.dlc;
+}
+function dcFrameLine(o){
+  return 'Frame: raw ' + o.rawPayload + ' | ' + ageText(o.ageMs) + ' | updates ' + o.updates;
+}
+function dcMissing(title, o){
+  return dcCard(title, 'No data', [
+    'No frame received yet for DGN 0x' + o.dgn + '.',
+    'Meaning: ' + o.meaning,
+    'Confidence: ' + o.confidence,
+    'Caveat: ' + o.caveat
+  ]);
+}
+async function loadDc(){
+  const host = document.getElementById('dcCards');
+  try{
+    const r = await fetch('/api/dc', {cache:'no-store'});
+    const j = await r.json();
+    host.innerHTML = '';
+    const h = j.items.houseBattery || {};
+    if(h.valid){
+      host.appendChild(dcCard('House battery bank', Number(h.voltageV).toFixed(2) + ' V', [
+        'Current: ' + Number(h.currentA).toFixed(3) + ' A (' + h.currentNegativeMeans + ')',
+        dcSourceLine(h),
+        'Meaning: ' + h.meaning,
+        dcFrameLine(h),
+        'Decode: instance ' + h.instance + ', device priority ' + h.devicePriority + ' (' + h.devicePriorityMeaning + '); voltage raw ' + h.voltageRaw + ' x ' + h.voltageScaleV + ' V; current raw ' + h.currentRawUnsigned + ' with formula ' + h.currentFormula,
+        'Note: ' + h.note,
+        'Confidence: ' + h.confidence,
+        'Caveat: ' + h.caveat
+      ]));
+    } else host.appendChild(dcMissing('House battery bank', h));
+    const s = j.items.houseBatterySoc || {};
+    if(s.valid){
+      host.appendChild(dcCard('House battery state of charge (SOC)', Number(s.socPercent).toFixed(1) + ' % SOC', [
+        'Temperature: ' + Number(s.temperatureC).toFixed(2) + ' C (' + Number(s.temperatureF).toFixed(1) + ' F)',
+        dcSourceLine(s),
+        'Meaning: ' + s.meaning,
+        dcFrameLine(s),
+        'Decode: instance ' + s.instance + ', device priority ' + s.devicePriority + ' (' + s.devicePriorityMeaning + '); temperature raw ' + s.temperatureRaw + ' with formula ' + s.temperatureFormula + '; SOC raw ' + s.socRaw + ' x ' + s.socScalePercentPerBit + ' %; time remaining ' + (s.timeRemainingAvailable ? s.timeRemainingRaw : 'not available (FF FF)') + '; byte 7 = 0x' + s.byte7Hex,
+        'Confidence: ' + s.confidence,
+        'Caveat: ' + s.caveat
+      ]));
+    } else host.appendChild(dcMissing('House battery state of charge (SOC)', s));
+    const b = j.items.bmsCharger || {};
+    if(b.valid){
+      host.appendChild(dcCard('BMS-reported charger (Lithionics)', Number(b.chargerVoltageV).toFixed(2) + ' V', [
+        'BMS-reported charger current: ' + Number(b.chargerCurrentA).toFixed(1) + ' A (likely a limit)',
+        dcSourceLine(b),
+        'Meaning: ' + b.meaning,
+        dcFrameLine(b),
+        'Decode: battery ID ' + b.batteryId + '; voltage raw ' + b.chargerVoltageRaw + ' x ' + b.chargerVoltageScaleV + ' V; current raw ' + b.chargerCurrentRaw + ' with formula ' + b.chargerCurrentFormula + '; charger status raw 0x' + b.chargerStatusRaw + ' (decoded: ' + (b.chargerStatusDecoded ? 'yes' : 'no') + '); byte 7 = 0x' + b.byte7Hex,
+        'Confidence: ' + b.confidence,
+        'Caveat: ' + b.caveat
+      ]));
+    } else host.appendChild(dcMissing('BMS-reported charger (Lithionics)', b));
+    const c = j.items.charger || {};
+    if(c.valid){
+      host.appendChild(dcCard('Charger measured DC output', Number(c.chargingVoltageV).toFixed(2) + ' V', [
+        'Charging current: ' + Number(c.chargingCurrentA).toFixed(2) + ' A',
+        'Charger temperature: ' + c.chargerTempC + ' C (' + Number(c.chargerTempF).toFixed(1) + ' F)',
+        dcSourceLine(c),
+        'Meaning: ' + c.meaning,
+        dcFrameLine(c),
+        'Decode: instance ' + c.instance + ', DC source instance ' + c.dcSourceInstance + ', charger priority ' + c.chargerPriority + '; voltage raw ' + c.chargingVoltageRaw + ' x ' + c.chargingVoltageScaleV + ' V; current raw ' + c.chargingCurrentRaw + ' with formula ' + c.chargingCurrentFormula + '; temperature formula ' + c.chargerTempFormula,
+        'Confidence: ' + c.confidence,
+        'Caveat: ' + c.caveat
+      ]));
+    } else host.appendChild(dcMissing('Charger measured DC output', c));
+    const inv = j.items.inverter || {};
+    if(inv.valid){
+      host.appendChild(dcCard('Inverter DC input', Number(inv.dcVoltageV).toFixed(2) + ' V', [
+        'Inverter DC amperage: ' + Number(inv.dcAmperageA).toFixed(2) + ' A',
+        'Bytes 5-7: ' + inv.bytes5to7Hex + ' (FF = not available)',
+        dcSourceLine(inv),
+        'Meaning: ' + inv.meaning,
+        dcFrameLine(inv),
+        'Decode: instance ' + inv.instance + '; voltage raw ' + inv.dcVoltageRaw + ' x ' + inv.dcVoltageScaleV + ' V; amperage raw ' + inv.dcAmperageRaw + ' with formula ' + inv.dcAmperageFormula,
+        'Confidence: ' + inv.confidence,
+        'Caveat: ' + inv.caveat
+      ]));
+    } else host.appendChild(dcMissing('Inverter DC input', inv));
+  }catch(e){
+    host.innerHTML = '<p class="sub">DC request failed.</p>';
+  }
+}
 load();
 setInterval(load, 2000);
+loadDc();
+setInterval(loadDc, 2000);
 </script>
 </body>
 </html>
@@ -6805,6 +6972,234 @@ void handleApiTemperature() {
            ffAmbOk ? "true" : "false", ffAmbFresh ? "true" : "false",
            static_cast<double>(ffAmbF), ffAmbAge,
            ffSpOk ? "true" : "false", static_cast<unsigned>(g_fireflySetpointF), ffSpAge);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
+static uint16_t apiLe16(const uint8_t* p) {
+  return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+}
+
+static uint32_t apiLe32(const uint8_t* p) {
+  return static_cast<uint32_t>(p[0]) |
+         (static_cast<uint32_t>(p[1]) << 8) |
+         (static_cast<uint32_t>(p[2]) << 16) |
+         (static_cast<uint32_t>(p[3]) << 24);
+}
+
+static String apiRawPayloadHex(const ApiDcSnapshot& s) {
+  if (!s.valid || s.dlc == 0) return String("");
+  char buf[32];
+  size_t pos = 0;
+  for (uint8_t i = 0; i < s.dlc && i < 8; ++i) {
+    if (i > 0) buf[pos++] = ' ';
+    snprintf(buf + pos, sizeof(buf) - pos, "%02X", static_cast<unsigned>(s.data[i]));
+    pos += 2;
+  }
+  buf[pos] = '\0';
+  return String(buf);
+}
+
+static void appendDcSnapshotJson(String& out, const ApiDcSnapshot& s,
+                                 uint32_t dgn, const char* message,
+                                 const char* meaning, const char* sourceName,
+                                 const char* confidence, const char* caveat,
+                                 const String& extra, uint32_t now) {
+  const uint32_t canId = (6UL << 26) | ((dgn & 0x3FFFFUL) << 8) |
+                         static_cast<uint32_t>(s.sa);
+  const String raw = apiRawPayloadHex(s);
+  char head[720];
+  snprintf(head, sizeof(head),
+           "{\"valid\":%s,\"dgn\":\"%05lX\",\"message\":\"%s\","
+           "\"canId\":\"%08lX\",\"framePriority\":6,"
+           "\"sourceAddress\":\"%02X\",\"sourceAddressDec\":%u,"
+           "\"sourceName\":\"%s\",\"dlc\":%u,\"rawPayload\":\"%s\","
+           "\"meaning\":\"%s\",\"confidence\":\"%s\",\"caveat\":\"%s\"",
+           s.valid ? "true" : "false", static_cast<unsigned long>(dgn), message,
+           static_cast<unsigned long>(canId),
+           static_cast<unsigned>(s.sa), static_cast<unsigned>(s.sa),
+           sourceName, static_cast<unsigned>(s.dlc), raw.c_str(),
+           meaning, confidence, caveat);
+  out += head;
+  if (s.valid) {
+    char tail[96];
+    snprintf(tail, sizeof(tail), ",\"ageMs\":%lu,\"updates\":%lu",
+             static_cast<unsigned long>(now - s.ms),
+             static_cast<unsigned long>(s.updates));
+    out += tail;
+    out += extra;
+  } else {
+    out += ",\"reason\":\"No frame received yet for this DGN.\"";
+  }
+  out += "}";
+}
+
+void handleApiDc() {
+  ApiDcSnapshot house{}, soc{}, bmsChg{}, charger{}, inverter{};
+  portENTER_CRITICAL(&g_sharedCanMux);
+  house = g_sharedCan.dcHouse;
+  soc = g_sharedCan.dcSoc;
+  bmsChg = g_sharedCan.dcBmsCharger;
+  charger = g_sharedCan.dcCharger;
+  inverter = g_sharedCan.dcInverter;
+  portEXIT_CRITICAL(&g_sharedCanMux);
+  const uint32_t now = millis();
+
+  String houseExtra;
+  if (house.valid && house.dlc >= 8) {
+    const uint16_t vRaw = apiLe16(house.data + 2);
+    const uint32_t iRaw = apiLe32(house.data + 4);
+    const int64_t iDelta = static_cast<int64_t>(iRaw) - 2000000000LL;
+    const double volts = static_cast<double>(vRaw) * 0.05;
+    const double amps = static_cast<double>(iDelta) * 0.001;
+    char buf[700];
+    snprintf(buf, sizeof(buf),
+             ",\"instance\":%u,\"devicePriority\":%u,"
+             "\"devicePriorityMeaning\":\"120 = battery/SOC device\","
+             "\"voltageV\":%.2f,\"voltageRaw\":%u,\"voltageScaleV\":0.05,"
+             "\"currentA\":%.3f,\"currentRawUnsigned\":%lu,"
+             "\"currentFormula\":\"(raw - 2000000000) * 0.001 A\","
+             "\"currentNegativeMeans\":\"charging (per Lithionics example)\","
+             "\"note\":\"House bank. Negative current is a small charge; 0.000 A when idle.\"",
+             static_cast<unsigned>(house.data[0]), static_cast<unsigned>(house.data[1]),
+             volts, static_cast<unsigned>(vRaw), amps,
+             static_cast<unsigned long>(iRaw));
+    houseExtra = buf;
+  }
+
+  String socExtra;
+  if (soc.valid && soc.dlc >= 7) {
+    const uint16_t tRaw = apiLe16(soc.data + 2);
+    const double tempC = static_cast<double>(tRaw) * 0.03125 - 273.0;
+    const double tempF = tempC * 9.0 / 5.0 + 32.0;
+    const double socPct = static_cast<double>(soc.data[4]) * 0.5;
+    const uint16_t timeRaw = apiLe16(soc.data + 5);
+    const bool timeOk = (timeRaw != 0xFFFF);
+    char buf[700];
+    snprintf(buf, sizeof(buf),
+             ",\"instance\":%u,\"devicePriority\":%u,"
+             "\"devicePriorityMeaning\":\"120 = battery/SOC device\","
+             "\"temperatureC\":%.2f,\"temperatureF\":%.2f,\"temperatureRaw\":%u,"
+             "\"temperatureFormula\":\"raw * 0.03125 - 273 C\","
+             "\"socPercent\":%.1f,\"socRaw\":%u,\"socScalePercentPerBit\":0.5,"
+             "\"timeRemainingRaw\":\"%04X\",\"timeRemainingAvailable\":%s,"
+             "\"byte7Hex\":\"%02X\"",
+             static_cast<unsigned>(soc.data[0]), static_cast<unsigned>(soc.data[1]),
+             tempC, tempF, static_cast<unsigned>(tRaw), socPct,
+             static_cast<unsigned>(soc.data[4]), static_cast<unsigned>(timeRaw),
+             timeOk ? "true" : "false", static_cast<unsigned>(soc.data[7]));
+    socExtra = buf;
+  }
+
+  String bmsChgExtra;
+  if (bmsChg.valid && bmsChg.dlc >= 7) {
+    const uint16_t vRaw = apiLe16(bmsChg.data + 1);
+    const double volts = static_cast<double>(vRaw) * 0.05;
+    const uint16_t cRaw = apiLe16(bmsChg.data + 3);
+    const int32_t cDelta = static_cast<int32_t>(cRaw) - 32000;
+    const double amps = static_cast<double>(cDelta) * 0.05;
+    const uint16_t statusRaw = apiLe16(bmsChg.data + 5);
+    char buf[700];
+    snprintf(buf, sizeof(buf),
+             ",\"batteryId\":%u,"
+             "\"chargerVoltageV\":%.2f,\"chargerVoltageRaw\":%u,\"chargerVoltageScaleV\":0.05,"
+             "\"chargerCurrentA\":%.1f,\"chargerCurrentRaw\":%u,"
+             "\"chargerCurrentFormula\":\"(raw - 32000) * 0.05 A\","
+             "\"chargerStatusRaw\":\"%04X\",\"chargerStatusDecoded\":false,"
+             "\"byte7Hex\":\"%02X\"",
+             static_cast<unsigned>(bmsChg.data[0]), volts,
+             static_cast<unsigned>(vRaw), amps, static_cast<unsigned>(cRaw),
+             static_cast<unsigned>(statusRaw), static_cast<unsigned>(bmsChg.data[7]));
+    bmsChgExtra = buf;
+  }
+
+  String chargerExtra;
+  if (charger.valid && charger.dlc >= 7) {
+    const uint16_t vRaw = apiLe16(charger.data + 3);
+    const double volts = static_cast<double>(vRaw) * 0.05;
+    const uint16_t cRaw = apiLe16(charger.data + 5);
+    const int32_t cDelta = static_cast<int32_t>(cRaw) - 32000;
+    const double amps = static_cast<double>(cDelta) * 0.05;
+    const int chargerTempC = static_cast<int>(charger.data[7]) - 40;
+    const double chargerTempF = static_cast<double>(chargerTempC) * 9.0 / 5.0 + 32.0;
+    char buf[700];
+    snprintf(buf, sizeof(buf),
+             ",\"instance\":%u,\"dcSourceInstance\":%u,\"chargerPriority\":%u,"
+             "\"chargingVoltageV\":%.2f,\"chargingVoltageRaw\":%u,\"chargingVoltageScaleV\":0.05,"
+             "\"chargingCurrentA\":%.2f,\"chargingCurrentRaw\":%u,"
+             "\"chargingCurrentFormula\":\"(raw - 32000) * 0.05 A\","
+             "\"chargerTempC\":%d,\"chargerTempF\":%.1f,"
+             "\"chargerTempFormula\":\"byte 7 - 40 C\"",
+             static_cast<unsigned>(charger.data[0]),
+             static_cast<unsigned>(charger.data[1]),
+             static_cast<unsigned>(charger.data[2]), volts,
+             static_cast<unsigned>(vRaw), amps, static_cast<unsigned>(cRaw),
+             chargerTempC, chargerTempF);
+    chargerExtra = buf;
+  }
+
+  String inverterExtra;
+  if (inverter.valid && inverter.dlc >= 5) {
+    const uint16_t vRaw = apiLe16(inverter.data + 1);
+    const double volts = static_cast<double>(vRaw) * 0.05;
+    const uint16_t aRaw = apiLe16(inverter.data + 3);
+    const int32_t aDelta = static_cast<int32_t>(aRaw) - 32000;
+    const double amps = static_cast<double>(aDelta) * 0.05;
+    char buf[700];
+    snprintf(buf, sizeof(buf),
+             ",\"instance\":%u,"
+             "\"dcVoltageV\":%.2f,\"dcVoltageRaw\":%u,\"dcVoltageScaleV\":0.05,"
+             "\"dcAmperageA\":%.2f,\"dcAmperageRaw\":%u,"
+             "\"dcAmperageFormula\":\"(raw - 32000) * 0.05 A\","
+             "\"bytes5to7Hex\":\"%02X %02X %02X\"",
+             static_cast<unsigned>(inverter.data[0]), volts,
+             static_cast<unsigned>(vRaw), amps, static_cast<unsigned>(aRaw),
+             static_cast<unsigned>(inverter.data[5]),
+             static_cast<unsigned>(inverter.data[6]),
+             static_cast<unsigned>(inverter.data[7]));
+    inverterExtra = buf;
+  }
+
+  String json;
+  json.reserve(4096);
+  json += "{\"ok\":true,\"readOnly\":true,\"bus\":\"250k RV-C\",\"items\":{";
+  json += "\"houseBattery\":";
+  appendDcSnapshotJson(json, house, 0x1FFFDUL, "DC_SOURCE_STATUS_1",
+                       "House battery bank voltage and current.",
+                       "Lithionics BMS (house battery)",
+                       "Decoded from 1FFFD sample frames; 53.7-53.8 V and -0.4 to 0.0 A match the capture.",
+                       "Current sign and offset come from the Lithionics example. Voltage/current are house bank values.",
+                       houseExtra, now);
+  json += ",\"houseBatterySoc\":";
+  appendDcSnapshotJson(json, soc, 0x1FFFCUL, "DC_SOURCE_STATUS_2",
+                       "House battery temperature and state of charge (SOC).",
+                       "Lithionics BMS (house battery)",
+                       "Decoded from 1FFFC sample frames; 13.00 C and 97.0% SOC match the capture.",
+                       "Byte 7 = 0xFC is reserved/unclear. Time remaining is FF FF (not available).",
+                       socExtra, now);
+  json += ",\"bmsCharger\":";
+  appendDcSnapshotJson(json, bmsChg, 0x0FF83UL, "PROP_BMS_STATUS_4",
+                       "CAN charger voltage and current reported by the BMS. The current matches the BMS charge limit.",
+                       "Lithionics BMS",
+                       "Decoded from PROP_BMS_STATUS_4; 54.40 V matches the BMS desired charge voltage.",
+                       "330 A is likely a limit, not measured output. Actual charger current is in 0x1FEA3 (about 2.9-4.1 A). Charger status raw 0x8565 is not decoded.",
+                       bmsChgExtra, now);
+  json += ",\"charger\":";
+  appendDcSnapshotJson(json, charger, 0x1FEA3UL, "CHARGER_STATUS_2",
+                       "Measured DC output from the charger/inverter: charging voltage, charging current and charger temperature.",
+                       "Charger/inverter (KISAE, source 0x85)",
+                       "Decoded from CHARGER_STATUS_2 samples; 53.90 V, 2.9-4.1 A and 26-27 C match the capture.",
+                       "These are measured/status values, not control settings. The 30 A in 0x1FFC7 is a control setting.",
+                       chargerExtra, now);
+  json += ",\"inverter\":";
+  appendDcSnapshotJson(json, inverter, 0x1FEE8UL, "INVERTER_DC_STATUS",
+                       "Inverter DC input voltage and amperage.",
+                       "Charger/inverter (KISAE, source 0x85)",
+                       "Decoded from INVERTER_DC_STATUS samples; 53.90 V and 2.9-4.1 A match the charger output.",
+                       "Current sign/direction is not independently verified. Bytes 5-7 are FF (not available).",
+                       inverterExtra, now);
+  json += "}}";
+
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
 }
@@ -8713,6 +9108,7 @@ void setup() {
   server.on("/api", HTTP_GET, handleApiPage);
   server.on("/api/battery", HTTP_GET, handleApiBattery);
   server.on("/api/temperature", HTTP_GET, handleApiTemperature);
+  server.on("/api/dc", HTTP_GET, handleApiDc);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/errlog", HTTP_GET, handleErrLog);
   server.on("/api/settings", HTTP_GET, handleSettings);

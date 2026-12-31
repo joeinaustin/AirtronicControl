@@ -1,6 +1,6 @@
 # Buffy Bridge — User Guide
 
-Updated: 2026-12-26
+Updated: 2026-12-31
 
 This guide is for the person using the bridge. It explains the web pages and
 the main controls. It does not cover building or wiring the board.
@@ -57,14 +57,19 @@ page. The Wi-Fi password is fixed in the firmware and is not shown.
 | **500k Test** (`/test-500k`) | Tests for the heater bus, including manual heat tests |
 | **MCP Safety** (`/mcp-safety`) | Details about the Firefly CAN chip and what to check if errors rise |
 | **Settings** (`/settings`) | Wi-Fi network name, Debug log ON/OFF, and Notify LED flash rate |
-| **API** (`/api`) | Read-only page that shows battery voltage and links to `/api/battery` |
+| **API** (`/api`) | Read-only page that shows 12 V battery voltage, DS18B20 temperature, Firefly ambient, Firefly setpoint, and five Lithionics DC values, with links to `/api/battery`, `/api/temperature`, and `/api/dc` |
 
 ## Read-only battery voltage API
 
-Open `http://192.168.4.1/api` in the web app. The page shows the battery
-voltage and updates every 2 seconds. The voltage comes from the 250k RV-C
-bus (DGN `1FFFD`, DC_SOURCE_STATUS_1, bytes 2-3, value x 0.05 V). It is not
-used by the bridge logic.
+Open `http://192.168.4.1/api` in the web app. The page shows the 12 V battery
+voltage, the DS18B20 sensor temperature, the Firefly room temperature, the
+Firefly setpoint, and five Lithionics DC values. It updates every 2 seconds.
+The 12 V battery voltage comes from the 250k RV-C bus (DGN `1FFFD`,
+DC_SOURCE_STATUS_1, bytes 2-3, value x 0.05 V) and is the 12 V chassis battery
+reading. It is not used by the bridge logic. The `/api/temperature` path gives
+the temperature values as JSON. The `/api/dc` path gives the house battery,
+SOC, BMS charger, charger output, and inverter DC values as JSON, with source
+address, raw frame, meaning, decode formula, confidence, and caveats.
 
 To get only the value, request the JSON path:
 
@@ -385,14 +390,17 @@ cause.
   serial tests are listed in `SERIAL_TESTING.md`; `TESTLIST` prints them on
   serial. Send `DS18B20` to read the temperature sensor on `D27`. It only
   prints on serial; the bridge does not use the reading yet.
-- This guide describes the firmware as of 2026-12-26, copied to the 32E
-  project. The 32E build was flashed on 2026-12-30. The 500k TWAI wiring is
-  `D26 -> CTX` (TX = GPIO 26) and `D25 <- CRX` (RX = GPIO 25), confirmed by a
-  listen-only test on the heater bus. The `PINLOOP` D25-D26 jumper test passed
-  and `LISTEN500` heard heater frames (291 in 10 s, `twaiErr=0`). TX, heat, and
-  web page tests are still pending. See `BUILD_ESP32_32E.md`,
-  `WIRING_ESP32_32E.md`, and `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the new
-  changes.
+- This guide describes the firmware as of 2026-12-31. The 32E build was
+  flashed to COM9 on 2026-12-31 (boot 34). The 500k TWAI wiring is
+  `D26 -> CTX` (TX = GPIO 26) and `D25 <- CRX` (RX = GPIO 25). The 32E board
+  now runs CAN work on core 1 at priority 10 and the app/web work on core 0.
+  MCP2515 SPI starts at 1 MHz, MCP2515 250k RX is read first, and TWAI TX does
+  not block the CAN loop. This fixed the rare LED 12 (RX overflow) and LED 8
+  (room temperature timeout) errors during heat. A heat run on 2026-12-31
+  passed with `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, and
+  `roomFresh=1`. Full notes: `CORE_FIX_2026-12-31_RX_OVERFLOW.md`. Web page
+  layout checks are still pending. See `BUILD_ESP32_32E.md`,
+  `WIRING_ESP32_32E.md`, and `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
 - The van has a 12 V chassis battery and a 53 V house battery, plus solar. The
   bridge reads only the 12 V chassis battery for now. Tracking both batteries
   and solar will come later.

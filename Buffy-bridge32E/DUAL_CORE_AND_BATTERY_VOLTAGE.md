@@ -129,8 +129,9 @@ plus solar. The 12 V battery is the chassis battery. The 53 V battery is the
 house battery. Tracking both batteries and solar is deferred to later work.
 For that later work, the `0x46` 53.8 V source is the house battery and must not
 stay rejected; the firmware will need separate 12 V chassis and 53 V house
-fields and solar data. Current firmware still accepts only the 12 V chassis
-range (6-18 V) and rejects the 53.8 V house source.
+fields and solar data. The `/api/battery` decoder still accepts only the 12 V chassis
+range (6-18 V) and rejects the 53.8 V house source. The new `/api/dc` path
+(added 2026-12-31) decodes the 53.7-53.8 V house source separately.
 
 Capture reference examples:
 - `0x19FFFD9A` data `B1 14 FB 00 FF FF FF FF` -> `FB 00` -> 251 x 0.05 = 12.55 V.
@@ -140,9 +141,17 @@ Capture reference examples:
 
 Base address on the bridge access point: `http://192.168.4.1/`
 
-- `GET /api/battery` — read-only JSON with the battery voltage.
-- `GET /api` — small HTML API page that shows live battery voltage and links
-  to `/api/battery`. The Home page has an **Open API Page** button.
+- `GET /api/battery` — read-only JSON with the 12 V battery voltage.
+- `GET /api/temperature` — read-only JSON with DS18B20, Firefly ambient, and
+  Firefly setpoint.
+- `GET /api/dc` — read-only JSON with five detailed DC values: `1FFFD` house
+  battery voltage/current, `1FFFC` SOC/temperature, `0FF83` BMS-reported
+  charger, `1FEA3` charger measured output, and `1FEE8` inverter DC input.
+  Each includes source address, CAN ID, raw payload, age, updates, decode
+  formula, meaning, confidence, and caveats.
+- `GET /api` — HTML API page that shows the 12 V battery, DS18B20, Firefly
+  ambient, Firefly setpoint, and the five DC values, with links to the JSON
+  paths. The Home page has an **Open API Page** button.
 - Existing read-only paths: `/api/status`, `/api/errlog`, `/api/settings`.
 
 Example: `http://192.168.4.1/api/battery`
@@ -200,6 +209,12 @@ Before any frame arrives, the response is
 
 ## 8. Progress and change log
 
+- 2026-12-31 (compiled only, not flashed): added `GET /api/dc` and the five
+  DC cards on `/api` for `1FFFD` house battery, `1FFFC` SOC/temperature,
+  `0FF83` BMS-reported charger, `1FEA3` charger measured output, and `1FEE8`
+  inverter DC input. The CAN task stores snapshots in `SharedCanFile`
+  (`ApiDcSnapshot`). Compile PASS: flash 1,171,976 bytes (89%), RAM 68,816
+  bytes (21%). Not flashed and not viewed in a browser.
 - 2026-12-31: core fix flashed to COM9 (boot 34) and verified with heat ON. `build_opt.h` sets `ARDUINO_RUNNING_CORE=0`; CAN task moved to core 1 priority 10; `vTaskDelay(1)` replaced by `taskYIELD()`; SPI probe now tries 1 MHz first and boot confirms 1,000,000 Hz; MCP2515 250k RX drain is first; TWAI TX is non-blocking (`xQueuePeek` + `twai_transmit(&m, 0)`, max 8 per loop). Compile PASS: flash 1,158,936 bytes (88%), RAM 68,720 bytes (20%). Verified: `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`, `heaterState=0x09`, `txFailed=0`, `CANCORE core=1`; stable heat run `rx250All=35398`, `tx500=8482`; CANable 250k room frames 14-16 per 15 s, max gap 2.015 s. Full notes in `CORE_FIX_2026-12-31_RX_OVERFLOW.md`. 250k capture catalog saved in `250K_RVC_FRAME_CATALOG.csv`.
 - 2026-12-29: added `SharedCanFile` RAM data file with 250k/500k rings,
   counters, battery fields, TWAI status snapshot, spinlock, and helper
@@ -277,10 +292,10 @@ Before any frame arrives, the response is
 ## 9. Deferred: chassis battery, house battery, and solar (noted 2026-12-29)
 
 The user noted that this van has two different batteries and solar. The 12 V
-battery is the chassis battery. The 53 V battery is the house battery. The
-current firmware decodes only the 12 V chassis battery (6-18 V) and rejects the
-53.8 V house battery source (`0x46`). Later work will track both batteries and
-solar. This is noted only; no code change is made now.
+battery is the chassis battery. The 53 V battery is the house battery. The `/api/battery` decoder decodes only the 12 V chassis battery (6-18 V) and
+rejects the 53.8 V house battery source (`0x46`). The new `/api/dc` path
+(2026-12-31) adds a separate read-only house battery decode. Later work will
+track both batteries and solar together.
 
 ## 10. Not verified yet
 
@@ -291,7 +306,7 @@ solar. This is noted only; no code change is made now.
 - Boot log and task start message.
 - MCP2515 accept-all RX and software filter behavior on real 250k traffic.
 - TWAI TX queue timing on real 500k traffic (heartbeat, command group, wake burst).
-- `/api` page and `/api/battery` JSON on a browser/curl.
-- Battery voltage value on the real bus (capture decode only so far).
+- `/api` page, `/api/battery`, and new `/api/dc` JSON on a browser/curl.
+- Battery voltage and new DC values on the real bus (capture decode only so far).
 - MCP loopback/test and reset paths with the new hardware mutex.
 - 250k listen pages with software filtering.

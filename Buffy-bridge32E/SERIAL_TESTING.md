@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Testing
 
-Updated: 2026-12-30. Applies to Buffy-bridge32E, a copy of Buffy-bridgeV2 for the ESP32-DevKit-32E V2.0 board. Firmware logic is the same as V2. Board pins are new: MCP2515 INT=18, SCK=19, MOSI=21, MISO=22, CS=23; TXS0108E channels INT `A8/B8`, SCK `A7/B7`, MOSI `A6/B6`, MISO `A5/B5`, CS `A4/B4` (3.3 V on A, 5 V on B); TWAI TX=26, RX=25 (confirmed 2026-12-30: D26 to CTX, D25 to CRX); notify LED GPIO 33. Use the CH340G COM port and board `ESP32 Dev Module` (no PSRAM). Flashed to the 32E board (COM9) on 2026-12-30: latest build (DS18B20 ambient heat test, UI button, `/api/temperature`) passed no-TX test script 49/49, `DS18B20` probe PASS (27.75 C), `MCP LOOPBACK` and `MCP TEST` PASS. Earlier build: no-TX test script passed 47/47, `SELFTEST` 48/0, `MCP LOOPBACK` and `MCP TEST` PASS at 100000 Hz SPI. DS18B20 probe on D27 PASS (25.06 C), and `MCP LOOPBACK` PASS again after the OneWire probe build. `CANFILETEST 3` failed only because the 250k bus was silent (0 frames). On 2026-12-30 the TWAI pin order was fixed to TX=26, RX=25; the `PINLOOP` D25-D26 jumper test PASSED and `LISTEN500` then heard heater frames (291 frames in 10 s, `heaterState=0x21`, `twaiErr=0`, `tx500=0`). TX, heat, and web tests are still pending. The copied notes below record the S3 project history and tests. See `WIRING_ESP32_32E.md`, `BUILD_ESP32_32E.md`, and `COMPUTER_TRANSFER_BUFFY.md`.
+Updated: 2026-12-31. Applies to Buffy-bridge32E, a copy of Buffy-bridgeV2 for the ESP32-DevKit-32E V2.0 board. Firmware logic is the same as V2. Board pins are new: MCP2515 INT=18, SCK=19, MOSI=21, MISO=22, CS=23; TXS0108E channels INT `A8/B8`, SCK `A7/B7`, MOSI `A6/B6`, MISO `A5/B5`, CS `A4/B4` (3.3 V on A, 5 V on B); TWAI TX=26, RX=25 (confirmed 2026-12-30: D26 to CTX, D25 to CRX); notify LED GPIO 33. Use the CH340G COM port and board `ESP32 Dev Module` (no PSRAM). Flashed to the 32E board (COM9) on 2026-12-31 with the **core fix** (boot 34): `canCoreTask` runs on **core 1 at priority 10**, app loop on **core 0** via `build_opt.h`, SPI boots at **1,000,000 Hz**, MCP2515 250k RX drain is first, and TWAI TX is non-blocking. Compile PASS: flash 1,158,936 bytes (88%), RAM 68,720 bytes (20%). Verified with heat ON: `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`, `heaterState=0x09`, `txFailed=0`, `CANCORE core=1`; `rx250All=35398`, `tx500=8482`; CANable 250k room frames 14-16 per 15 s, max gap 2.015 s. Earlier 2026-12-30 builds (DS18B20 ambient heat test, `/api/temperature`, TWAI pins TX=26/RX=25, `PINLOOP`, `LISTEN500` 291 frames in 10 s) passed their checks; old logs show old 100000 Hz SPI and core 0 CAN because those builds came before the core fix. Web page tests are still pending. The copied notes below record the S3 project history and tests. See `WIRING_ESP32_32E.md`, `BUILD_ESP32_32E.md`, and `COMPUTER_TRANSFER_BUFFY.md`.
 
 
 Why the runner works this way (2026-12-25): the old script lost serial lines while it waited, so now all RX is collected into one growing log and searches start after each command. It waits for passive/idle before the cleanup reset so it cannot reset the board in the middle of a stop sequence. The error-log reboot check runs before `-ClearErrLog`, so both options work together. With `-IncludeTx`, it checks `tx500`, `noAckSeq`, and `[NO ACK]` lines to prove the ACK rule works when no heater answers. `STATUS` adds `noAckSeq` for that check. The script syntax is checked only; it has not been run on the board yet.
@@ -25,7 +25,7 @@ Optional switches:
 - `-ClearErrLog`: clear the saved error log, then check it is empty.
 - `-TestErrLogReboot`: wait for idle, reset the board and check the error log entry count survives. It runs before `-ClearErrLog`, so both options can be used together.
 
-## Dual-core and battery serial tests (2026-12-29, new)
+## Dual-core and battery serial tests (updated 2026-12-31)
 
 These commands test the dual-core CAN split, the shared RAM CAN file, the
 software 250k filter, the battery voltage decode, and the new TX paths. Start
@@ -37,6 +37,8 @@ Ordered checks:
 1. `CANCORE` (aliases `CANFILE`, `SHARED`) - no TX, no state change. Shows CAN
 task running/core/loops/age, shared file version, rings and counters, battery,
 TX queue and MCP request counters, SW filter and hardware accept-all note.
+Expect `core=1` (CAN task priority 10); the app loop runs on core 0. Boot should
+show `[MCP MODE] NORMAL ... at 1000000 Hz SPI`.
 2. `CANFILETEST [seconds]` (aliases `SHAREDTEST`, `CANCORETEST`; default 3 s,
 clamp 1-10 s) - no TX. Drains the shared rings while it waits. PASS when the CAN
 task loop advances and the shared file changes or frames enter it. Run
@@ -107,7 +109,7 @@ The firmware `SELFTEST` command sends no CAN frame and changes no state. It chec
 - Error log cap 100, rate limit 60 s, and names for ids 1-23 (ids 14-15 from Rule 21; ids 16-23 for MCP2515, TWAI, Wi-Fi AP, low heap, abnormal reset).
 - Notify LED: `notify_pin` is GPIO 33 (`D33`), the blink codes are set (1-17; `ERR_FF_HEAT_OFF` does not blink), and the flash rate default is 0.5 s (0.1-5.0 s, saved in NVS `bridge`/`led_rate`). Multiple current errors use 3x the normal gap (6x rate instead of 2x rate). Serial `STATUS` shows `notifyBlinks=`.
 - Rule 21 timers: LIVE HEATING wait 4 minutes, heater fault grace 15 s, lost heater 4 minutes, Firefly heat OFF retry delay 30 s.
-- Dual-core / battery (2026-12-29): battery capture frames `0xAF` raw 252, `0x9A` raw 251, `0x46` rejected; priority 120 wins over 20; software filter keeps the 6 Firefly DGNs plus `1FFFD` and rejects foreign IDs; shared rings 128 (250k) and 64 (500k); CAN task, TWAI queue, MCP request/done semaphores, and hardware mutex handles exist.
+- Dual-core / battery (updated 2026-12-31): battery capture frames `0xAF` raw 252, `0x9A` raw 251, `0x46` rejected by the 12 V decoder; priority 120 wins over 20; software filter keeps the 6 Firefly DGNs plus `1FFFD` and rejects foreign IDs; shared rings 128 (250k) and 64 (500k); CAN task handle/queue exists and is pinned to core 1 at priority 10; app loop uses core 0; TWAI queue, MCP request/done semaphores, and hardware mutex handles exist.
 
 ## Guided bus test plan
 

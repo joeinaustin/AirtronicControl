@@ -1,7 +1,7 @@
 # Buffy-Bridge 32E
 
 ESP32-DevKit-32E V2.0 (ESP32-WROOM-32E, dual-core 240 MHz) + MCP2515 (250k
-Firefly, normal mode with hardware filters; one Firefly heat OFF frame only
+Firefly, normal mode accept-all with software filter; one Firefly heat OFF frame only
 after a LIVE heater failure, Rule 21) + TWAI (500k heater, normal mode via
 SN65HVD230) bridge controller.
 
@@ -109,9 +109,9 @@ Firefly tests (`T-6 Furnace OFF`, panel-style ON/setpoint).
 
 ## Architecture
 
-TWAI pin fix + 500k listen confirmed (2026-12-30): the working wiring is `D26 -> CTX` (TX = GPIO 26) and `D25 <- CRX` (RX = GPIO 25). A listen-only test heard heater frames (about 270 in 5 s; `LISTEN500` later heard 291 in 10 s with `heaterState=0x21`, `twaiErr=0`, `tx500=0`). The `PINLOOP` D25-D26 jumper test passed. TX/heat/web tests are still pending.
+TWAI pin fix + 500k listen confirmed (2026-12-30): the working wiring is `D26 -> CTX` (TX = GPIO 26) and `D25 <- CRX` (RX = GPIO 25). A listen-only test heard heater frames (about 270 in 5 s; `LISTEN500` later heard 291 in 10 s with `heaterState=0x21`, `twaiErr=0`, `tx500=0`). The `PINLOOP` D25-D26 jumper test passed. The 2026-12-31 core fix was verified with heat ON (see `CORE_FIX_2026-12-31_RX_OVERFLOW.md`). Web page tests are still pending.
 
-Dual-core split (2026-12-29): core 0 runs `canCoreTask` and owns both CAN buses at runtime. Core 1 runs the Arduino `loop()`: web, Wi-Fi, serial, UI, bridge rules, and all other functions. The CAN core software-filters 250k frames into the shared RAM data file (`SharedCanFile`); the app core drains it each loop. TX frames go from the app core to the CAN core through a queue. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the method, battery voltage capture analysis, API path, and progress log.
+Dual-core split (updated 2026-12-31): `canCoreTask` runs on **core 1 at priority 10** and owns both CAN buses at runtime. The Arduino `loop()` runs on **core 0** via `build_opt.h` (`-DARDUINO_RUNNING_CORE=0`): web, Wi-Fi, serial, UI, bridge rules, heating logic, notify LED, and error log. The CAN core drains MCP2515 250k RX first, applies the software filter, updates the shared RAM data file (`SharedCanFile`), and sends queued TWAI frames without blocking (`xQueuePeek` + `twai_transmit(&m, 0)`, max 8 per loop). MCP2515 SPI probes **1,000,000 Hz first** (boot confirms 1 MHz), then 500 kHz, 100 kHz, and 10 MHz fallback. `vTaskDelay(1)` is replaced by `taskYIELD()`. The old split (CAN on core 0, app on core 1) and 100 kHz-first probe caused rare RX overflow and room-timeout errors during heat; see `CORE_FIX_2026-12-31_RX_OVERFLOW.md`. Full method and API details: `DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
 
 | Bus | Controller | Mode | Pins | Purpose |
 |-----|-----------|------|------|---------|
@@ -133,9 +133,10 @@ Dual-core split (2026-12-29): core 0 runs `canCoreTask` and owns both CAN buses 
 - Status JSON flag fields (`liveMode`, `debugMode`, `roomFresh`, `stopping`, `heatTestRunning`, `mcpTestActive`, `mcpListening`, `mcpTestOk`, `lastTestOk`, `cool`, `coolSim`, `bussesOk`) are sent as `"true"`/`"false"` strings, because the pages compare `=== 'true'`.
 - `/mcp-safety` — MCP2515 bus safety page: Normal vs Listen-Only mode, ACK
   behavior, error frames, counters, and what to check if errors rise
-- `/api` — read-only API page: shows live battery voltage, DS18B20 temperature (D27), Firefly ambient, and Firefly setpoint, with links to `/api/battery` and `/api/temperature` (Home has an **Open API Page** button)
+- `/api` — read-only API page: shows 12 V battery voltage, DS18B20 temperature (D27), Firefly ambient, Firefly setpoint, and five Lithionics DC values (house battery, SOC, BMS charger, charger output, inverter input), with links to `/api/battery`, `/api/temperature`, and `/api/dc` (Home has an **Open API Page** button)
 - `/api/battery` — read-only JSON battery voltage from 250k RV-C DGN `1FFFD` (DC_SOURCE_STATUS_1, bytes 2-3, x 0.05 V). Not used by bridge logic. Example: `http://192.168.4.1/api/battery`
-- `/api/temperature` — read-only JSON with DS18B20 temperature (C/F, fresh flag, age, ROM), Firefly ambient, and Firefly setpoint. Added 2026-12-30 (compiled, not flashed).
+- `/api/temperature` — read-only JSON with DS18B20 temperature (C/F, fresh flag, age, ROM), Firefly ambient, and Firefly setpoint. Added 2026-12-30; included in the current 2026-12-31 build.
+- `/api/dc` — read-only JSON with five detailed DC values: `1FFFD` house battery, `1FFFC` SOC/temperature, `0FF83` BMS-reported charger, `1FEA3` charger measured output, and `1FEE8` inverter DC input. Each includes source address, CAN ID, raw payload, age, updates, decode formula, meaning, confidence, and caveats. Added 2026-12-31; compiled only, not flashed yet.
 - `/settings` — AP SSID (saved to NVS), Notify LED flash rate (0.1-5.0 s, default 0.5 s, saved in NVS `bridge`/`led_rate`), Debug ON/OFF stacked; AP password is fixed in firmware and is never saved to NVS, returned by an API, or shown
   vertically, saved to NVS, default ON, `Cache-Control: no-store`
 - `/debug` — Serial debug placeholder
@@ -319,9 +320,9 @@ see the last raw EFLG byte. RX overflows are counted separately.
 
 ## TXS0108E bring-up (250k MCP2515)
 
-- MCP2515 is on the 250k Firefly bus, normal mode (ACK + filters; one Firefly
-  heat OFF frame only on LIVE heater failure, Rule 21); TWAI/SN65HVD230 is on
-  the 500k heater bus, normal mode.
+- MCP2515 is on the 250k Firefly bus, normal mode accept-all (ACK + software
+  filter in the CAN core; one Firefly heat OFF frame only on LIVE heater
+  failure, Rule 21); TWAI/SN65HVD230 is on the 500k heater bus, normal mode.
 - Channel order (2026-12-29): INT `D18-A8/B8`, SCK `D19-A7/B7`, MOSI
   `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. `A1`-`A3`/`B1`-`B3` are
   spare. See `WIRING_ESP32_32E.md`.
@@ -330,8 +331,9 @@ see the last raw EFLG byte. RX overflows are counted separately.
 - Tie TXS0108E OE high to VCCA/3.3V and measure >=2.1V with the MCP2515
   powered. OE low/floating = all channels Hi-Z. OE is referenced to VCCA, never
   5V.
-- The bridge starts at 100kHz MCP SPI and auto-probes 500k/1M/10M if 100k
-  fails. Open `/test-250k`; expect `Comms: rw@100000`.
+- The bridge probes MCP SPI at **1,000,000 Hz first**, then 500 kHz, 100 kHz,
+  and 10 MHz fallback. Boot confirms `[MCP MODE] NORMAL ... at 1000000 Hz SPI`.
+  Open `/test-250k`; expect `Comms: rw@1000000` or the first working speed.
 - Remove any external MISO divider; the TXS already shifts 5V -> 3.3V. Keep
   wires short.
 - If `/test-250k` shows `zero@...` or `CANSTAT=0x00`, the MCP2515 is in
@@ -343,23 +345,26 @@ see the last raw EFLG byte. RX overflows are counted separately.
 - If `/test-250k` shows `none` at all speeds, check 5V at MCP2515 VCC and TXS
   VCCB, 3.3V at VCCA, common GND, OE, CS idle high, RESET, and the SPI pins.
 
-## Dual-core / battery voltage status (2026-12-29)
+## Dual-core / battery voltage status (updated 2026-12-31)
 
-The 32E sketch now uses both cores: core 0 CAN task, core 1 app loop. Shared
-RAM data file, software 250k filter (no hardware filters), TX queues, and
-read-only `/api/battery` are added. Battery voltage comes from DGN `1FFFD`
-(capture sources: 0xAF = 12.60 V, 0x9A = 12.55 V; 0x46 = 53.8 V rejected).
-Compile PASS (latest): flash 1146392 bytes (87%), RAM 68672 bytes (20%).
-**Flashed to the 32E board (COM9) on 2026-12-30; upload and hash verify PASS.**
-No-TX serial test script: 47 passed, 0 failed (`SELFTEST` 48/0, `MCP LOOPBACK`
-PASS, `MCP TEST` PASS at 100000 Hz SPI, `CANCORE` task running on core 0,
-`BATTERYTEST`/`SOFTFILTERTEST`/`TXQUEUE`/`TESTLIST` PASS). `CANFILETEST 3`
-failed only because no 250k frames came in (bus silent). No TX or live bus
-test yet. Added serial `DS18B20` probe on `D27` (OneWire): flash 1149640 bytes
-(87%), RAM 68672 bytes (20%), reflashed 2026-12-30, PASS (one sensor, 25.06 C /
-77.11 F). `MCP LOOPBACK` PASS again (id `0x19FFE098`, data `DEADBEEF`). The
-temperature is not used by bridge logic yet. Full details:
-`DUAL_CORE_AND_BATTERY_VOLTAGE.md`.
+The 32E sketch uses both cores: **CAN task on core 1 at priority 10**, and
+**app loop on core 0** via `build_opt.h` (`-DARDUINO_RUNNING_CORE=0`). The
+shared RAM data file, software 250k filter (no hardware filters), TX queues,
+and read-only `/api/battery` are in use. RX drain is first in the CAN loop,
+TWAI TX is non-blocking, and MCP SPI boots at **1,000,000 Hz**. Battery voltage
+comes from DGN `1FFFD` (capture sources: 0xAF = 12.60 V, 0x9A = 12.55 V;
+0x46 = 53.8 V rejected by the current 12 V decoder).
+
+**Latest build and flash (2026-12-31, COM9 boot 34):** compile PASS; flash
+1,158,936 bytes (88%), RAM 68,720 bytes (20%). Upload, hash verify, and hard
+reset passed. Verified with heat ON: `rxOverflows=0`, `CANCORE ovrEvents=0`,
+`dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`, `heaterState=0x09`, `txFailed=0`,
+`CANCORE core=1`; stable heat run `rx250All=35398`, `tx500=8482`; CANable 250k
+room frames 14-16 per 15 s, max gap 2.015 s. Boot burst: 912 TX frames, 0
+overflows. Earlier 2026-12-30 tests (DS18B20 probe, `/api/temperature`, TWAI
+pins TX=26/RX=25, `LISTEN500` 291 frames) remain valid. Full core-fix notes:
+`CORE_FIX_2026-12-31_RX_OVERFLOW.md`. 250k capture catalog:
+`250K_RVC_FRAME_CATALOG.csv`.
 
 ## Current verification status (2026-12-25)
 

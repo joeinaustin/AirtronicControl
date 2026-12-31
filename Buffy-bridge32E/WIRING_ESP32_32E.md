@@ -4,7 +4,7 @@
 **Sketch:** `Buffy-bridge32E/Buffy-bridge32E.ino`
 **Board:** ESP32-DevKit-32E V2.0, 30-pin board, ESP32-WROOM-32E module
 **Level Shifter:** TXS0108E 8-channel bidirectional (3.3V <-> 5V) — MCP2515 SPI only
-**Last updated:** 2026-12-30
+**Last updated:** 2026-12-31
 
 This guide applies to `Buffy-bridge32E/` only. The older S3 SuperMini guide is
 `WIRING_ESP32C3_TWAI_MCP2515.md` (the filename keeps the old `C3` name).
@@ -15,6 +15,12 @@ Reference images in this folder: `esp32-s32e.png` (board pin labels),
 **Van note (2026-12-29):** the van has two batteries plus solar. The 12 V
 battery is the chassis battery. The 53 V battery is the house battery. Battery
 tracking for both batteries and solar is deferred to later work.
+
+**Core fix (2026-12-31):** the CAN task runs on **core 1 at priority 10** and
+the app loop runs on **core 0** via `build_opt.h`. MCP SPI probes **1 MHz
+first** (boot confirms 1,000,000 Hz), then 500 kHz, 100 kHz, and 10 MHz fallback.
+MCP2515 250k RX drain is first in the CAN loop, and TWAI TX is non-blocking.
+See `CORE_FIX_2026-12-31_RX_OVERFLOW.md`.
 
 ---
 
@@ -134,8 +140,9 @@ Do not move a wire one-for-one from the old board. The GPIO numbers changed.
 - Auto-direction sensing: no direction pin is needed.
 - Internal pull-ups are about 4 kΩ when driving high and about 40 kΩ when
   driving low. They are not fixed 4.7 kΩ resistors.
-- Start MCP SPI at 100 kHz. The firmware auto-probes 500k, 1M and 10M if 100k
-  fails. Keep wires short.
+- MCP SPI starts at **1 MHz** (1,000,000 Hz). The firmware probes 1 MHz first,
+  then 500 kHz, 100 kHz, and 10 MHz fallback. Boot confirms
+  `[MCP MODE] NORMAL ... at 1000000 Hz SPI`. Keep wires short.
 - Remove any external MISO divider. The TXS0108E already shifts 5 V to 3.3 V.
 - Channels used: 5 of 8 (`A4`–`A8` / `B4`–`B8`). `A1`–`A3` / `B1`–`B3` are
   spare.
@@ -179,9 +186,9 @@ this mapping and 0 frames on the old mapping. A direct `D25`-`D26` jumper test
 
 ## 2. 250k Firefly bus — MCP2515 module (SPI) via TXS0108E
 
-- **Mode:** Normal with hardware filters (the bridge ACKs Firefly frames and
-  sends one panel-style heat OFF frame only after a LIVE heater failure,
-  Rule 21).
+- **Mode:** Normal accept-all (no hardware filters; software filter runs in
+  the core 1 CAN task). The bridge ACKs Firefly frames and sends one panel-style
+  heat OFF frame only after a LIVE heater failure, Rule 21.
 - **Power:** MCP2515 `VCC` to `5V`. Its logic side is shifted to 3.3 V through
   the TXS0108E.
 
@@ -363,10 +370,12 @@ the header. Do not use them.
    `http://192.168.4.1/`, and `TWAI ready on 500k heater bus (normal mode).`
 10. Join Wi-Fi **`EsparFireflyBridge`** (default passphrase **`abcdefgh`**) and
     open **`http://192.168.4.1/`**.
-11. On `/test-250k`, run the MCP test. Expect `Comms: rw@100000` or the first
-    working speed. If it shows `zero@...` or `CANSTAT=0x00`, check RESET, 5V,
-    CS, MOSI/MISO order, and TXS0108E channels. If only 100 kHz works, keep it;
-    that is the safe TXS0108E speed.
+11. On `/test-250k`, run the MCP test. Expect `Comms: rw@1000000` (1 MHz) or
+    the first working speed in the probe order 1 MHz, 500 kHz, 100 kHz, 10 MHz.
+    Boot also prints `[MCP MODE] NORMAL ... at 1000000 Hz SPI`. If it shows
+    `zero@...` or `CANSTAT=0x00`, check RESET, 5V, CS, MOSI/MISO order, and
+    TXS0108E channels. If 1 MHz fails, the 500 kHz or 100 kHz fallback is safe
+    on the TXS0108E.
 
 ### Bring-up notes
 
@@ -376,8 +385,10 @@ the header. Do not use them.
 - No PSRAM is present. Do not enable PSRAM in the build.
 - The firmware and pin map were compiled for `esp32:esp32:esp32`; see
   `Buffy-bridge32E/BUILD_ESP32_32E.md` for the build result. The 32E board was
-  flashed on 2026-12-30; no-TX serial checks, the `DS18B20` probe, and
-  `MCP LOOPBACK` passed. The `PINLOOP` D25-D26 jumper test passed. After the
-  TX/RX GPIO fix (TX=26, RX=25), `LISTEN500` heard heater frames (about 270 in
-  5 s, later 291 in 10 s) with `twaiErr=0`. TX, heat, and web tests are still
-  pending.
+  flashed on **2026-12-31 (boot 34)** with the core fix and verified with heat
+  ON: CAN task on core 1 (priority 10), app loop on core 0, MCP SPI at
+  1,000,000 Hz, `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`,
+  `txFailed=0`. Earlier checks passed: no-TX serial tests, `DS18B20` probe,
+  `MCP LOOPBACK`, `PINLOOP` D25-D26 jumper test, and `LISTEN500` heater frames
+  (291 in 10 s, `twaiErr=0`). Full notes: `CORE_FIX_2026-12-31_RX_OVERFLOW.md`.
+  Web page checks are still pending.

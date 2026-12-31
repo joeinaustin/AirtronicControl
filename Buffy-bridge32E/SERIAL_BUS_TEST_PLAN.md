@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Bus Test Plan
 
-Date: 2026-12-25, updated 2026-12-29 for Buffy-bridge32E. Applies to current Buffy-bridge32E firmware (review items 1-20 applied, dual-core CAN split, shared RAM file, software filter, battery API, and new serial tests added).
+Date: 2026-12-25, updated 2026-12-31 for Buffy-bridge32E. Applies to current Buffy-bridge32E firmware (review items 1-20 applied, dual-core CAN split with CAN task on core 1 at priority 10 and app loop on core 0, 1 MHz SPI, shared RAM file, software filter, non-blocking TWAI TX, battery API, and new serial tests added).
 
 This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
 
@@ -20,7 +20,7 @@ This plan uses serial commands only. It starts with the 500k heater bus, then ch
 - 500k bus wired: TWAI TX=26, RX=25 through SN65HVD230. Confirmed 2026-12-30: D26 to CTX, D25 to CRX. Heater bus powered.
 - 250k bus wired: MCP2515 with INT=18, SCK=19, MOSI=21, MISO=22, CS=23 through the TXS0108E: INT `D18-A8/B8`, SCK `D19-A7/B7`, MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB). Common ground. See `WIRING_ESP32_32E.md` and the pictures `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png` in this folder.
 - Notify LED on GPIO 33 (`D33`). See `WIRING_ESP32_32E.md`.
-- This firmware is for the 32E board. It was flashed on 2026-12-30 and passed the no-TX serial checks. The `PINLOOP` D25-D26 jumper test passed. After the TX/RX GPIO fix (TX=26, RX=25), `LISTEN500` heard heater frames (291 frames in 10 s, `twaiErr=0`). TX, heat, and web stages below are still pending. The old S3 board is not used for this plan.
+- This firmware is for the 32E board. It was flashed on **2026-12-31 (boot 34)** with the core fix and verified with heat ON: CAN task on core 1 (priority 10), app loop on core 0, MCP SPI at 1,000,000 Hz, `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`, `txFailed=0`. Stable heat run: `rx250All=35398`, `tx500=8482`; CANable 250k room frames 14-16 per 15 s, max gap 2.015 s. Earlier 2026-12-30 checks passed: `PINLOOP` D25-D26 jumper test, and `LISTEN500` heard heater frames (291 in 10 s, `twaiErr=0`) after the TX/RX GPIO fix (TX=26, RX=25). Web stages below are still pending. The old S3 board is not used for this plan.
 - Terminators in place on both buses. Check 120 ohm between CANH and CANL when power is off if in doubt.
 - EasyStart Pro (OEM 500k controller) state is listed in each stage.
 - Safe area around the heater. Know where heater power can be removed if needed.
@@ -45,7 +45,7 @@ ERRLOG
 - `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`.
 - `TESTLIST` prints the ordered tests, new dual-core checks first, then all old tests.
 - `SELFTEST` ends with `fail=0` and `[SERIAL] ok=1` (now includes battery decode, software filter, ring sizes, and dual-core handle checks).
-- `CANCORE` shows the CAN task running on core 0, loop counter and shared file fields, battery status, TX queue and MCP request counters, software filter list, and hardware accept-all note.
+- `CANCORE` shows the CAN task running on **core 1** (priority 10), loop counter and shared file fields, battery status, TX queue and MCP request counters, software filter list, and hardware accept-all note. Boot shows `[CORE] app loop running on core 0`, `[CORE] CAN task started on core 1 only (priority 10)`, and `[MCP MODE] NORMAL ... at 1000000 Hz SPI`.
 - `BATTERYTEST` and `SOFTFILTERTEST` both end `PASS` and `ok=1`.
 - `BATTERY` shows `valid=0 voltage=none` before any 12 V DGN `1FFFD` frame; that is normal with no bus traffic yet.
 - `STATUS` shows `live=0`, `phase=Passive Listen`, `mcpPhase=MONITOR`.
@@ -95,8 +95,9 @@ Optional browser check (PC on bridge AP): open `http://192.168.4.1/api` and
 
 ### Pass
 
-- `CANCORE` shows `task=running`, `core=0`, loops rising, and the shared rings
-  and counters. `twaiStatus` fields are present.
+- `CANCORE` shows `task=running`, `core=1`, loops rising, and the shared rings
+  and counters. `twaiStatus` fields are present. The boot log shows the app loop
+  on core 0 and MCP SPI at 1,000,000 Hz.
 - `CANFILETEST 3` prints PASS with `loops=+...`, and `version=+...` or frame
   counters rising. With no 250k/500k traffic it may FAIL with a clear hint;
   that is not a code failure, it means no frames arrived. Run `LISTEN250KF` or
