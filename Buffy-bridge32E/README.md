@@ -45,7 +45,7 @@ below include the S3 test history that this project was copied from.
 - Board: **ESP32 Dev Module** (`esp32:esp32:esp32`, classic ESP32, no PSRAM).
   Flash 4MB, CPU 240 MHz, PSRAM Disabled. The board uses a CH340G USB-UART
   chip on UART0; select its COM port.
-- Library: `autowp/autowp-mcp2515@1.3.1`.
+- Libraries: `autowp/autowp-mcp2515@1.3.1` and `h2zero/NimBLE-Arduino@2.6.1` (BLE GATT; install with Library Manager or `arduino-cli lib install "NimBLE-Arduino@2.6.1"`).
 - Upload speed 115200; close every serial monitor before flashing.
 - Build marker (boot banner, serial `KILOVER`, web `/api/action?cmd=kilover`):
   `KILOVER v6 buffy-normal-mode-filter+real-dgn+decode`
@@ -140,7 +140,7 @@ Dual-core split (updated 2026-12-31): `canCoreTask` runs on **core 1 at priority
 - `/api/temperature` — read-only JSON with DS18B20 temperature (C/F, fresh flag, age, ROM), Firefly ambient, and Firefly setpoint. Added 2026-12-30; included in the current 2026-12-31 build.
 - `/api/dc` — read-only JSON with five detailed DC values: `1FFFD` house battery, `1FFFC` SOC/temperature, `0FF83` BMS-reported charger, `1FEA3` charger measured output, and `1FEE8` inverter DC input. Each includes source address, CAN ID, raw payload, age, updates, decode formula, meaning, confidence, and caveats. Added 2026-12-31; compiled only, not flashed yet.
 - `/settings` — AP SSID (saved to NVS), AP Password (8-63 printable ASCII characters, saved in NVS `bridge`/`ap_pass`, leave empty to keep the current one, never shown or returned by an API), Notify LED flash rate (0.1-5.0 s, default 0.5 s, saved in NVS `bridge`/`led_rate`), BLE Pair Code (6 digits, saved in NVS `bridge`/`ble_code`, default `222333`), Debug ON/OFF. Changing the AP name or AP password restarts the AP and disconnects clients. Changing the BLE pair code clears the last paired phone. Reset restores the default AP name, AP password `abcdefgh`, and BLE pair code `222333`.
-- BLE GATT server (classic `BLEDevice` API, builds on esp32 core 3.3.12): device name `Buffy-Bridge-32E`, service `6f1a0001-7d3b-4c2e-9b41-425546465900`; four open READ+NOTIFY JSON characteristics (status, battery, temperature, DC) refreshed every 1 s, and one secure READ+WRITE control characteristic `6f1a0006-...` that accepts only `wifi on` / `wifi off` and needs a paired phone. BLE cannot send CAN frames or change bridge/heater state. D35 switch stops BLE when OFF. See `BUILD_ESP32_32E.md` and `COMPUTER_TRANSFER_BUFFY.md`.
+- BLE GATT server (NimBLE-Arduino 2.6.1 on esp32 core 3.3.12; replaces the heavy Bluedroid stack to save RAM): device name `Buffy-Bridge-32E`, service `6f1a0001-7d3b-4c2e-9b41-425546465900`; four open READ+NOTIFY JSON characteristics (status, battery, temperature, DC) refreshed every 1 s, and one secure READ+WRITE control characteristic `6f1a0006-...` that accepts only `wifi on` / `wifi off` and needs a paired phone. BLE cannot send CAN frames or change bridge/heater state. D35 switch stops BLE when OFF. See `BUILD_ESP32_32E.md` and `COMPUTER_TRANSFER_BUFFY.md`.
   vertically, saved to NVS, default ON, `Cache-Control: no-store`
 - `/debug` — Serial debug placeholder
 
@@ -406,7 +406,7 @@ computers with Git only; see `COMPUTER_TRANSFER_BUFFY.md`.
 1. `git fetch origin`, switch to `buffy-v6` (same commits as
    `freebuff/31b9e05d17e70916e3848f19`), `git pull --ff-only origin buffy-v6`.
 2. Open `Buffy-bridge32E/Buffy-bridge32E.ino` in Arduino IDE with board
-   package `esp32` and library `autowp/autowp-mcp2515@1.3.1`.
+   package `esp32` and libraries `autowp/autowp-mcp2515@1.3.1` and `h2zero/NimBLE-Arduino@2.6.1`.
 3. Select ESP32 Dev Module (Flash 4MB, CPU 240 MHz, PSRAM Disabled, upload
    speed 115200). Pick the CH340 COM port. Compile.
 4. Ask the user before flashing. Flash, open serial at 115200, confirm

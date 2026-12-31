@@ -191,6 +191,11 @@ try {
     } catch {}
     [void](Test-Cmd "DEBUG ON accepted" "DEBUG ON" "Debug mode ON" $true 2000)
 
+    Add-Section "Stop LIVE first"
+    [void](Test-Cmd "RESET_PASSIVE stops LIVE" "reset_passive" "Reset passive" $true 2000)
+    $stoppedStatus = Get-Status
+    Test-Status "LIVE is OFF before no-TX tests" "(?s)phase=Passive Listen.*live=0\b" $stoppedStatus
+
     Add-Section "Version and debug gate"
     [void](Test-Cmd "KILOVER version" "kilover" "KILOVER v6" $true 1500)
     [void](Test-Cmd "DEBUG OFF accepted" "debug off" "Debug mode OFF" $true 1000)
@@ -286,7 +291,7 @@ try {
     [void](Test-Cmd "Unknown command rejected" "boguscommand" "Unknown command" $false 1200)
 
     Add-Section "Blocked test guards"
-    [void](Test-Cmd "TEST HEAT blocked without heater" "test_heat" "\[TEST HEAT\] Blocked: Firefly ambient temp not fresh yet" $false 1200)
+    [void](Test-Cmd "TEST HEAT bad setpoint rejected" "test_heat 40" "\[TEST HEAT\] Blocked: Test setpoint 40 F" $false 1200)
     [void](Test-Cmd "OEM HEAT DS bad setpoint rejected" "oem_heat_ds 40" "outside the OEM controller range 41-100 F" $false 1200)
     [void](Test-Cmd "TEMP-ONLY blocked without ambient" "temp-only-bridge" "\[TEMP-ONLY-BRIDGE\] Blocked" $false 1200)
 

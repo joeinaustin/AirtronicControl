@@ -18,11 +18,7 @@
 #include <esp_system.h>
 #include <mcp2515.h>
 #include <OneWire.h>
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLESecurity.h>
-#include <BLEUtils.h>
-#include <BLE2902.h>
+#include <NimBLEDevice.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -521,6 +517,7 @@ static volatile bool g_bleWifiReqValid = false;
 static volatile bool g_bleWifiReqOn = false;
 static volatile bool g_bleStarted = false;
 static uint8_t g_blePeerBda[6] = {0};
+static uint8_t g_blePeerBdaType = 0;
 static bool g_blePeerBdaValid = false;
 
 static bool parseBleCode(const String& s, uint32_t& out);
@@ -1564,16 +1561,18 @@ bool initFireflyTwai() {
 // NORMAL mode, 500k, accept-all, empty TX/RX queues, zero error counters,
 // out of bus-off. Aborts any frame still retrying after a no-ACK test.
 bool twaiResetToIdle() {
-  CanHwGuard guard;
-  if (g_twaiTxQueue != nullptr) xQueueReset(g_twaiTxQueue);
-  g_twaiClearReq = false;
-  twai_stop();
-  twai_driver_uninstall();
-  g_fireflyTwaiReady = false;
-  g_fireflyTwaiReady = initFireflyTwai();
-  portENTER_CRITICAL(&g_sharedCanMux);
-  g_sharedCan.twaiStatusValid = 0;
-  portEXIT_CRITICAL(&g_sharedCanMux);
+  {
+    CanHwGuard guard;
+    if (g_twaiTxQueue != nullptr) xQueueReset(g_twaiTxQueue);
+    g_twaiClearReq = false;
+    twai_stop();
+    twai_driver_uninstall();
+    g_fireflyTwaiReady = false;
+    g_fireflyTwaiReady = initFireflyTwai();
+    portENTER_CRITICAL(&g_sharedCanMux);
+    g_sharedCan.twaiStatusValid = 0;
+    portEXIT_CRITICAL(&g_sharedCanMux);
+  }
   if (g_fireflyTwaiReady) {
     Serial.println("[TWAI] Reset to idle (500k normal, queues clear).");
   } else {
@@ -3307,10 +3306,21 @@ static const uint32_t FIREFLY_FILTER_MASK = 0x03FFFF00UL;
 // every byte by readback. IMPORTANT: filters work only in NORMAL mode. In
 // Listen-Only mode the MCP2515 receives every valid and invalid message
 // regardless of filters and masks (datasheet section 10.3).
-static bool setMcpFilterConfig(MCP2515& dev, uint32_t clock, bool filtered) {
+static void mcpDiagAppend(char* buf, size_t size, const char* fmt, ...) {
+  if (buf == nullptr || size == 0) return;
+  size_t len = strlen(buf);
+  if (len + 1 >= size) return;
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf + len, size - len, fmt, ap);
+  va_end(ap);
+}
+
+static bool setMcpFilterConfig(MCP2515& dev, uint32_t clock, bool filtered,
+                               char* diag, size_t diagSize) {
   MCP2515::ERROR r = dev.setConfigMode();
   if (r != MCP2515::ERROR_OK) {
-    Serial.printf("[MCP FILTER] setConfigMode FAIL (%s) CANSTAT=0x%02X\n",
+    mcpDiagAppend(diag, diagSize, "[MCP FILTER] setConfigMode FAIL (%s) CANSTAT=0x%02X\n",
                   mcpErrorName(r), readMcp2515Register(0x0E, clock));
     return false;
   }
@@ -3349,7 +3359,7 @@ static bool setMcpFilterConfig(MCP2515& dev, uint32_t clock, bool filtered) {
       if (b == 1) got &= 0xE3; // bits 4:2 are unimplemented in RXMnSIDL
       if (got != expected[b]) {
         match = false;
-        Serial.printf("[MCP FILTER] MASK%u byte %u got 0x%02X expected 0x%02X\n", m, b, got, expected[b]);
+        mcpDiagAppend(diag, diagSize, "[MCP FILTER] MASK%u byte %u got 0x%02X expected 0x%02X\n", m, b, got, expected[b]);
       }
     }
   }
@@ -3361,14 +3371,14 @@ static bool setMcpFilterConfig(MCP2515& dev, uint32_t clock, bool filtered) {
       uint8_t got = readMcp2515Register(filterAddr[f] + b, clock);
       if (got != expected[b]) {
         match = false;
-        Serial.printf("[MCP FILTER] RXF%u byte %u got 0x%02X expected 0x%02X\n", f, b, got, expected[b]);
+        mcpDiagAppend(diag, diagSize, "[MCP FILTER] RXF%u byte %u got 0x%02X expected 0x%02X\n", f, b, got, expected[b]);
       }
     }
   }
 
-  if (!inConfig) Serial.printf("[MCP FILTER] not in Configuration mode (CANSTAT=0x%02X)\n", stat);
+  if (!inConfig) mcpDiagAppend(diag, diagSize, "[MCP FILTER] not in Configuration mode (CANSTAT=0x%02X)\n", stat);
   if (filtered) {
-    Serial.printf("[MCP FILTER] DGNS mask=0x%08lX dgns=%05lX,%05lX,%05lX,%05lX,%05lX,%05lX %s\n",
+    mcpDiagAppend(diag, diagSize, "[MCP FILTER] DGNS mask=0x%08lX dgns=%05lX,%05lX,%05lX,%05lX,%05lX,%05lX %s\n",
                   static_cast<unsigned long>(FIREFLY_FILTER_MASK),
                   static_cast<unsigned long>(FIREFLY_FILTER_DGNS[0]),
                   static_cast<unsigned long>(FIREFLY_FILTER_DGNS[1]),
@@ -3378,7 +3388,7 @@ static bool setMcpFilterConfig(MCP2515& dev, uint32_t clock, bool filtered) {
                   static_cast<unsigned long>(FIREFLY_FILTER_DGNS[5]),
                   (ok && match) ? "PASS" : "FAIL");
   } else {
-    Serial.printf("[MCP FILTER] ACCEPT-ALL masks=0 %s\n", (ok && match) ? "PASS" : "FAIL");
+    mcpDiagAppend(diag, diagSize, "[MCP FILTER] ACCEPT-ALL masks=0 %s\n", (ok && match) ? "PASS" : "FAIL");
   }
   return ok && match;
 }
@@ -3396,53 +3406,68 @@ void mcpLogLive(uint32_t clock, const char* tag) {
 }
 
 bool mcpInitOn(MCP2515& dev, bool filtered) {
-  CanHwGuard guard;
   filtered = false; // no hardware filters: MCP2515 runs accept-all; CAN core filters in software
-  uint32_t clock = mcpClockOf(dev);
-  MCP2515::ERROR r = dev.reset();
-  if (r != MCP2515::ERROR_OK) {
-    Serial.printf("[MCP INIT] %lu Hz reset FAIL (%s) CANSTAT=0x%02X\n",
-                  clock, mcpErrorName(r), readMcp2515Register(0x0E, clock));
-    return false;
+  const uint32_t clock = mcpClockOf(dev);
+  char filterDiag[512];
+  filterDiag[0] = '\0';
+  char initFail[160];
+  initFail[0] = '\0';
+  bool ok = false;
+  {
+    CanHwGuard guard;
+    MCP2515::ERROR r = dev.reset();
+    if (r != MCP2515::ERROR_OK) {
+      snprintf(initFail, sizeof(initFail), "[MCP INIT] %lu Hz reset FAIL (%s) CANSTAT=0x%02X",
+               static_cast<unsigned long>(clock), mcpErrorName(r), readMcp2515Register(0x0E, clock));
+    } else {
+      r = dev.setBitrate(CAN_250KBPS, CAN_CRYSTAL);
+      const uint8_t afterBitrate = readMcp2515Register(0x0E, clock);
+      if (r != MCP2515::ERROR_OK) {
+        snprintf(initFail, sizeof(initFail), "[MCP INIT] %lu Hz setBitrate FAIL (%s) CANSTAT=0x%02X",
+                 static_cast<unsigned long>(clock), mcpErrorName(r), afterBitrate);
+      } else if (!setMcpFilterConfig(dev, clock, false, filterDiag, sizeof(filterDiag))) {
+        snprintf(initFail, sizeof(initFail), "[MCP INIT] %lu Hz filter config FAILED",
+                 static_cast<unsigned long>(clock));
+      } else {
+        // NORMAL mode is required for acceptance filters to work. The sketch never
+        // sends data frames on the Firefly bus in this mode (TX only in loopback test).
+        r = dev.setNormalMode();
+        const uint8_t afterMode = readMcp2515Register(0x0E, clock);
+        if (r != MCP2515::ERROR_OK || (afterMode & 0xE0) != 0x00) {
+          snprintf(initFail, sizeof(initFail), "[MCP INIT] %lu Hz setNormalMode FAIL (%s) CANSTAT=0x%02X",
+                   static_cast<unsigned long>(clock), mcpErrorName(r), afterMode);
+        } else {
+          // Mark ready while still holding the SPI lock. The CAN task can drain
+          // the chip as soon as this lock is released, before any serial print.
+          g_mcpConfigured = true;
+          ok = true;
+        }
+      }
+    }
   }
-  r = dev.setBitrate(CAN_250KBPS, CAN_CRYSTAL);
-  uint8_t afterBitrate = readMcp2515Register(0x0E, clock);
-  if (r != MCP2515::ERROR_OK) {
-    Serial.printf("[MCP INIT] %lu Hz setBitrate FAIL (%s) CANSTAT=0x%02X\n",
-                  clock, mcpErrorName(r), afterBitrate);
-    return false;
-  }
-  if (!setMcpFilterConfig(dev, clock, false)) {
-    Serial.printf("[MCP INIT] %lu Hz filter config FAILED\n", clock);
-    return false;
-  }
-  // NORMAL mode is required for acceptance filters to work. The sketch never
-  // sends data frames on the Firefly bus in this mode (TX only in loopback test).
-  r = dev.setNormalMode();
-  uint8_t afterMode = readMcp2515Register(0x0E, clock);
-  if (r != MCP2515::ERROR_OK || (afterMode & 0xE0) != 0x00) {
-    Serial.printf("[MCP INIT] %lu Hz setNormalMode FAIL (%s) CANSTAT=0x%02X\n",
-                  clock, mcpErrorName(r), afterMode);
+  if (filterDiag[0] != '\0') Serial.print(filterDiag);
+  if (!ok) {
+    if (initFail[0] != '\0') Serial.println(initFail);
     return false;
   }
   Serial.printf("[MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at %lu Hz SPI\n",
-                clock);
+                static_cast<unsigned long>(clock));
   mcpLogLive(clock, "init-OK");
-  g_mcpConfigured = true;
   return true;
 }
 
 bool mcpInitAny(bool filtered) {
-  CanHwGuard guard;
   filtered = false; // no hardware filters: accept-all, software filter in CAN core
   // Prefer 1 MHz SPI so the MCP2515 can be drained faster than the 250k CAN
   // frame rate in accept-all mode. Fall back to slower speeds on wiring errors.
+  // No lock is held across attempts, delays or serial prints, so the CAN task
+  // can keep draining the 250k chip.
   const uint32_t clocks[] = {1000000, 500000, 100000, 10000000};
   for (int round = 0; round < 3; round++) {
     for (uint32_t clock : clocks) {
       MCP2515* obj = mcpObjAt(clock);
       if (!obj) continue;
-      can = obj;
+      { CanHwGuard guard; can = obj; }
       for (int attempt = 1; attempt <= 2; attempt++) {
         if (mcpInitOn(*can, filtered)) {
           Serial.printf("[MCP] ready on 250k Firefly (NORMAL, filtered=%d) at %lu Hz SPI (round %d, attempt %d)\n",
@@ -3456,14 +3481,14 @@ bool mcpInitAny(bool filtered) {
       digitalWrite(CAN_CS_PIN, HIGH); delay(10);
       digitalWrite(CAN_CS_PIN, LOW);  delay(10);
       digitalWrite(CAN_CS_PIN, HIGH); delay(10);
-      can = &can100k;
+      { CanHwGuard guard; can = &can100k; }
       mcpInitOn(*can, true);
       delay(200);
     }
   }
-  Serial.printf("[MCP] final CANSTAT@100k=0x%02X EFLG@100k=0x%02X\n",
-                readMcp2515Register(0x0E, 100000),
-                readMcp2515Register(0x2D, 100000));
+  const uint8_t finalStat = readMcp2515Register(0x0E, 100000);
+  const uint8_t finalEflg = readMcp2515Register(0x2D, 100000);
+  Serial.printf("[MCP] final CANSTAT@100k=0x%02X EFLG@100k=0x%02X\n", finalStat, finalEflg);
   return false;
 }
 
@@ -3475,22 +3500,24 @@ bool initFireflyMcp2515() {
 // filters/masks cleared, TX/RX buffers and flags cleared. The chip does not
 // receive, ACK or transmit until a test re-initializes it.
 void mcpResetToIdle() {
-  CanHwGuard guard;
   if (!can) return;
-  can->reset();
-  g_mcpConfigured = false;
-  portENTER_CRITICAL(&g_sharedCanMux);
-  g_sharedCan.mcpErrFlags = 0;
-  portEXIT_CRITICAL(&g_sharedCanMux);
+  {
+    CanHwGuard guard;
+    can->reset();
+    g_mcpConfigured = false;
+    portENTER_CRITICAL(&g_sharedCanMux);
+    g_sharedCan.mcpErrFlags = 0;
+    portEXIT_CRITICAL(&g_sharedCanMux);
+  }
   Serial.println("[MCP] Reset to idle (Configuration mode, no RX/ACK/TX).");
 }
 
 // Restore NORMAL mode only if something needs the chip to receive (LIVE, listen or
 // MCP test). Otherwise reset it to the idle state.
 void mcpRestoreIdleMode() {
-  CanHwGuard guard;
   if (!can) return;
   if (g_liveMode || g_mcpListening || g_mcpTestActive) {
+    CanHwGuard guard;
     can->setNormalMode();
   } else {
     mcpResetToIdle();
@@ -4273,7 +4300,6 @@ void mcpBitModify(uint8_t address, uint8_t mask, uint8_t data, uint32_t clock) {
 }
 
 void mcpProbeComms() {
-  CanHwGuard guard;
   const uint32_t clocks[] = {100000, 500000, 1000000, 10000000};
   bool readOk = false;
   uint32_t readClock = 0;
@@ -4310,11 +4336,13 @@ void mcpProbeComms() {
 
   MCP2515* obj = mcpObjAt(readClock);
   if (obj) {
+    CanHwGuard guard;
     can = obj;
     obj->setNormalMode();
   }
   mcpLogLive(readClock, "probe-final");
-  if ((readMcp2515Register(0x0E, readClock) & 0xE0) != 0x00)
+  const uint8_t finalMode = readMcp2515Register(0x0E, readClock);
+  if ((finalMode & 0xE0) != 0x00)
     Serial.println("[MCP DIAG] WARN: not in normal mode (expected CANSTAT 0x00)");
 
   g_mcpTestRwOk = rwOk;
@@ -4343,7 +4371,7 @@ void mcpRecoveryStep(uint8_t level) {
       digitalWrite(CAN_CS_PIN, HIGH);
       delay(10);
     }
-    if (level == 3) can->clearRXnOVRFlags();
+    if (level == 3) { CanHwGuard guard; if (can) can->clearRXnOVRFlags(); }
     if (mcpInitOn(*can, true)) {
       snprintf(g_mcpTestMsg, sizeof(g_mcpTestMsg), "Recovered (level %u)", level);
       snprintf(g_mcpTestComms, sizeof(g_mcpTestComms), "rw@%lu", mcpClockOf(*can));
@@ -4354,7 +4382,7 @@ void mcpRecoveryStep(uint8_t level) {
   for (uint32_t clock : clocks) {
     MCP2515* obj = mcpObjAt(clock);
     if (!obj) continue;
-    can = obj;
+    { CanHwGuard guard; can = obj; }
     if (mcpInitOn(*can, true)) {
       Serial.printf("[MCP RECOVERY] init OK at %lu Hz SPI\n", clock);
       snprintf(g_mcpTestMsg, sizeof(g_mcpTestMsg), "Recovered at %lu Hz SPI", clock);
@@ -4640,7 +4668,6 @@ void addError(const char* message) {
 // Shared MCP2515 loopback test for serial command and web /api/action.
 // Returns true on PASS. detail always gets a readable result line.
 bool mcpRunLoopback(char* detail, size_t detailSize) {
-  CanHwGuard guard;
   if (g_liveMode) {
     snprintf(detail, detailSize, "[MCP LOOPBACK] Blocked: bridge is LIVE.");
     return false;
@@ -4666,53 +4693,59 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
     snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL: MCP not ready.");
     return false;
   }
-  // Drain real bus frames left in the RX buffers. When listening is OFF the
-  // bridge stops polling, but the MCP2515 (NORMAL mode) keeps receiving and
-  // ACKing bus frames. Stale frames would otherwise be returned instead of the
-  // loopback frame, or fill both buffers so the loopback frame is dropped.
   uint8_t stale = 0;
-  can->setNormalMode();
-  delay(5);
-  can_frame junk = {};
-  while (stale < 32 && can->checkReceive()) {
-    if (can->readMessage(&junk) != MCP2515::ERROR_OK) break;
-    stale++;
-  }
-  can->clearRXnOVRFlags();
-  MCP2515::ERROR mr = can->setLoopbackMode();
-  if (mr != MCP2515::ERROR_OK) {
-    mcpRestoreIdleMode();
-    snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL setLoopbackMode=%s", mcpErrorName(mr));
-    return false;
-  }
-  delay(5);
-  // Loopback ignores external RX, but a frame could have latched just before
-  // the mode change; drain again so the test starts with empty buffers.
-  while (stale < 40 && can->checkReceive()) {
-    if (can->readMessage(&junk) != MCP2515::ERROR_OK) break;
-    stale++;
-  }
-  can->clearRXnOVRFlags();
-  // Use an ID that passes the Firefly DGN filter (0x19FFE098 = ambient frame).
-  can_frame tx = {}; tx.can_id = 0x19FFE098UL | CAN_EFF_FLAG; tx.can_dlc = 4;
-  tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
-  MCP2515::ERROR sr = can->sendMessage(&tx);
   bool ok = false;
   can_frame rx = {};
+  MCP2515::ERROR mr = MCP2515::ERROR_OK;
+  MCP2515::ERROR sr = MCP2515::ERROR_OK;
   MCP2515::ERROR rr = MCP2515::ERROR_NOMSG;
-  // Wait up to 40 ms for the loopback frame instead of one fixed 10 ms read.
-  for (uint8_t tries = 0; tries < 20 && !ok; tries++) {
-    delay(2);
-    if (!can->checkReceive()) continue;
-    rr = can->readMessage(&rx);
-    if (rr == MCP2515::ERROR_OK && rx.can_id == tx.can_id && rx.can_dlc == tx.can_dlc &&
-        rx.data[0] == tx.data[0] && rx.data[1] == tx.data[1] &&
-        rx.data[2] == tx.data[2] && rx.data[3] == tx.data[3]) {
-      ok = true;
+  {
+    CanHwGuard guard;
+    // Drain real bus frames left in the RX buffers. When listening is OFF the
+    // bridge stops polling, but the MCP2515 (NORMAL mode) keeps receiving and
+    // ACKing bus frames. Stale frames would otherwise be returned instead of the
+    // loopback frame, or fill both buffers so the loopback frame is dropped.
+    can->setNormalMode();
+    delay(5);
+    can_frame junk = {};
+    while (stale < 32 && can->checkReceive()) {
+      if (can->readMessage(&junk) != MCP2515::ERROR_OK) break;
+      stale++;
+    }
+    can->clearRXnOVRFlags();
+    mr = can->setLoopbackMode();
+    if (mr == MCP2515::ERROR_OK) {
+      delay(5);
+      // Loopback ignores external RX, but a frame could have latched just before
+      // the mode change; drain again so the test starts with empty buffers.
+      while (stale < 40 && can->checkReceive()) {
+        if (can->readMessage(&junk) != MCP2515::ERROR_OK) break;
+        stale++;
+      }
+      can->clearRXnOVRFlags();
+      // Use an ID that passes the Firefly DGN filter (0x19FFE098 = ambient frame).
+      can_frame tx = {}; tx.can_id = 0x19FFE098UL | CAN_EFF_FLAG; tx.can_dlc = 4;
+      tx.data[0]=0xDE; tx.data[1]=0xAD; tx.data[2]=0xBE; tx.data[3]=0xEF;
+      sr = can->sendMessage(&tx);
+      // Wait up to 40 ms for the loopback frame instead of one fixed 10 ms read.
+      for (uint8_t tries = 0; tries < 20 && !ok; tries++) {
+        delay(2);
+        if (!can->checkReceive()) continue;
+        rr = can->readMessage(&rx);
+        if (rr == MCP2515::ERROR_OK && rx.can_id == tx.can_id && rx.can_dlc == tx.can_dlc &&
+            rx.data[0] == tx.data[0] && rx.data[1] == tx.data[1] &&
+            rx.data[2] == tx.data[2] && rx.data[3] == tx.data[3]) {
+          ok = true;
+        }
+      }
     }
   }
   mcpRestoreIdleMode();
-  can->clearRXnOVRFlags();
+  { CanHwGuard guard; if (can) can->clearRXnOVRFlags(); }
+  if (mr != MCP2515::ERROR_OK) {
+    snprintf(detail, detailSize, "[MCP LOOPBACK] FAIL setLoopbackMode=%s", mcpErrorName(mr));
+    return false;
+  }
   const uint32_t rid = rx.can_id & CAN_EFF_MASK;
   if (ok) {
     snprintf(detail, detailSize, "[MCP LOOPBACK] PASS: frame sent and received back (id=0x%03X data=%02X%02X%02X%02X)",
@@ -5181,9 +5214,9 @@ void processBridgeCmd(const char* cmd, const char* source) {
   if (cmdWord == "pairclear") {
     if (g_bleStarted) {
       if (g_blePeerBdaValid) {
-        esp_err_t rc = esp_ble_remove_bond_device(g_blePeerBda);
+        const bool removed = NimBLEDevice::deleteBond(NimBLEAddress(g_blePeerBda, g_blePeerBdaType));
         g_blePeerBdaValid = false;
-        serialPrintf("[BLE] Last paired phone bond removed (%s).", rc == ESP_OK ? "OK" : "failed");
+        serialPrintf("[BLE] Last paired phone bond removed (%s).", removed ? "OK" : "failed");
       } else {
         serialPrint("[BLE] No paired phone recorded; nothing to clear.");
       }
@@ -9360,13 +9393,13 @@ static const char* BLE_CHAR_TEMP_UUID = "6f1a0004-7d3b-4c2e-9b41-425546465900";
 static const char* BLE_CHAR_DC_UUID = "6f1a0005-7d3b-4c2e-9b41-425546465900";
 static const char* BLE_CHAR_CONTROL_UUID = "6f1a0006-7d3b-4c2e-9b41-425546465900";
 
-static BLEServer* g_bleServer = nullptr;
-static BLEService* g_bleService = nullptr;
-static BLECharacteristic* g_bleCharStatus = nullptr;
-static BLECharacteristic* g_bleCharBattery = nullptr;
-static BLECharacteristic* g_bleCharTemp = nullptr;
-static BLECharacteristic* g_bleCharDc = nullptr;
-static BLECharacteristic* g_bleCharControl = nullptr;
+static NimBLEServer* g_bleServer = nullptr;
+static NimBLEService* g_bleService = nullptr;
+static NimBLECharacteristic* g_bleCharStatus = nullptr;
+static NimBLECharacteristic* g_bleCharBattery = nullptr;
+static NimBLECharacteristic* g_bleCharTemp = nullptr;
+static NimBLECharacteristic* g_bleCharDc = nullptr;
+static NimBLECharacteristic* g_bleCharControl = nullptr;
 static char g_bleLastCtrlMsg[80] = "Ready. Write: wifi on | wifi off";
 static volatile bool g_bleConnected = false;
 static uint16_t g_bleConnId = 0;
@@ -9509,54 +9542,41 @@ static void bleBuildDcJson(char* out, size_t n) {
 // phones must pair again with the new code.
 static void applyBlePairCode(uint32_t code) {
   if (!g_bleStarted) return;
-  BLESecurity::setPassKey(true, code);
-  if (g_blePeerBdaValid) {
-    esp_err_t rc = esp_ble_remove_bond_device(g_blePeerBda);
-    g_blePeerBdaValid = false;
-    Serial.printf("[BLE] Pair code set to %06lu; last paired phone bond removed (%s)\n",
-                  static_cast<unsigned long>(code), rc == ESP_OK ? "OK" : "failed");
-  } else {
-    Serial.printf("[BLE] Pair code set to %06lu; no paired phone recorded\n",
-                  static_cast<unsigned long>(code));
-  }
+  NimBLEDevice::setSecurityPasskey(code);
+  const bool cleared = NimBLEDevice::deleteAllBonds();
+  g_blePeerBdaValid = false;
+  Serial.printf("[BLE] Pair code set to %06lu; all paired phones cleared (%s)\n",
+                static_cast<unsigned long>(code), cleared ? "OK" : "failed");
 }
 
-class TrackedBleServerCallbacks : public BLEServerCallbacks {
-  void onConnect(BLEServer* pServer) override {
-    if (pServer) g_bleConnId = pServer->getConnId();
+class TrackedBleServerCallbacks : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo) override {
+    if (pServer) g_bleConnId = connInfo.getConnHandle();
+    const NimBLEAddress addr = connInfo.getAddress();
+    memcpy(g_blePeerBda, addr.getVal(), 6);
+    g_blePeerBdaType = addr.getType();
+    g_blePeerBdaValid = true;
     g_bleConnected = true;
     Serial.println("[BLE] Client connected");
   }
-  void onConnect(BLEServer* pServer, esp_ble_gatts_cb_param_t* param) override {
-    if (pServer) g_bleConnId = pServer->getConnId();
-    if (param) {
-      memcpy(g_blePeerBda, param->connect.remote_bda, 6);
-      g_blePeerBdaValid = true;
-    }
-    g_bleConnected = true;
-    Serial.println("[BLE] Client connected");
-  }
-  void onDisconnect(BLEServer* pServer) override {
-    (void)pServer;
+  void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
+    (void)pServer; (void)connInfo; (void)reason;
     g_bleConnected = false;
     Serial.println("[BLE] Client disconnected; advertising again");
   }
-};
-
-class TrackedBleSecurityCallbacks : public BLESecurityCallbacks {
-  uint32_t onPassKeyRequest() override { return g_blePairCode; }
-  bool onSecurityRequest() override { return true; }
-  bool onConfirmPIN(uint32_t pin) override { return pin == g_blePairCode; }
-#if defined(CONFIG_BLUEDROID_ENABLED)
-  void onAuthenticationComplete(esp_ble_auth_cmpl_t desc) override {
-    Serial.printf("[BLE] Pairing %s\n", desc.success ? "OK" : "FAILED");
+  uint32_t onPassKeyDisplay() override { return g_blePairCode; }
+  void onConfirmPassKey(NimBLEConnInfo& connInfo, uint32_t pin) override {
+    NimBLEDevice::injectConfirmPasskey(connInfo, pin == g_blePairCode);
   }
-#endif
+  void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
+    Serial.printf("[BLE] Pairing %s\n", connInfo.isEncrypted() ? "OK" : "FAILED");
+  }
 };
 
-class TrackedBleControlCallbacks : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* chr) override {
-    String cmd = chr ? chr->getValue() : String();
+class TrackedBleControlCallbacks : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* chr, NimBLEConnInfo& connInfo) override {
+    (void)connInfo;
+    String cmd = chr ? String(chr->getValue().c_str()) : String();
     cmd.trim();
     String low = cmd;
     low.toLowerCase();
@@ -9591,7 +9611,8 @@ class TrackedBleControlCallbacks : public BLECharacteristicCallbacks {
       chr->setValue(reply);
     }
   }
-  void onRead(BLECharacteristic* chr) override {
+  void onRead(NimBLECharacteristic* chr, NimBLEConnInfo& connInfo) override {
+    (void)connInfo;
     if (!chr) return;
     char reply[160];
     snprintf(reply, sizeof(reply), "{\"ok\":true,\"wifiOn\":%s,\"msg\":\"%s\"}",
@@ -9601,45 +9622,39 @@ class TrackedBleControlCallbacks : public BLECharacteristicCallbacks {
 };
 
 static TrackedBleServerCallbacks g_bleServerCb;
-static TrackedBleSecurityCallbacks g_bleSecurityCb;
 static TrackedBleControlCallbacks g_bleControlCb;
 
 static void bleStart() {
   if (g_bleStarted || !g_wirelessSwitchOn) return;
-  if (!BLEDevice::init(BLE_DEVICE_NAME)) {
+  if (!NimBLEDevice::init(BLE_DEVICE_NAME)) {
     Serial.println("[BLE] Init failed");
     return;
   }
   // Pairing: LE Secure Connections, bonding, MITM passkey = 6-digit pair code.
-  // ESP32 has no display or keypad: DisplayOnly means the phone shows the code
-  // prompt and the user types the pair code from /settings.
-  BLESecurity::setCapability(ESP_IO_CAP_OUT);
-  BLESecurity::setAuthenticationMode(true, true, true);
-  BLESecurity::setPassKey(true, g_blePairCode);
-  BLESecurity::setForceAuthentication(true);
-  BLEDevice::setSecurityCallbacks(&g_bleSecurityCb);
-  BLEDevice::setMTU(512);
-  g_bleServer = BLEDevice::createServer();
-  g_bleServer->setCallbacks(&g_bleServerCb);
+  // DisplayOnly means the phone shows the code prompt and the user types the
+  // pair code from /settings.
+  NimBLEDevice::setSecurityAuth(true, true, true);
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+  NimBLEDevice::setSecurityPasskey(g_blePairCode);
+  NimBLEDevice::setMTU(512);
+  g_bleServer = NimBLEDevice::createServer();
+  g_bleServer->setCallbacks(&g_bleServerCb, false);
   g_bleServer->advertiseOnDisconnect(true);
-  g_bleService = g_bleServer->createService(BLEUUID(BLE_SERVICE_UUID));
-  g_bleCharStatus = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_STATUS_UUID),
-      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-  g_bleCharStatus->addDescriptor(new BLE2902());
-  g_bleCharBattery = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_BATTERY_UUID),
-      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-  g_bleCharBattery->addDescriptor(new BLE2902());
-  g_bleCharTemp = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_TEMP_UUID),
-      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-  g_bleCharTemp->addDescriptor(new BLE2902());
-  g_bleCharDc = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_DC_UUID),
-      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-  g_bleCharDc->addDescriptor(new BLE2902());
+  g_bleService = g_bleServer->createService(NimBLEUUID(BLE_SERVICE_UUID));
+  g_bleCharStatus = g_bleService->createCharacteristic(NimBLEUUID(BLE_CHAR_STATUS_UUID),
+      NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  g_bleCharBattery = g_bleService->createCharacteristic(NimBLEUUID(BLE_CHAR_BATTERY_UUID),
+      NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  g_bleCharTemp = g_bleService->createCharacteristic(NimBLEUUID(BLE_CHAR_TEMP_UUID),
+      NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  g_bleCharDc = g_bleService->createCharacteristic(NimBLEUUID(BLE_CHAR_DC_UUID),
+      NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   // Secure control characteristic: needs a paired, encrypted link (passkey).
   // Only Wi-Fi on/off is accepted here. No CAN TX or bridge control.
-  g_bleCharControl = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_CONTROL_UUID),
-      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE);
-  g_bleCharControl->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM | ESP_GATT_PERM_WRITE_ENC_MITM);
+  g_bleCharControl = g_bleService->createCharacteristic(NimBLEUUID(BLE_CHAR_CONTROL_UUID),
+      NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE |
+      NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::WRITE_ENC |
+      NIMBLE_PROPERTY::READ_AUTHEN | NIMBLE_PROPERTY::WRITE_AUTHEN);
   g_bleCharControl->setCallbacks(&g_bleControlCb);
   g_bleCharControl->setValue("Ready. Write: wifi on | wifi off");
   char buf[480];
@@ -9651,12 +9666,14 @@ static void bleStart() {
   g_bleCharTemp->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildDcJson(buf, sizeof(buf));
   g_bleCharDc->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
-  g_bleService->start();
-  BLEAdvertising* adv = BLEDevice::getAdvertising();
-  adv->addServiceUUID(BLEUUID(BLE_SERVICE_UUID));
-  adv->setScanResponse(true);
-  adv->setMinPreferred(0x06);
-  BLEDevice::startAdvertising();
+  if (!g_bleServer->start()) {
+    Serial.println("[BLE] Server start failed");
+    return;
+  }
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(NimBLEUUID(BLE_SERVICE_UUID));
+  adv->enableScanResponse(true);
+  NimBLEDevice::startAdvertising();
   g_bleStarted = true;
   g_bleLastUpdateMs = millis();
   Serial.printf("[BLE] Advertising as %s, service %s (4 read + 1 secure control, pair code %06lu)\n",
@@ -9666,8 +9683,8 @@ static void bleStart() {
 static void bleStop() {
   if (!g_bleStarted) return;
   if (g_bleServer && g_bleConnected) g_bleServer->disconnect(g_bleConnId);
-  BLEDevice::stopAdvertising();
-  BLEDevice::deinit(true);
+  NimBLEDevice::stopAdvertising();
+  NimBLEDevice::deinit(true);
   g_bleServer = nullptr;
   g_bleService = nullptr;
   g_bleCharStatus = nullptr;
@@ -9762,6 +9779,16 @@ void setup() {
     }
   }
 
+  // Start BLE before the 250k MCP2515 enters NORMAL mode. BLE startup does
+  // flash/NVS work that can briefly stall both cores; if the MCP2515 were
+  // already receiving, its 2 RX buffers could overflow during that stall.
+  bleStart();
+  if (!g_wirelessSwitchOn) Serial.println("[BLE] Not started: D35 wireless switch is OFF.");
+
+  // Start the CAN task before MCP2515 enters NORMAL mode so the 250k RX
+  // buffers are drained from the first frame after boot.
+  canCoreStart();
+
   // --- MCP2515: 250k Firefly bus, listen-only ---
   // Only initialize when the saved bridge state was LIVE. Otherwise stay
   // silent until the operator clicks GO LIVE.
@@ -9792,7 +9819,6 @@ void setup() {
   if (!g_fireflyTwaiReady) addErrorId(ERR_TWAI_INIT, "TWAI (500k heater) initialization failed");
   else Serial.println("TWAI ready on 500k heater bus (normal mode).");
 
-  canCoreStart();
   if (g_liveMode) startLiveRun(true);
 
   server.on("/", HTTP_GET, handleRoot);
@@ -9819,8 +9845,6 @@ void setup() {
   } else {
     Serial.println("Kilo-Bridge ready with Wi-Fi OFF (BLE + serial only)");
   }
-  bleStart();
-  if (!g_wirelessSwitchOn) Serial.println("[BLE] Not started: D35 wireless switch is OFF.");
   g_wirelessSwitchNextMs = millis() + WIRELESS_SWITCH_POLL_MS;
 }
 

@@ -21,6 +21,7 @@
 ## Library
 
 - `autowp/autowp-mcp2515@1.3.1` (MCP2515 SPI CAN controller)
+- `h2zero/NimBLE-Arduino@2.6.1` (light BLE stack for the Android app; install with Library Manager or `arduino-cli lib install "NimBLE-Arduino@2.6.1"`)
 
 ## Board-Specific Notes
 
@@ -62,7 +63,7 @@ In this folder: `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png`. See
 
 ## Compile Status
 
-**2026-12-31 (latest: BLE + D35 switch + saved AP password, classic `BLEDevice` API):** compile PASS with esp32 core 3.3.12 and `PartitionScheme=huge_app`: flash **1,933,283 bytes (61%)**, RAM **84,420 bytes (25%)**. Not flashed, not tested on hardware, web page not viewed.
+**2026-12-31 (latest: NimBLE BLE stack + boot RX overflow / low-memory fix + no-TX test fix):** compile PASS with esp32 core 3.3.12, `PartitionScheme=huge_app`, and NimBLE-Arduino 2.6.1: flash **1,427,448 bytes (45%)**, RAM **78,580 bytes (23%)**. Static RAM dropped 5,840 bytes from the classic `BLEDevice` build (1,933,283 bytes / 84,420 bytes). Not flashed, not tested on hardware, web page not viewed.
 
 New project created 2026-12-29 from `Buffy-bridgeV2`. Built 2026-12-29 with
 Arduino CLI and ESP32 core 3.3.12, FQBN `esp32:esp32:esp32` (ESP32 Dev Module,
@@ -220,18 +221,43 @@ frames 14-16 per 15 s, max gap 2.015 s. Full notes:
   default `222333`) with its own field. Neither value affects the other.
 - **BLE API port:** the pulled firmware used the new core 4.0.0 `<BLE.h>`
   singleton API, which is not installed on this PC (only esp32 core 3.3.12 is
-  available here). The BLE layer now uses the classic `BLEDevice` API present in
-  core 3.3.12. Device name, service UUID, four READ+NOTIFY characteristics, the
-  secure control characteristic, and JSON formats are unchanged, so
-  `BuffyAndroidApp/` 0.4.4 stays compatible. Control characteristic permissions:
-  `ESP_GATT_PERM_READ_ENC_MITM | ESP_GATT_PERM_WRITE_ENC_MITM`.
+  available here). The BLE layer now uses **NimBLE-Arduino 2.6.1**
+  (`NimBLEDevice` API). This replaces the first classic `BLEDevice` port, whose
+  Bluedroid stack left too little RAM and caused boot RX overflow and low-memory
+  errors (LED codes 12 and 16). Device name, service UUID, four READ+NOTIFY
+  characteristics, the secure control characteristic, and JSON formats are
+  unchanged, so `BuffyAndroidApp/` 0.4.4 stays compatible. The control
+  characteristic requires an encrypted, authenticated (MITM) link:
+  `READ_ENC | WRITE_ENC | READ_AUTHEN | WRITE_AUTHEN`.
+- **Boot RX overflow fix:** the CAN task now starts before MCP2515 enters NORMAL
+  mode, and BLE starts before the MCP2515 is initialized. BLE NVS/flash work can
+  no longer stall the 250k RX drain once frames can arrive.
+- **No-TX serial test fix:** `test_serial.ps1` now sends `RESET_PASSIVE` and
+  checks `live=0` after boot, before any test. It also uses `test_heat 40`
+  (rejected out of range) instead of a bare `test_heat` that could start heat
+  when Firefly ambient is fresh.
 - **Status JSON:** `wirelessSwitchOn` added to `/api/status`, `/api/settings`,
   and the BLE status JSON (`true`/`false`; string `"true"`/`"false"` in
   `/api/status`).
-- **Build on this PC:** esp32 core 3.3.12, FQBN
+- **Build on this PC (classic `BLEDevice` build, superseded by NimBLE below):**
+  esp32 core 3.3.12, FQBN
   `esp32:esp32:esp32:UploadSpeed=115200,PartitionScheme=huge_app`. Compile
   **PASS**: flash **1,933,283 bytes (61%)** of 3,145,728, RAM **84,420 bytes
-  (25%)** of 327,680. **Not flashed and not tested on hardware.**
+  (25%)** of 327,680.
+- **NimBLE fix build:** NimBLE-Arduino 2.6.1, `build_opt.h` disables
+  the unused central/observer roles and sets max connections to 1. Compile
+  **PASS**: flash **1,427,448 bytes (45%)**, RAM **78,580 bytes (23%)**.
+  Flashed to COM11 (hash verified): boot heap **91,016 bytes free**
+  (largest 77,812), no boot RX overflow. The no-TX test ran 50 passed / 1 failed
+  because the expected message text was truncated in the test pattern.
+- **MCP2515 lock fix (latest, compiled only, NOT flashed):** moved MCP2515 init
+  and diagnostic serial prints outside the shared SPI/CAN lock (`mcpInitOn`,
+  `setMcpFilterConfig`, `mcpInitAny`, `mcpProbeComms`, `mcpResetToIdle`,
+  `mcpRunLoopback`, `twaiResetToIdle`). The CAN task can now drain the 250k chip
+  while logs print, which stops the code 12 overflows during `LISTEN250K` and
+  `MCP TEST`. Also fixed the `test_heat 40` expected text in `test_serial.ps1`.
+  Compile **PASS**: flash **1,427,780 bytes (45%)**, RAM **78,580 bytes (23%)**.
+  **Not flashed.**
 - **Android wrapper added:** `BuffyAndroidApp/gradlew`, `gradlew.bat`, and
   `gradle/wrapper/` (Gradle 8.9). Build with `gradlew.bat assembleDebug`.
 
