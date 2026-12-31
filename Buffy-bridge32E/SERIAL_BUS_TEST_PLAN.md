@@ -17,10 +17,10 @@ This plan uses serial commands only. It starts with the 500k heater bus, then ch
 ### Hardware and PC setup
 
 - ESP32-DevKit-32E on its CH340G COM port. No other serial monitor open.
-- 500k bus wired: TWAI TX=25, RX=26 through SN65HVD230. Wires crossed: D25 to CRX, D26 to CTX. Heater bus powered.
+- 500k bus wired: TWAI TX=26, RX=25 through SN65HVD230. Confirmed 2026-12-30: D26 to CTX, D25 to CRX. Heater bus powered.
 - 250k bus wired: MCP2515 with INT=18, SCK=19, MOSI=21, MISO=22, CS=23 through the TXS0108E: INT `D18-A8/B8`, SCK `D19-A7/B7`, MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB). Common ground. See `WIRING_ESP32_32E.md` and the pictures `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png` in this folder.
 - Notify LED on GPIO 33 (`D33`). See `WIRING_ESP32_32E.md`.
-- This firmware is for the 32E board. It was flashed and passed the no-TX serial checks on 2026-12-30; the bus stages below are still pending. The old S3 board is not used for this plan.
+- This firmware is for the 32E board. It was flashed on 2026-12-30 and passed the no-TX serial checks. The `PINLOOP` D25-D26 jumper test passed. After the TX/RX GPIO fix (TX=26, RX=25), `LISTEN500` heard heater frames (291 frames in 10 s, `twaiErr=0`). TX, heat, and web stages below are still pending. The old S3 board is not used for this plan.
 - Terminators in place on both buses. Check 120 ohm between CANH and CANL when power is off if in doubt.
 - EasyStart Pro (OEM 500k controller) state is listed in each stage.
 - Safe area around the heater. Know where heater power can be removed if needed.

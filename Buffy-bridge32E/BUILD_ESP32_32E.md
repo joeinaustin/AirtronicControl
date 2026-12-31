@@ -31,7 +31,7 @@
   - TXS0108E channels (2026-12-29): INT `D18-A8/B8`, SCK `D19-A7/B7`,
     MOSI `D21-A6/B6`, MISO `D22-A5/B5`, CS `D23-A4/B4`. `A1`-`A3`/`B1`-`B3` are
     spare. Keep 3.3 V on side A (VCCA) and 5 V on side B (VCCB).
-  - TWAI heater (via SN65HVD230, direct 3.3 V): TX=25, RX=26. Wires crossed (2026-12-29): GPIO 25 -> CRX, GPIO 26 -> CTX.
+  - TWAI heater (via SN65HVD230, direct 3.3 V): TX=26, RX=25. Confirmed 2026-12-30: GPIO 26 (D26) -> CTX, GPIO 25 (D25) <- CRX.
   - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (reserved; no read code yet)
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
@@ -96,3 +96,15 @@ verified, hard reset). Fixed `OEM_HEAT_DS` bad-setpoint message buffer
 **49 passed, 0 failed** (`DS18B20 probe PASS` 27.75 C / 81.95 F,
 `OEM HEAT DS bad setpoint rejected`, `MCP LOOPBACK` PASS, `MCP TEST` PASS).
 No TX test, heat run, UI button view, or API page check was done.
+
+**TWAI GPIO fix + pin loopback (2026-12-30):** a simple standalone TWAI
+listen-only sketch received about 270 heater frames in 5 s with `TX=26, RX=25`
+and 0 frames with `TX=25, RX=26`. The bridge now uses `FIREFLY_TWAI_TX_PIN 26`
+and `FIREFLY_TWAI_RX_PIN 25`. Added serial command `PINLOOP` (aliases
+`pin_loop`, `twai_loop`, `d25d26`): it removes TWAI, drives GPIO25, reads
+GPIO26, checks LOW/HIGH and 20 toggles, then restores TWAI. Direct D25-D26
+jumper test passed (0 mismatches, TWAI restore OK). Compile PASS: flash
+1158612 bytes (88%), RAM 68720 bytes (20%). Reflashed COM9 PASS. `LISTEN500`
+read-only test then heard heater frames: 291 frames in 10 s, heater status age
+63 ms, heartbeat age 24 ms, `heaterState=0x21`, `twaiErr=0`, `tx500=0`.
+TX, heat, and web tests are still pending.

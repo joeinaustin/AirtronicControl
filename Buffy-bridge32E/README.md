@@ -109,12 +109,14 @@ Firefly tests (`T-6 Furnace OFF`, panel-style ON/setpoint).
 
 ## Architecture
 
+TWAI pin fix + 500k listen confirmed (2026-12-30): the working wiring is `D26 -> CTX` (TX = GPIO 26) and `D25 <- CRX` (RX = GPIO 25). A listen-only test heard heater frames (about 270 in 5 s; `LISTEN500` later heard 291 in 10 s with `heaterState=0x21`, `twaiErr=0`, `tx500=0`). The `PINLOOP` D25-D26 jumper test passed. TX/heat/web tests are still pending.
+
 Dual-core split (2026-12-29): core 0 runs `canCoreTask` and owns both CAN buses at runtime. Core 1 runs the Arduino `loop()`: web, Wi-Fi, serial, UI, bridge rules, and all other functions. The CAN core software-filters 250k frames into the shared RAM data file (`SharedCanFile`); the app core drains it each loop. TX frames go from the app core to the CAN core through a queue. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the method, battery voltage capture analysis, API path, and progress log.
 
 | Bus | Controller | Mode | Pins | Purpose |
 |-----|-----------|------|------|---------|
 | 250k | MCP2515 (SPI) | Normal accept-all (no hardware filters; CAN core software filter; sends one Firefly panel-style heat OFF frame on LIVE heater failure, Rule 21) | INT=18, SCK=19, MOSI=21, MISO=22, CS=23 | Firefly extended frames (ambient, mode, setpoint, cooling) and battery voltage DGN `1FFFD` |
-| 500k | TWAI (internal) | Normal | TX=25, RX=26 via SN65HVD230 (wires crossed: D25 to CRX, D26 to CTX) | Heater standard frames (0x2C4 status, 0x625 alive, 0x54/0x60D TX) |
+| 500k | TWAI (internal) | Normal | TX=26, RX=25 via SN65HVD230 (confirmed 2026-12-30: D26 to CTX, D25 to CRX) | Heater standard frames (0x2C4 status, 0x625 alive, 0x54/0x60D TX) |
 
 ## Web Pages
 

@@ -386,9 +386,12 @@ cause.
   serial. Send `DS18B20` to read the temperature sensor on `D27`. It only
   prints on serial; the bridge does not use the reading yet.
 - This guide describes the firmware as of 2026-12-26, copied to the 32E
-  project. The 32E build was flashed on 2026-12-30 and passed the no-TX serial
-  test script (47/47). Bus, TX, heat, and web page tests are still pending. See
-  `BUILD_ESP32_32E.md` and `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the new
+  project. The 32E build was flashed on 2026-12-30. The 500k TWAI wiring is
+  `D26 -> CTX` (TX = GPIO 26) and `D25 <- CRX` (RX = GPIO 25), confirmed by a
+  listen-only test on the heater bus. The `PINLOOP` D25-D26 jumper test passed
+  and `LISTEN500` heard heater frames (291 in 10 s, `twaiErr=0`). TX, heat, and
+  web page tests are still pending. See `BUILD_ESP32_32E.md`,
+  `WIRING_ESP32_32E.md`, and `DUAL_CORE_AND_BATTERY_VOLTAGE.md` for the new
   changes.
 - The van has a 12 V chassis battery and a 53 V house battery, plus solar. The
   bridge reads only the 12 V chassis battery for now. Tracking both batteries

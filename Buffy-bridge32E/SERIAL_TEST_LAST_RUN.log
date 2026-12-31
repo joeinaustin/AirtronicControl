@@ -1,4 +1,21 @@
-[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=194072 largest=110580
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:1
+load:0x3fff0030,len:4876
+ho 0 tail 12 room 4
+load:0x40078000,len:16532
+load:0x40080400,len:3500
+entry 0x400805b4
+Kilo-Bridge starting...
+KILOVER v6 buffy-normal-mode-filter+real-dgn+decode
+[ERRLOG] Ready: 1 entries, boot 24
+[AP] SSID=EsparFireflyBridge URL=http://192.168.4.1/
+TWAI ready on 500k heater bus (normal mode).
+[CORE] CAN task started on core 0. Web/Wi-Fi/serial/bridge run on core 1.
+Kilo-Bridge ready at http://192.168.4.1/ (SSID: EsparFireflyBridge)
 [DEBUG] Debug mode ON
 [SERIAL] ok=1
 KILOVER v6 buffy-normal-mode-filter+real-dgn+decode
@@ -111,7 +128,6 @@ STEP_NEXT/STEP_PREV - Move commissioning step forward/back (manual only; old nam
 CLEAR_FRAMES        - Clear recent frame buffers (manual only; old name CLEAR still works)
 RESET_PASSIVE       - HARD reset to passive listen (manual only). Cancels a run or stop at once and sends NO OFF frames. Use STOP_BRIDGE or FORCE_OFF if the heater may be running. Old name RESET still works.
 [SERIAL] ok=1
-[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=190248 largest=110580
 [SELFTEST] PASS raw 41F->50
 [SELFTEST] PASS raw 75F->239
 [SELFTEST] PASS raw 100F->378
@@ -168,8 +184,8 @@ STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBl
 STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Listening passively on both buses. TX is locked until you approve it via the web UI.
 [SERIAL] ok=1
-[ERRLOG] 0 entries, boot 4:
-[ERRLOG] Log is empty.
+[ERRLOG] 1 entries, boot 24:
+[ERRLOG] #1 MCP2515 RX overflow x2 | boot 6 | first +83s | last +143s | RX overflow
 [SERIAL] ok=1
 [FRAMES] Recent 250k MCP2515 Firefly RX frames:
 [FRAMES] No 250k frames yet.
@@ -208,6 +224,7 @@ STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBl
 STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Wake Verify
 [SERIAL] ok=1
+[STATUS] UI=1 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=193900 largest=110580
 [UI] Passive Listen
 [SERIAL] ok=1
 [MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
@@ -227,10 +244,9 @@ STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sen
 [SERIAL] ok=0
 [TEMP-ONLY-BRIDGE] Blocked: no Firefly ambient temp from 250k MCP2515 bus.
 [SERIAL] ok=0
-[DS18B20] ROM 28FFEAEAB21605F7 family=0x28 crc=OK
-[DS18B20] sensor 1 raw=444 temp=27.75 C (81.95 F) crc=OK
-[DS18B20] PASS sensors=1 pin=D27
-[SERIAL] ok=1
+[DS18B20] No 1-Wire sensor found on D27 (GPIO 27). Check VDD=3V3, GND, DQ=D27, 4.7k pull-up to 3V3.
+[DS18B20] FAIL
+[SERIAL] ok=0
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -244,12 +260,15 @@ STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sen
 [MCP] ready on 250k Firefly (NORMAL, filtered=0) at 100000 Hz SPI (round 1, attempt 1)
 [LISTEN250KF] OK: listening on 250k for Firefly IDs only (rx250=0)
 [SERIAL] ok=1
-STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+[ERRLOG] MCP2515 RX overflow x1 (boot 24 +6s): RX overflow
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=1 twaiMiss=0 twaiErr=0 noAckSeq=0
 STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=1 mcpFiltered=1 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
-STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=12
 STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
 [SERIAL] ok=1
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=1
 [STOP PATH] stop_all: clearing test flags
 [STOP PATH] stop_all: flags cleared heatRunning=0 any=1
@@ -269,12 +288,47 @@ STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sen
 [MCP] ready on 250k Firefly (NORMAL, filtered=0) at 100000 Hz SPI (round 1, attempt 1)
 [LISTEN250K] OK: listening on 250k for all IDs (rx250=0)
 [SERIAL] ok=1
-STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
-STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=1 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
-STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
-STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+[LISTEN250K] id=0x19FFFC46 dgn=0x1FFFC sa=46 dlc=8
+[LISTEN250K] id=0x18FF938E dgn=0x0FF93 sa=8E dlc=8
+[LISTEN250K] id=0x18FF938F dgn=0x0FF93 sa=8F dlc=8
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=3 rx500=0 tx500=0 txFailed=0 rxOverflows=2 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=1 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x18FF938F cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=5 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [SERIAL] ok=1
+[LISTEN250K] id=0x19FFB79A dgn=0x1FFB7 sa=9A dlc=8
+[LISTEN250K] id=0x18EF139A dgn=0x0EF13 sa=9A dlc=8
+[LISTEN250K] id=0x19FECA9F dgn=0x1FECA sa=9F dlc=8
+[FIREFLY] Setpoint -> 65 F
+[LISTEN250K] id=0x19FFE29A dgn=0x1FFE2 sa=9A dlc=8
+[LISTEN250K] id=0x19FFE29A dgn=0x1FFE2 sa=9A dlc=8
+[LISTEN250K] id=0x19FFB79A dgn=0x1FFB7 sa=9A dlc=8
+[LISTEN250K] id=0x19FEDB9F dgn=0x1FEDB sa=9F dlc=8
+[LISTEN250K] id=0x19FEDA9A dgn=0x1FEDA sa=9A dlc=8
+[LISTEN250K] id=0x19FFFB46 dgn=0x1FFFB sa=46 dlc=8
+[LISTEN250K] id=0x18E8FF9A dgn=0x0E8FF sa=9A dlc=8
+[LISTEN250K] id=0x18EF139A dgn=0x0EF13 sa=9A dlc=8
+[LISTEN250K] id=0x18EF139A dgn=0x0EF13 sa=9A dlc=8
+[LISTEN250K] id=0x18EF139A dgn=0x0EF13 sa=9A dlc=8
+[LISTEN250K] id=0x19FEDB9A dgn=0x1FEDB sa=9A dlc=8
+[LISTEN250K] id=0x19FEDA9A dgn=0x1FEDA sa=9A dlc=8
+[LISTEN250K] id=0x18EF139A dgn=0x0EF13 sa=9A dlc=8
+[LISTEN250K] id=0x18FF918F dgn=0x0FF91 sa=8F dlc=8
+[LISTEN250K] id=0x18E8FF9A dgn=0x0E8FF sa=9A dlc=8
+[LISTEN250K] id=0x18FF948F dgn=0x0FF94 sa=8F dlc=8
+[LISTEN250K] id=0x18EF149A dgn=0x0EF14 sa=9A dlc=8
+[LISTEN250K] id=0x18EF139A dgn=0x0EF13 sa=9A dlc=8
+[LISTEN250K] id=0x18EF139A dgn=0x0EF13 sa=9A dlc=8
+[LISTEN250K] id=0x18FECAFD dgn=0x0FECA sa=FD dlc=8
+[LISTEN250K] id=0x19FFFD9A dgn=0x1FFFD sa=9A dlc=8
+[LISTEN250K] id=0x19FFB89A dgn=0x1FFB8 sa=9A dlc=8
+[LISTEN250K] id=0x18FF918E dgn=0x0FF91 sa=8E dlc=8
+[LISTEN250K] id=0x19FFEE9A dgn=0x1FFEE sa=9A dlc=8
+[LISTEN250K] id=0x18FF948E dgn=0x0FF94 sa=8E dlc=8
+[LISTEN250K] id=0x19FFB89A dgn=0x1FFB8 sa=9A dlc=8
+[LISTEN250K] id=0x19FECAAF dgn=0x1FECA sa=AF dlc=8
+WARN: MCP2515 RX overflow x2 (flags=0x00); frames were lost.
 [STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=1
 [STOP PATH] stop_all: clearing test flags
 [STOP PATH] stop_all: flags cleared heatRunning=0 any=1
@@ -288,13 +342,12 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [STOP ALL] OK: stopped all tests and listening. No frame sent.
 [SERIAL] ok=1
 [STOP PATH] stop_all: done
-STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
-STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
-STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
-STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=33 rx500=0 tx500=0 txFailed=0 rxOverflows=4 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=65 ffSpReq=65 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x19FECAAF cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=381 setpoint=381 room=-1 rx250=381 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [SERIAL] ok=1
-[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=189964 largest=110580
 [STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=0
 [STOP PATH] stop_all: clearing test flags
 [STOP PATH] stop_all: flags cleared heatRunning=0 any=0
@@ -310,87 +363,124 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP DIAG] CANSTAT=0x80 CFG=0x80 EFLG=0x00 RW=yes comms=rw@100000
 [MCP TEST] Started: MCP2515 self-test runs for 15 seconds.
 [SERIAL] ok=1
-[TEST] Blocked: the MCP2515 test is running. Stop it first (STOP_ALL or STOP_BRIDGE).
-[SERIAL] ok=0
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [TEST] Blocked: the MCP2515 test is running. Stop it first (STOP_ALL or STOP_BRIDGE).
 [SERIAL] ok=0
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 1
+[TEST] Blocked: the MCP2515 test is running. Stop it first (STOP_ALL or STOP_BRIDGE).
+[SERIAL] ok=0
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 2
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 3
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 4
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x01 EFLG=0x00
 [MCP TEST] OK attempt 5
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 6
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x03 EFLG=0x40
 [MCP TEST] OK attempt 7
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 8
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+[STATUS] UI=0 MCP=MONITOR | 250kRX=33 500kRX=0 TX=0 | Firefly=OFF 65F | AP=192.168.4.1 | heap=193724 largest=110580
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 9
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 10
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x23 EFLG=0x40
 [MCP TEST] OK attempt 11
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 12
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x01 EFLG=0x00
 [MCP TEST] OK attempt 13
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x0C CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x23 EFLG=0x40
 [MCP TEST] OK attempt 14
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x0C CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x23 EFLG=0x40
 [MCP TEST] OK attempt 15
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 16
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 17
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 18
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x23 EFLG=0x40
 [MCP TEST] OK attempt 19
-[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=189964 largest=110580
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -399,6 +489,10 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 21
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -407,6 +501,8 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 23
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -415,22 +511,32 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 25
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 26
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 27
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 28
+[STATUS] UI=0 MCP=MONITOR | 250kRX=33 500kRX=0 TX=0 | Firefly=OFF 65F | AP=192.168.4.1 | heap=193724 largest=110580
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 29
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -443,10 +549,13 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 32
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 33
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -455,23 +564,29 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 35
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x03 EFLG=0x00
 [MCP TEST] OK attempt 36
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x0C CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x01 EFLG=0x00
 [MCP TEST] OK attempt 37
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 38
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 39
-[STATUS] UI=0 MCP=MONITOR | 250kRX=0 500kRX=0 TX=0 | Firefly=OFF 70F | AP=192.168.4.1 | heap=189964 largest=110580
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -480,14 +595,20 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 41
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 42
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 43
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -496,30 +617,43 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 45
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 46
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x01 EFLG=0x00
 [MCP TEST] OK attempt 47
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 48
+[STATUS] UI=0 MCP=MONITOR | 250kRX=33 500kRX=0 TX=0 | Firefly=OFF 65F | AP=192.168.4.1 | heap=193724 largest=110580
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 49
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 50
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
-[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
+[MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x03 EFLG=0x00
 [MCP TEST] OK attempt 51
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -528,14 +662,20 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 53
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 54
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 55
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
@@ -544,14 +684,19 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 57
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 58
+WARN: MCP2515 RX overflow x1 (flags=0x40); frames were lost.
 [MCP FILTER] ACCEPT-ALL masks=0 PASS
 [MCP MODE] NORMAL (RX-only, accept-all; software filter in CAN core) at 100000 Hz SPI
 [MCP init-OK] CANSTAT=0x00 CANCTRL=0x07 CNF1=0x00 CNF2=0xB1 CNF3=0x85 CANINTF=0x00 EFLG=0x00
 [MCP TEST] OK attempt 59
+WARN: MCP2515 RX overflow x1 (flags=0x00); frames were lost.
 [MCP TEST] PASS attempts=59 recoveries=0 lastComms=rw@100000
 [MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
 [STOP PATH] processBridgeCmd: stop_all entry cmd=stop_all source=serial phase=Passive Listen heat=0 mcpCfg=0
@@ -565,10 +710,10 @@ STATUS lastAction=Stopped all tests and listening. No frame was sent.
 [STOP ALL] OK: nothing was running. All tests are stopped.
 [SERIAL] ok=1
 [STOP PATH] stop_all: done
-STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
-STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
-STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
-STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=33 rx500=0 tx500=0 txFailed=0 rxOverflows=95 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=65 ffSpReq=65 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x19FECAAF cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=15887 setpoint=15887 room=-1 rx250=15887 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Nothing was running. All tests are stopped.
 [SERIAL] ok=1
 [MCP] Reset to idle (Configuration mode, no RX/ACK/TX).
@@ -577,11 +722,11 @@ STATUS lastAction=Nothing was running. All tests are stopped.
 [SERIAL] ok=1
 [DEBUG] Debug mode ON
 [SERIAL] ok=1
-STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=0 rx500=0 tx500=0 txFailed=0 rxOverflows=0 twaiMiss=0 twaiErr=0 noAckSeq=0
-STATUS ffMode=OFF ffSpF=70 ffSpReq=70 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x00000 cool=0 coolSim=0 errTotal=0 errRep=0
-STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=0
-STATUS agesMs thermostat=-1 setpoint=-1 room=-1 rx250=-1 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
+STATUS phase=Passive Listen mcpPhase=MONITOR live=0 bussesOk=0 rx250=33 rx500=0 tx500=0 txFailed=0 rxOverflows=95 twaiMiss=0 twaiErr=0 noAckSeq=0
+STATUS ffMode=OFF ffSpF=65 ffSpReq=65 ffSpOor=0 livePending=0 liveSleep=0 testWarnSeq=0 mcpListening=0 mcpFiltered=0 roomFresh=0 roomF=-1.0 last250kId=0x19FECAAF cool=0 coolSim=0 errTotal=0 errRep=0
+STATUS heaterState=0x00 heaterFault=0x00 fanConfirmed=no faultLockout=0 notifyBlinks=12
+STATUS agesMs thermostat=16261 setpoint=16261 room=-1 rx250=16261 heaterStatus=-1 heaterAlive=-1 rx500=-1 tx500=-1
 STATUS lastAction=Reset passive. Returned to passive listen (zero TX, no OFF sent).
 [SERIAL] ok=1
 
-SUMMARY: 49 passed, 0 failed
+SUMMARY: 48 passed, 1 failed

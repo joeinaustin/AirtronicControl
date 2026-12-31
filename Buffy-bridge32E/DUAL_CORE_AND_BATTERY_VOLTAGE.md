@@ -1,7 +1,7 @@
 # Dual-core CAN split and battery voltage API
 
-Date: 2026-12-29. Project: `Buffy-bridge32E/Buffy-bridge32E.ino`.
-Status: flashed to the ESP32-DevKit-32E V2.0 on 2026-12-30. No-TX serial checks passed. Bus, TX, and web tests still pending.
+Date: 2026-12-29. Last core update: 2026-12-31. Project: `Buffy-bridge32E/Buffy-bridge32E.ino`.
+Status: flashed to the ESP32-DevKit-32E V2.0 on 2026-12-31 (boot 34) with the core fix. **Current core split: `canCoreTask` runs on core 1 at priority 10, and the Arduino `loop()` runs on core 0 via `build_opt.h` (`-DARDUINO_RUNNING_CORE=0`).** SPI now probes 1 MHz first and boot confirms 1,000,000 Hz. TWAI TX is non-blocking and MCP2515 250k RX drain is first in the CAN loop. Verified with heat ON: `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`, CANable 250k room frames 14-16 per 15 s with max gap 2.015 s. Full fix notes: `CORE_FIX_2026-12-31_RX_OVERFLOW.md`. Sections 2 and 4 below were updated for the new split; older log entries keep their historical core numbers.
 All active 32E notes and images are in `Buffy-bridge32E/`. The wiring channel
 map changed on 2026-12-29 (see section 8 and `WIRING_ESP32_32E.md`).
 
@@ -25,17 +25,18 @@ source, the web path, and suggestions for later work.
 
 | Core | Task | What it does |
 |---|---|---|
-| Core 0 | `canCoreTask` (priority 5, stack 6144) | Owns the MCP2515 (250k) and TWAI (500k) at runtime. Receives frames, applies the software filter, updates the shared data file, sends queued TX frames. |
-| Core 1 | Arduino `loop()` (default) | Web server, Wi-Fi AP, serial commands, UI state, bridge rules, heating logic, notify LED, error log. Reads the shared data file each loop and queues TX requests. |
+| Core 0 | Arduino `loop()` via `build_opt.h` `-DARDUINO_RUNNING_CORE=0` | Web server, Wi-Fi AP, serial commands, UI state, bridge rules, heating logic, notify LED, error log. Reads the shared data file each loop and queues TX requests. |
+| Core 1 | `canCoreTask` (priority 10, stack 6144) | Owns the MCP2515 (250k) and TWAI (500k) at runtime. Drains MCP2515 250k RX first, applies the software filter, updates the shared data file, drains TWAI RX, and sends queued TX frames without blocking. |
 
 Start of the CAN task: `canCoreStart()` in `setup()`, after MCP2515 and TWAI
-init. Log line: `[CORE] CAN task started on core 0...`.
+init. Log lines: `[CORE] app loop running on core 0` and `[CORE] CAN task started on core 1 only (priority 10).`
 
-Note: the ESP-IDF Wi-Fi driver has its own system tasks. On this board the
-Arduino loop is pinned to core 1 by the core, and the CAN task is pinned to
-core 0. The Wi-Fi driver can still use kernel tasks/interrupts on core 0. That
-is normal. If you later need full isolation, set the Arduino running core to
-0 and move the CAN task to core 1 with a custom build setting.
+Note: the ESP-IDF Wi-Fi driver still has its own system tasks on core 0. The
+Arduino app loop shares core 0 with Wi-Fi/web work; the CAN task is alone on
+core 1. This was changed on 2026-12-31 because the old split (CAN on core 0 at
+priority 5, app on core 1) let Wi-Fi/system work delay the CAN loop and caused
+rare MCP2515 RX overflows during heat bursts. See
+`CORE_FIX_2026-12-31_RX_OVERFLOW.md` for details.
 
 ## 3. Shared data file (RAM table)
 
@@ -86,8 +87,10 @@ on the app core pops them and runs the existing heater decode.
 
 - 500k TWAI: the app core no longer calls `twai_transmit()` directly. It calls
   `canCoreTwaiTransmit()`, which puts the frame into a FreeRTOS queue
-  (`g_twaiTxQueue`, depth 32). The CAN core sends queued frames with
-  `twai_transmit()` in priority order before other CAN work. `twai_get_status_info()`
+  (`g_twaiTxQueue`, depth 32). The CAN core peeks the front frame and sends it
+  with non-blocking `twai_transmit(&m, 0)`. It pops the frame only on success,
+  keeps the front frame on failure, and sends at most 8 frames per loop after
+  the MCP2515 250k RX drain. `twai_get_status_info()`
   is replaced by `canCoreTwaiGetStatus()` (shared snapshot), and
   `twai_clear_transmit_queue()` by `canCoreTwaiClearTx()` (request to CAN core).
 - 250k MCP2515: normal TX (the one Firefly panel-style heat OFF frame on LIVE
@@ -197,6 +200,7 @@ Before any frame arrives, the response is
 
 ## 8. Progress and change log
 
+- 2026-12-31: core fix flashed to COM9 (boot 34) and verified with heat ON. `build_opt.h` sets `ARDUINO_RUNNING_CORE=0`; CAN task moved to core 1 priority 10; `vTaskDelay(1)` replaced by `taskYIELD()`; SPI probe now tries 1 MHz first and boot confirms 1,000,000 Hz; MCP2515 250k RX drain is first; TWAI TX is non-blocking (`xQueuePeek` + `twai_transmit(&m, 0)`, max 8 per loop). Compile PASS: flash 1,158,936 bytes (88%), RAM 68,720 bytes (20%). Verified: `rxOverflows=0`, `dropped=0`, `ERRLOG` 0 entries, `roomFresh=1`, `heaterState=0x09`, `txFailed=0`, `CANCORE core=1`; stable heat run `rx250All=35398`, `tx500=8482`; CANable 250k room frames 14-16 per 15 s, max gap 2.015 s. Full notes in `CORE_FIX_2026-12-31_RX_OVERFLOW.md`. 250k capture catalog saved in `250K_RVC_FRAME_CATALOG.csv`.
 - 2026-12-29: added `SharedCanFile` RAM data file with 250k/500k rings,
   counters, battery fields, TWAI status snapshot, spinlock, and helper
   push/pop functions.
@@ -247,6 +251,20 @@ Before any frame arrives, the response is
 - 2026-12-30: added serial-only DS18B20 probe command `DS18B20` (alias `TEMP_SENSOR`) on `D27` (GPIO 27), using `#include <OneWire.h>` and the installed OneWire library. It scans the 1-Wire bus, checks the ROM CRC, starts a conversion, and prints each sensor's temperature in C and F. Compile PASS: flash 1149640 bytes (87%), RAM 68672 bytes (20%). Reflashed COM9 PASS. Result: one sensor ROM `28FFEAEAB21605F7`, family `0x28`, raw 401, **25.06 C (77.11 F)**, PASS. `MCP LOOPBACK` PASS again (id `0x19FFE098`, data `DEADBEEF`). No web page and no CAN TX; not used by bridge logic.
 - 2026-12-30 (flashed COM9): `serviceDs18b20()` samples D27 in `loop()` and caches C/F plus the heater room word. New `OEM_HEAT_DS [F]` test (aliases `oem_ds`, `oem_heat_ts`) uses the DS18B20 as heat-test ambient instead of the Firefly, with a new `/test-500k` button that uses the existing Setpoint box. New `GET /api/temperature` JSON and `/api` page show DS18B20, Firefly ambient, and Firefly setpoint. Compile PASS: flash 1157616 bytes (88%), RAM 68720 bytes (20%). Flashed COM9 PASS. No-TX serial test 49/49 pass; `DS18B20` probe PASS (27.75 C). Heat run, UI button, and API page not checked yet.
 - 2026-12-30: flashed to the 32E board on COM9 after user said "Flash it and run a test" (compile PASS, flash 1146392 bytes 87%, RAM 68672 bytes 20%, upload and hash verify PASS). No-TX serial test script: 47 passed, 0 failed (`SELFTEST` 48/0, `MCP LOOPBACK` PASS, `MCP TEST` PASS at 100000 Hz SPI, attempts=59 recoveries=0). `CANCORE`: CAN task running on core 0, loops advancing, software filter 6 DGNs + 1FFFD, MCP accept-all. `BATTERYTEST`, `SOFTFILTERTEST`, `TXQUEUE`, `TESTLIST` PASS. `CANFILETEST 3` FAIL because no CAN frames came in (the 250k bus was silent, `LISTEN250KF` saw 0 frames). No TX test run. Boot log not captured through DTR reset. Fixed old message patterns in `test_serial.ps1` (TEST HEAT block text, MCP TEST block text, and STOP_ALL before LISTEN250K).
+- 2026-12-30: TWAI TX/RX GPIO fix confirmed on the bus. A standalone TWAI
+  listen-only sketch received about 270 heater frames in 5 s with `TX=26, RX=25`
+  and 0 frames with `TX=25, RX=26`. `Buffy-bridge32E.ino` now uses
+  `FIREFLY_TWAI_TX_PIN 26` (D26 -> SN65HVD230 CTX) and `FIREFLY_TWAI_RX_PIN 25`
+  (D25 <- SN65HVD230 CRX). Added serial command `PINLOOP` (aliases `pin_loop`,
+  `twai_loop`, `d25d26`) to drive D25 and read D26 through a jumper, then restore
+  TWAI. Direct D25-D26 jumper test passed with 0 mismatches. Compile PASS: flash
+  1158612 bytes (88%), RAM 68720 bytes (20%). Reflashed COM9 PASS. `LISTEN500`
+  read-only test heard heater frames: 291 frames in 10 s, heater status age
+  63 ms, heartbeat age 24 ms, `heaterState=0x21`, `twaiErr=0`, `tx500=0`. Docs
+  updated: `WIRING_ESP32_32E.md`, `README.md`, `BUILD_ESP32_32E.md`,
+  `SERIAL_TESTING.md`, `SERIAL_BUS_TEST_PLAN.md`, `USER_GUIDE.md`,
+  `COMPUTER_TRANSFER_BUFFY.md`, and this file. TX and heat tests are still
+  pending.
 - 2026-12-30: wireless switch note added (user): switch on `D35` with an
   external 10 kΩ pull-up to `3V3` and switch to `GND`; `D35` LOW = wireless ON.
   Saved as todo only. No code change. See section 7 item 10 and

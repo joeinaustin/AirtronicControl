@@ -36,9 +36,9 @@ extern const char SETTINGS_HTML[] PROGMEM;
 // Kilo-Bridge — ESP32-DevKit-32E + MCP2515 (250k Firefly RX; one heat OFF frame on LIVE heater failure) + TWAI (500k heater)
 // Per WIRING_ESP32_32E.md:
 //   MCP2515 (SPI, CS=23) -> 250k Firefly bus, receives extended frames; sends panel-style heat OFF after LIVE heater failure (Rule 21)
-//   TWAI  (internal, TX=25 RX=26) -> 500k heater bus, normal mode, TX+RX standard frames
-// Transceiver: SN65HVD230 on TWAI GPIO 25/26 (direct 3.3V, no shifter) for 500k heater.
-//   Wires crossed (2026-12-29): GPIO 25 (TWAI TX) -> CRX, GPIO 26 (TWAI RX) -> CTX.
+//   TWAI  (internal, TX=26 RX=25) -> 500k heater bus, normal mode, TX+RX standard frames
+// Transceiver: SN65HVD230 on TWAI GPIO 26/25 (direct 3.3V, no shifter) for 500k heater.
+//   Wiring confirmed by listen test 2026-12-30: GPIO 26 (TWAI TX) -> CTX, GPIO 25 (TWAI RX) <- CRX.
 //   MCP2515 on TXS0108E (A8/B8 INT GPIO 18, A7/B7 SCK 19, A6/B6 MOSI 21, A5/B5 MISO 22, A4/B4 CS 23) for 250k Firefly.
 // ============================================================================
 
@@ -87,10 +87,10 @@ extern const char SETTINGS_HTML[] PROGMEM;
 
 // Internal TWAI (500k heater bus, normal mode) via SN65HVD230 — direct 3.3V
 #ifndef FIREFLY_TWAI_TX_PIN
-#define FIREFLY_TWAI_TX_PIN 25
+#define FIREFLY_TWAI_TX_PIN 26
 #endif
 #ifndef FIREFLY_TWAI_RX_PIN
-#define FIREFLY_TWAI_RX_PIN 26
+#define FIREFLY_TWAI_RX_PIN 25
 #endif
 #ifndef FIREFLY_TWAI_BAUDRATE
 #define FIREFLY_TWAI_BAUDRATE TWAI_TIMING_CONFIG_500KBITS()
@@ -3257,7 +3257,9 @@ bool mcpInitOn(MCP2515& dev, bool filtered) {
 bool mcpInitAny(bool filtered) {
   CanHwGuard guard;
   filtered = false; // no hardware filters: accept-all, software filter in CAN core
-  const uint32_t clocks[] = {100000, 500000, 1000000, 10000000};
+  // Prefer 1 MHz SPI so the MCP2515 can be drained faster than the 250k CAN
+  // frame rate in accept-all mode. Fall back to slower speeds on wiring errors.
+  const uint32_t clocks[] = {1000000, 500000, 100000, 10000000};
   for (int round = 0; round < 3; round++) {
     for (uint32_t clock : clocks) {
       MCP2515* obj = mcpObjAt(clock);
@@ -3486,7 +3488,8 @@ static bool canCoreMcpSendFrame(const can_frame* frame, TickType_t ticks) {
   return g_mcpTxResultInt == static_cast<int>(MCP2515::ERROR_OK);
 }
 
-// Core 0 task: owns both CAN buses at runtime.
+// High-priority CAN task: owns both CAN buses at runtime and runs alone on
+// core 1. The Arduino app loop, Wi-Fi, web and serial run on core 0.
 static void canCoreTask(void* arg) {
   (void)arg;
   portENTER_CRITICAL(&g_sharedCanMux);
@@ -3499,56 +3502,8 @@ static void canCoreTask(void* arg) {
     g_sharedCan.canCoreLastMs = millis();
     portEXIT_CRITICAL(&g_sharedCanMux);
 
-    // 1. Send queued 500k TWAI frames first (keeps OEM timing close).
-    if (g_twaiTxQueue != nullptr && g_fireflyTwaiReady) {
-      twai_message_t m{};
-      uint8_t sent = 0;
-      while (sent < 64 && xQueueReceive(g_twaiTxQueue, &m, 0) == pdTRUE) {
-        if (canHwLock()) {
-          if (g_fireflyTwaiReady) {
-            twai_transmit(&m, pdMS_TO_TICKS(2));
-            twai_status_info_t st{};
-            if (twai_get_status_info(&st) == ESP_OK) sharedTwaiStoreStatus(st);
-          }
-          canHwUnlock();
-        }
-        portENTER_CRITICAL(&g_sharedCanMux);
-        g_sharedCan.twaiTxSent++;
-        portEXIT_CRITICAL(&g_sharedCanMux);
-        sent++;
-        work = true;
-      }
-    }
-
-    // 2. Handle a TWAI clear request and drain 500k RX frames.
-    if (g_twaiClearReq) {
-      g_twaiClearReq = false;
-      if (canHwLock()) {
-        if (g_fireflyTwaiReady) twai_clear_transmit_queue();
-        canHwUnlock();
-      }
-      work = true;
-    }
-    if (canHwLock()) {
-      if (g_fireflyTwaiReady) {
-        twai_message_t rx{};
-        for (uint8_t i = 0; i < 32; ++i) {
-          if (twai_receive(&rx, 0) != ESP_OK) break;
-          CanFrameRecord rec{};
-          rec.ms = millis();
-          rec.id = rx.identifier;
-          rec.dlc = rx.data_length_code;
-          memcpy(rec.data, rx.data, rec.dlc <= 8 ? rec.dlc : 8);
-          sharedCanPush500(rec);
-          work = true;
-        }
-        twai_status_info_t st{};
-        if (twai_get_status_info(&st) == ESP_OK) sharedTwaiStoreStatus(st);
-      }
-      canHwUnlock();
-    }
-
-    // 3. Drain 250k MCP2515 frames. Hardware is accept-all; software filter here.
+    // 1. Drain 250k MCP2515 frames first. Hardware is accept-all; software filter here.
+    // This must run before 500k TX work so a TX burst cannot cause 250k RX overflow.
     if (g_mcpConfigured && can != nullptr && canHwLock()) {
       if (g_mcpConfigured) {
         can_frame f{};
@@ -3611,6 +3566,64 @@ static void canCoreTask(void* arg) {
       portEXIT_CRITICAL(&g_sharedCanMux);
     }
 
+    // 2. Send a small batch of queued 500k TWAI frames without blocking.
+    // Never wait here: a 2 ms TX timeout during a heat burst can starve the
+    // 250k MCP2515 and overflow its 2 RX buffers. If the driver queue is full,
+    // keep the frame at the queue front and return to MCP RX on the next loop.
+    if (g_twaiTxQueue != nullptr && g_fireflyTwaiReady) {
+      twai_message_t m{};
+      uint8_t sent = 0;
+      while (sent < 8 && xQueuePeek(g_twaiTxQueue, &m, 0) == pdTRUE) {
+        bool txOk = false;
+        if (canHwLock()) {
+          if (g_fireflyTwaiReady) {
+            const esp_err_t txr = twai_transmit(&m, 0);
+            if (txr == ESP_OK) {
+              txOk = true;
+              twai_status_info_t st{};
+              if (twai_get_status_info(&st) == ESP_OK) sharedTwaiStoreStatus(st);
+            }
+          }
+          canHwUnlock();
+        }
+        if (!txOk) break;
+        (void)xQueueReceive(g_twaiTxQueue, &m, 0);
+        portENTER_CRITICAL(&g_sharedCanMux);
+        g_sharedCan.twaiTxSent++;
+        portEXIT_CRITICAL(&g_sharedCanMux);
+        sent++;
+        work = true;
+      }
+    }
+
+    // 3. Handle a TWAI clear request and drain 500k RX frames.
+    if (g_twaiClearReq) {
+      g_twaiClearReq = false;
+      if (canHwLock()) {
+        if (g_fireflyTwaiReady) twai_clear_transmit_queue();
+        canHwUnlock();
+      }
+      work = true;
+    }
+    if (canHwLock()) {
+      if (g_fireflyTwaiReady) {
+        twai_message_t rx{};
+        for (uint8_t i = 0; i < 32; ++i) {
+          if (twai_receive(&rx, 0) != ESP_OK) break;
+          CanFrameRecord rec{};
+          rec.ms = millis();
+          rec.id = rx.identifier;
+          rec.dlc = rx.data_length_code;
+          memcpy(rec.data, rx.data, rec.dlc <= 8 ? rec.dlc : 8);
+          sharedCanPush500(rec);
+          work = true;
+        }
+        twai_status_info_t st{};
+        if (twai_get_status_info(&st) == ESP_OK) sharedTwaiStoreStatus(st);
+      }
+      canHwUnlock();
+    }
+
     // 4. Handle one 250k MCP2515 TX request (rare: Firefly heat OFF frame).
     if (g_mcpTxReqSem != nullptr && xSemaphoreTake(g_mcpTxReqSem, 0) == pdTRUE) {
       int res = static_cast<int>(MCP2515::ERROR_NOMSG);
@@ -3629,15 +3642,18 @@ static void canCoreTask(void* arg) {
       work = true;
     }
 
-    if (!work) vTaskDelay(1);
+    // Core 1 is CAN-only. Busy-poll instead of vTaskDelay(1): a 1 ms sleep
+    // lets 3 back-to-back frames arrive, which overflows the 2 MCP2515 RX
+    // buffers. CPU1 idle-task watchdog is disabled in this build config.
+    if (!work) taskYIELD();
   }
 }
 
 static void canCoreStart() {
   if (g_canCoreTaskHandle != nullptr) return;
-  xTaskCreatePinnedToCore(canCoreTask, "canCore", 6144, nullptr, 5,
-                          &g_canCoreTaskHandle, 0);
-  Serial.println("[CORE] CAN task started on core 0. Web/Wi-Fi/serial/bridge run on core 1.");
+  xTaskCreatePinnedToCore(canCoreTask, "canCore", 6144, nullptr, 10,
+                          &g_canCoreTaskHandle, 1);
+  Serial.println("[CORE] CAN task started on core 1 only (priority 10). App loop, Wi-Fi, web and serial run on core 0.");
 }
 
 // LIVE bridge bus health. If either bus has a problem, hold all TX and wait:
@@ -4494,6 +4510,54 @@ bool mcpRunLoopback(char* detail, size_t detailSize) {
              rx.data[0], rx.data[1], rx.data[2], rx.data[3], static_cast<unsigned>(stale));
   }
   return ok;
+}
+
+// D25-D26 pin loopback test (serial only). Remove the SN65HVD230 wires and
+// fit a jumper directly between D25 and D26. Drives D25 as an output and reads
+// D26 as an input. No CAN transceiver and no bus TX. Restores TWAI after the test.
+bool twaiPinLoopback(char* detail, size_t detailSize) {
+  if (g_liveMode || phase != Phase::Monitor || g_heatTestRunning || g_mcpTestActive ||
+      g_mcpListening || g_listen500Active || g_forceOffActive || phase == Phase::Stopping) {
+    snprintf(detail, detailSize, "[PIN LOOP] Blocked: stop all tests and LIVE first.");
+    return false;
+  }
+  int lowRead = HIGH;
+  int highRead = LOW;
+  int mismatches = 0;
+  {
+    CanHwGuard guard;
+    if (g_twaiTxQueue != nullptr) xQueueReset(g_twaiTxQueue);
+    g_twaiClearReq = false;
+    twai_stop();
+    twai_driver_uninstall();
+    g_fireflyTwaiReady = false;
+  }
+  pinMode(FIREFLY_TWAI_TX_PIN, OUTPUT);
+  pinMode(FIREFLY_TWAI_RX_PIN, INPUT_PULLDOWN);
+  digitalWrite(FIREFLY_TWAI_TX_PIN, LOW);
+  delay(5);
+  lowRead = digitalRead(FIREFLY_TWAI_RX_PIN);
+  digitalWrite(FIREFLY_TWAI_TX_PIN, HIGH);
+  delay(5);
+  highRead = digitalRead(FIREFLY_TWAI_RX_PIN);
+  for (int i = 0; i < 20; ++i) {
+    const int level = (i & 1) ? HIGH : LOW;
+    digitalWrite(FIREFLY_TWAI_TX_PIN, level);
+    delay(1);
+    if (digitalRead(FIREFLY_TWAI_RX_PIN) != level) mismatches++;
+  }
+  digitalWrite(FIREFLY_TWAI_TX_PIN, LOW);
+  pinMode(FIREFLY_TWAI_TX_PIN, INPUT);
+  pinMode(FIREFLY_TWAI_RX_PIN, INPUT);
+  const bool ok = (lowRead == LOW && highRead == HIGH && mismatches == 0);
+  const bool restored = twaiResetToIdle();
+  snprintf(detail, detailSize,
+           "[PIN LOOP] %s: D25-D26 jumper test: D25 LOW -> D26 %s, D25 HIGH -> D26 %s, toggles 20 with %d mismatches. TWAI restore %s.",
+           ok ? "PASS" : "FAIL",
+           lowRead == LOW ? "LOW" : "HIGH",
+           highRead == HIGH ? "HIGH" : "LOW",
+           mismatches, restored ? "OK" : "FAILED");
+  return ok && restored;
 }
 
 void finishListen500(uint32_t now) {
@@ -5511,6 +5575,15 @@ void processBridgeCmd(const char* cmd, const char* source) {
     bool ok = mcpRunLoopback(lb, sizeof(lb));
     setTestResult("mcp_loopback", ok, "%s", lb);
     serialPrint(lb);
+    serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
+    return;
+  }
+
+  if (cmdWord == "pinloop" || cmdWord == "pin_loop" || cmdWord == "twai_loop" || cmdWord == "d25d26") {
+    char pl[192];
+    bool ok = twaiPinLoopback(pl, sizeof(pl));
+    setTestResult("pinloop", ok, "%s", pl);
+    serialPrint(pl);
     serialPrint(ok ? "[SERIAL] ok=1" : "[SERIAL] ok=0");
     return;
   }
@@ -8581,6 +8654,10 @@ void setup() {
   boot_ms = millis();
   Serial.println("Kilo-Bridge starting...");
   Serial.println("KILOVER v6 buffy-normal-mode-filter+real-dgn+decode");
+#if defined(ARDUINO_RUNNING_CORE) && (ARDUINO_RUNNING_CORE != 0)
+#error "ARDUINO_RUNNING_CORE must be 0: app loop must share core 0 with Wi-Fi, leaving core 1 for CAN only"
+#endif
+  Serial.printf("[CORE] app loop running on core %d\n", xPortGetCoreID());
   pinMode(notify_pin, OUTPUT);
   digitalWrite(notify_pin, LOW);
 
