@@ -1,0 +1,14 @@
+#!/bin/sh
+# Repo sync guard: do not commit on a branch that is behind origin.
+# Install once per PC: git config core.hooksPath .githooks
+branch=$(git symbolic-ref --short HEAD 2>/dev/null) || exit 0
+git fetch origin --quiet 2>/dev/null || exit 0
+if git rev-parse --verify --quiet "origin/$branch" >/dev/null; then
+  if ! git merge-base --is-ancestor "origin/$branch" HEAD; then
+    echo "[sync-guard] origin/$branch has new commits from another computer."
+    echo "[sync-guard] Run: git pull --ff-only origin $branch"
+    echo "[sync-guard] Then commit your work again. Do not start work without pulling first."
+    exit 1
+  fi
+fi
+exit 0

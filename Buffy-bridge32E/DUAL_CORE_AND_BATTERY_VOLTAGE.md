@@ -202,13 +202,20 @@ Before any frame arrives, the response is
    house-battery/solar decode path when this work starts.
 9. Keep the EasyStart Pro disconnected from the 500k bus for real tests, as
    before.
-10. Todo (noted 2026-12-30): read the wireless switch on `D35` (`GPIO 35`,
-    input-only, external 10 kΩ pull-up to `3V3`, switch to `GND`). `D35` LOW
-    means wireless ON. Do not implement until the user asks. See
-    `WIRING_ESP32_32E.md` section 2e.
+10. Done (added 2026-12-31): the wireless switch on `D35` (`GPIO 35`,
+    input-only, external 10 kΩ pull-up to `3V3`, switch to `GND`) is in the
+    firmware. `D35` LOW = BLE and Wi-Fi ON; HIGH = both OFF. Read at boot and
+    every 5 s; OFF stops BLE and Wi-Fi, ON restarts BLE and the saved Wi-Fi
+    state. Compiled only, not flashed yet. See `WIRING_ESP32_32E.md` section 2e.
 
 ## 8. Progress and change log
 
+- 2026-12-31 (compiled only, not flashed): added the `D35` wireless master
+  switch (BLE + Wi-Fi on/off together, 5 s poll), saved AP password in NVS
+  with a Settings page field (8-63 chars) separate from the saved BLE pair
+  code, and ported the BLE layer from the core 4.0.0 `<BLE.h>` API to the
+  classic `BLEDevice` API so it builds on this PC with esp32 core 3.3.12.
+  `wifiOn`/`wirelessSwitchOn` added to `/api/status` and BLE status JSON.
 - 2026-12-31 (compiled only, not flashed): added `GET /api/dc` and the five
   DC cards on `/api` for `1FFFD` house battery, `1FFFC` SOC/temperature,
   `0FF83` BMS-reported charger, `1FEA3` charger measured output, and `1FEE8`

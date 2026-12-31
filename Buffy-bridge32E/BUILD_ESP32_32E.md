@@ -9,7 +9,7 @@
 | CPU Frequency | 240 MHz (WiFi/BT) |
 | Flash Mode | QIO |
 | Flash Size | 4MB (32Mb) |
-| Partition Scheme | Default 4MB with spiffs |
+| Partition Scheme | **Huge APP (3MB No OTA/1MB SPIFFS)** — required for the BLE firmware (`PartitionScheme=huge_app`) |
 | PSRAM | Disabled |
 
 - The board uses a CH340G USB-UART chip. Pick the CH340 COM port. It has no
@@ -34,6 +34,7 @@
   - TWAI heater (via SN65HVD230, direct 3.3 V): TX=26, RX=25. Confirmed 2026-12-30: GPIO 26 (D26) -> CTX, GPIO 25 (D25) <- CRX.
   - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (used by `serviceDs18b20()` and serial `DS18B20`)
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
+  - Wireless master switch: `D35` (GPIO 35, input only), external 10 kOhm pull-up to 3V3, switch to GND. LOW = BLE and Wi-Fi ON; HIGH = both OFF (see `WIRING_ESP32_32E.md` section 2e).
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
   the 30-pin header, and GPIO1 is the UART0 TX/flash pin.
 - Base firmware logic came from `Buffy-bridgeV2`. The 32E sketch uses both
@@ -60,6 +61,8 @@ In this folder: `esp32-s32e.png`, `TXS0108E.png`, `MCP2515.png`. See
 `WIRING_ESP32_32E.md` for the pin labels and channel map.
 
 ## Compile Status
+
+**2026-12-31 (latest: BLE + D35 switch + saved AP password, classic `BLEDevice` API):** compile PASS with esp32 core 3.3.12 and `PartitionScheme=huge_app`: flash **1,933,283 bytes (61%)**, RAM **84,420 bytes (25%)**. Not flashed, not tested on hardware, web page not viewed.
 
 New project created 2026-12-29 from `Buffy-bridgeV2`. Built 2026-12-29 with
 Arduino CLI and ESP32 core 3.3.12, FQBN `esp32:esp32:esp32` (ESP32 Dev Module,
@@ -131,9 +134,10 @@ frames 14-16 per 15 s, max gap 2.015 s. Full notes:
 
 ## BLE GATT added (2026-12-31, compiled, NOT flashed)
 
-- The sketch now includes `BLE.h` (arduino-esp32 core 4.0.0 BLE library, new
-  `BLE` singleton API) and starts a read-only BLE GATT server after the web
-  server starts. Device name: `Buffy-Bridge-32E`.
+- The sketch included `BLE.h` (arduino-esp32 core 4.0.0 BLE library, new
+  `BLE` singleton API; replaced later the same day by the classic `BLEDevice`
+  API so the sketch builds on esp32 core 3.3.12) and starts a read-only BLE GATT
+  server after the web server starts. Device name: `Buffy-Bridge-32E`.
 - Service `6f1a0001-7d3b-4c2e-9b41-425546465900` with four READ+NOTIFY
   characteristics (compact JSON, refreshed every 1 s and notified while a client
   is connected): status `6f1a0002-...`, battery `6f1a0003-...`, temperature
@@ -199,12 +203,45 @@ frames 14-16 per 15 s, max gap 2.015 s. Full notes:
   + bond clear, and a long heap soak (35 kB free with Wi-Fi + BLE + security on;
   Wi-Fi OFF frees about 38 kB).
 
+## D35 wireless switch + saved AP password + BLE API port (2026-12-31, compiled only, NOT flashed)
+
+- **D35 wireless switch:** `D35` (GPIO 35, input only, external 10 kOhm pull-up
+  to 3V3, switch to GND) now controls BLE and Wi-Fi together. LOW = ON, HIGH =
+  OFF. Read at boot and every 5 s. OFF stops BLE (classic `BLEDevice::deinit`)
+  and the Wi-Fi AP/web server without changing the saved Wi-Fi choice. ON
+  restarts BLE and the saved Wi-Fi state. While OFF, `wifi on` over serial,
+  web, or BLE is refused. Boot log: `[SWITCH] D35 wireless switch: ON|OFF` and
+  `[SWITCH] D35 wireless switch ON|OFF: ...` on change.
+- **Saved AP password:** `/settings` now has an **AP Password** field (8 to 63
+  printable ASCII characters, leave empty to keep the current one). Saved in
+  NVS `bridge`/`ap_pass`; never returned by `/api/settings` or printed. Changing
+  it restarts the AP after the reply leaves (clients disconnect). Reset restores
+  `abcdefgh`. The BLE pair code stays a separate saved value (`ble_code`,
+  default `222333`) with its own field. Neither value affects the other.
+- **BLE API port:** the pulled firmware used the new core 4.0.0 `<BLE.h>`
+  singleton API, which is not installed on this PC (only esp32 core 3.3.12 is
+  available here). The BLE layer now uses the classic `BLEDevice` API present in
+  core 3.3.12. Device name, service UUID, four READ+NOTIFY characteristics, the
+  secure control characteristic, and JSON formats are unchanged, so
+  `BuffyAndroidApp/` 0.4.4 stays compatible. Control characteristic permissions:
+  `ESP_GATT_PERM_READ_ENC_MITM | ESP_GATT_PERM_WRITE_ENC_MITM`.
+- **Status JSON:** `wirelessSwitchOn` added to `/api/status`, `/api/settings`,
+  and the BLE status JSON (`true`/`false`; string `"true"`/`"false"` in
+  `/api/status`).
+- **Build on this PC:** esp32 core 3.3.12, FQBN
+  `esp32:esp32:esp32:UploadSpeed=115200,PartitionScheme=huge_app`. Compile
+  **PASS**: flash **1,933,283 bytes (61%)** of 3,145,728, RAM **84,420 bytes
+  (25%)** of 327,680. **Not flashed and not tested on hardware.**
+- **Android wrapper added:** `BuffyAndroidApp/gradlew`, `gradlew.bat`, and
+  `gradle/wrapper/` (Gradle 8.9). Build with `gradlew.bat assembleDebug`.
+
 ## App builds (2026-12-31)
 
 - `BuffyAndroidApp/` up to **0.4.4** (package `com.buffy.bridge`, minSdk 21,
   targetSdk 34, v1+v2 signed, APK 835,679 bytes): graphical battery page,
   Settings page with red/gray ranges, landscape/tablet rotation, Wi-Fi control
-  card with pairing, scan fixes, GATT request queue. See
+  card with pairing, scan fixes, GATT request queue. Gradle wrapper files added
+  (Gradle 8.9); app code unchanged, APK not rebuilt. See
   `BuffyAndroidApp/README.md`.
 
 ## Test run on COM21 (2026-12-31, build 075ff30, before BLE)

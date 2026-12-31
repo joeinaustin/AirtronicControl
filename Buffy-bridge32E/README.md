@@ -21,10 +21,12 @@ current battery decode reads only the 12 V chassis battery and rejects the
 53.8 V house source on purpose. Tracking both batteries and solar is deferred to
 later work. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` section 9.
 
-**Wireless switch todo (2026-12-30):** the user will put a switch on `D35`
+**Wireless switch (2026-12-31, added to firmware):** a switch on `D35`
 (`GPIO 35`) with an external 10 kΩ pull-up to `3V3` and the switch to `GND`.
-When `D35` is LOW, the wireless is ON. `D35` has no internal pull-up. This is
-not in the firmware yet. See `WIRING_ESP32_32E.md` section 2e.
+`D35` LOW (switch closed) = BLE and Wi-Fi ON. `D35` HIGH (switch open) = both
+OFF. The firmware reads `D35` at boot and every 5 seconds. OFF stops BLE and
+Wi-Fi; ON restarts BLE and the saved Wi-Fi state. See `WIRING_ESP32_32E.md`
+section 2e. Compiled only on 2026-12-31, not flashed yet.
 
 History: `Buffy-bridge/` is the frozen 2nd tier success baseline and a copy of
 `Kilo-bridge-2ndtry/`. `Buffy-bridgeV2/` is the active S3 project. The notes
@@ -137,7 +139,8 @@ Dual-core split (updated 2026-12-31): `canCoreTask` runs on **core 1 at priority
 - `/api/battery` — read-only JSON battery voltage from 250k RV-C DGN `1FFFD` (DC_SOURCE_STATUS_1, bytes 2-3, x 0.05 V). Not used by bridge logic. Example: `http://192.168.4.1/api/battery`
 - `/api/temperature` — read-only JSON with DS18B20 temperature (C/F, fresh flag, age, ROM), Firefly ambient, and Firefly setpoint. Added 2026-12-30; included in the current 2026-12-31 build.
 - `/api/dc` — read-only JSON with five detailed DC values: `1FFFD` house battery, `1FFFC` SOC/temperature, `0FF83` BMS-reported charger, `1FEA3` charger measured output, and `1FEE8` inverter DC input. Each includes source address, CAN ID, raw payload, age, updates, decode formula, meaning, confidence, and caveats. Added 2026-12-31; compiled only, not flashed yet.
-- `/settings` — AP SSID (saved to NVS), Notify LED flash rate (0.1-5.0 s, default 0.5 s, saved in NVS `bridge`/`led_rate`), Debug ON/OFF stacked; AP password is fixed in firmware and is never saved to NVS, returned by an API, or shown
+- `/settings` — AP SSID (saved to NVS), AP Password (8-63 printable ASCII characters, saved in NVS `bridge`/`ap_pass`, leave empty to keep the current one, never shown or returned by an API), Notify LED flash rate (0.1-5.0 s, default 0.5 s, saved in NVS `bridge`/`led_rate`), BLE Pair Code (6 digits, saved in NVS `bridge`/`ble_code`, default `222333`), Debug ON/OFF. Changing the AP name or AP password restarts the AP and disconnects clients. Changing the BLE pair code clears the last paired phone. Reset restores the default AP name, AP password `abcdefgh`, and BLE pair code `222333`.
+- BLE GATT server (classic `BLEDevice` API, builds on esp32 core 3.3.12): device name `Buffy-Bridge-32E`, service `6f1a0001-7d3b-4c2e-9b41-425546465900`; four open READ+NOTIFY JSON characteristics (status, battery, temperature, DC) refreshed every 1 s, and one secure READ+WRITE control characteristic `6f1a0006-...` that accepts only `wifi on` / `wifi off` and needs a paired phone. BLE cannot send CAN frames or change bridge/heater state. D35 switch stops BLE when OFF. See `BUILD_ESP32_32E.md` and `COMPUTER_TRANSFER_BUFFY.md`.
   vertically, saved to NVS, default ON, `Cache-Control: no-store`
 - `/debug` — Serial debug placeholder
 

@@ -1,6 +1,6 @@
 # Buffy-Bridge Serial Bus Test Plan
 
-Date: 2026-12-25, updated 2026-12-31 for Buffy-bridge32E. Applies to current Buffy-bridge32E firmware (review items 1-20 applied, dual-core CAN split with CAN task on core 1 at priority 10 and app loop on core 0, 1 MHz SPI, shared RAM file, software filter, non-blocking TWAI TX, battery API, and new serial tests added).
+Date: 2026-12-25, updated 2026-12-31 for Buffy-bridge32E. BLE/Wi-Fi/D35 changes were added on 2026-12-31 (compiled only, not flashed): `wifi on|off|status`, `paircode <6 digits>`, `pairclear`; `wifi on` is refused when the `D35` wireless switch is OFF; `/settings` saves the AP password and the BLE pair code separately. See `BUILD_ESP32_32E.md`. Applies to current Buffy-bridge32E firmware (review items 1-20 applied, dual-core CAN split with CAN task on core 1 at priority 10 and app loop on core 0, 1 MHz SPI, shared RAM file, software filter, non-blocking TWAI TX, battery API, and new serial tests added).
 
 This plan uses serial commands only. It starts with the 500k heater bus, then checks the 250k Firefly bus, then runs a LIVE bridge test.
 

@@ -58,6 +58,16 @@ Android Studio 2026.2.3 is installed at
 Studio and open this folder (`BuffyAndroidApp`). Then let Gradle sync and press
 Run on a phone or tablet with Android 5.0+ and BLE.
 
+Gradle wrapper files are included (`gradlew`, `gradlew.bat`, `gradle/wrapper/`,
+Gradle 8.9). On Windows with JDK 17 set, run from this folder:
+
+```
+gradlew.bat assembleDebug
+```
+
+The wrapper downloads Gradle 8.9 on the first run. The app code was not changed
+when the wrapper was added, so the 0.4.4 APK below was not rebuilt.
+
 **Debug APK built 2026-12-31 (BUILD SUCCESSFUL):**
 `app/build/outputs/apk/debug/app-debug.apk` (version **0.4.4**, package
 `com.buffy.bridge`, **minSdk 21**, targetSdk 34, v1+v2 signed, 835,679 bytes).

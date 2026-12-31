@@ -18,7 +18,11 @@
 #include <esp_system.h>
 #include <mcp2515.h>
 #include <OneWire.h>
-#include <BLE.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLESecurity.h>
+#include <BLEUtils.h>
+#include <BLE2902.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -46,16 +50,25 @@ extern const char SETTINGS_HTML[] PROGMEM;
 // ============================================================================
 // Wi-Fi Access Point
 // ============================================================================
-// The WPA2 access point needs the passphrase in RAM to start. BRIDGE_AP_PASS is
-// the only source. It is never saved to NVS, never returned by an API, and
-// never printed. Only the SSID is saved. Override BRIDGE_AP_PASS at build time
-// to use a different passphrase.
+// The WPA2 access point needs the passphrase in RAM to start. BRIDGE_AP_PASS
+// is the factory default. The settings page can save a new AP password in NVS
+// (key "ap_pass"). It is never returned by an API and never printed. The BLE
+// pair code is a separate value with its own NVS key ("ble_code").
 #ifndef BRIDGE_AP_SSID
 #define BRIDGE_AP_SSID "EsparFireflyBridge"
 #endif
 #ifndef BRIDGE_AP_PASS
 #define BRIDGE_AP_PASS "abcdefgh"
 #endif
+
+// Wireless master switch on D35 (GPIO 35, input only, no internal pull-up).
+// External 10 kOhm pull-up from D35 to 3V3, switch from D35 to GND.
+// LOW (switch closed to GND) = BLE and Wi-Fi ON. HIGH (switch open) = both OFF.
+#ifndef WIRELESS_SWITCH_PIN
+#define WIRELESS_SWITCH_PIN 35
+#endif
+#define WIRELESS_SWITCH_ACTIVE_LOW 1
+static constexpr uint32_t WIRELESS_SWITCH_POLL_MS = 5000UL;
 
 // ============================================================================
 // Hardware pin map (ESP32-DevKit-32E V2.0, 30-pin ESP32-WROOM-32E)
@@ -476,7 +489,7 @@ char g_ap_ssid[33] = BRIDGE_AP_SSID;
 char g_ap_pass[65] = BRIDGE_AP_PASS;
 static constexpr char PREFS_NAMESPACE[] = "bridge";
 static constexpr char PREFS_KEY_SSID[] = "ap_ssid";
-// NVS key "ap_pass" from older firmware is removed on boot. Never written again.
+static constexpr char PREFS_KEY_PASS[] = "ap_pass"; // AP password (WPA2, 8-63 chars), saved from /settings
 static constexpr char PREFS_KEY_LIVE[] = "live";
 static constexpr char PREFS_KEY_DEBUG[] = "debug";
 static constexpr char PREFS_KEY_NOTIFY_RATE[] = "led_rate"; // notify LED rate, ms per blink cycle
@@ -490,19 +503,30 @@ static constexpr uint32_t BLE_PAIR_CODE_DEFAULT = 222333;
 static uint32_t g_blePairCode = BLE_PAIR_CODE_DEFAULT;
 
 // Wi-Fi on/off state (saved in NVS) and delayed apply so replies leave first.
+// g_wifiPreference is the saved user choice (NVS wifi_on). g_wifiOn is the
+// actual radio state: it is false also when the D35 wireless switch is OFF.
 static constexpr uint32_t WIFI_CHANGE_DELAY_MS = 1200;
 static bool g_wifiOn = true;
+static bool g_wifiPreference = true;
 static bool g_wifiChangePending = false;
 static bool g_wifiChangeTo = true;
 static uint32_t g_wifiChangeAtMs = 0;
+
+// D35 wireless master switch (BLE + Wi-Fi together).
+static bool g_wirelessSwitchOn = true;
+static uint32_t g_wirelessSwitchNextMs = 0;
 
 // Request from the BLE control write callback to the loop task.
 static volatile bool g_bleWifiReqValid = false;
 static volatile bool g_bleWifiReqOn = false;
 static volatile bool g_bleStarted = false;
+static uint8_t g_blePeerBda[6] = {0};
+static bool g_blePeerBdaValid = false;
 
 static bool parseBleCode(const String& s, uint32_t& out);
 static void applyBlePairCode(uint32_t code);
+static void bleStart();
+static void bleStop();
 
 // Notify LED flash rate (seconds per blink cycle; saved in NVS). Default 0.5 s.
 constexpr uint16_t NOTIFY_RATE_DEFAULT_MS = 500;
@@ -974,29 +998,39 @@ void recordControlChange(uint32_t now) {
 // AP Settings (NVS)
 // ============================================================================
 void loadApSettings() {
-  // AP passphrase comes only from the compile-time constant, never from NVS.
   snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", BRIDGE_AP_PASS);
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) {
     snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", BRIDGE_AP_SSID);
     return;
   }
-  // Wipe any clear-text AP password left in NVS by older firmware.
-  g_prefs.remove("ap_pass");
   String ssid = g_prefs.getString(PREFS_KEY_SSID, BRIDGE_AP_SSID);
+  String pass = g_prefs.getString(PREFS_KEY_PASS, BRIDGE_AP_PASS);
   g_prefs.end();
   if (ssid.length() == 0 || ssid.length() >= sizeof(g_ap_ssid)) {
     snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", BRIDGE_AP_SSID);
   } else {
     snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", ssid.c_str());
   }
+  if (pass.length() >= 8 && pass.length() <= 63) {
+    snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", pass.c_str());
+  } else {
+    snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", BRIDGE_AP_PASS);
+  }
 }
 
 bool saveApSsid(const char* ssid) {
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) return false;
   g_prefs.putString(PREFS_KEY_SSID, ssid);
-  g_prefs.remove("ap_pass");
   g_prefs.end();
   snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", ssid);
+  return true;
+}
+
+bool saveApPassword(const char* pass) {
+  if (!g_prefs.begin(PREFS_NAMESPACE, false)) return false;
+  g_prefs.putString(PREFS_KEY_PASS, pass);
+  g_prefs.end();
+  snprintf(g_ap_pass, sizeof(g_ap_pass), "%s", pass);
   return true;
 }
 
@@ -1012,15 +1046,16 @@ bool parseBleCode(const String& s, uint32_t& out) {
 }
 
 void loadWifiState() {
-  g_wifiOn = true;
+  g_wifiPreference = true;
   g_blePairCode = BLE_PAIR_CODE_DEFAULT;
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) return;
-  g_wifiOn = g_prefs.getBool(PREFS_KEY_WIFI, true);
+  g_wifiPreference = g_prefs.getBool(PREFS_KEY_WIFI, true);
   String code = g_prefs.getString(PREFS_KEY_BLE_CODE, "");
   g_prefs.end();
   uint32_t parsed = 0;
   if (parseBleCode(code, parsed)) g_blePairCode = parsed;
-  Serial.printf("[WIFI] Saved state: %s\n", g_wifiOn ? "ON" : "OFF");
+  g_wifiOn = g_wifiPreference && g_wirelessSwitchOn;
+  Serial.printf("[WIFI] Saved state: %s\n", g_wifiPreference ? "ON" : "OFF");
   Serial.printf("[BLE] Pair code: %06lu\n", static_cast<unsigned long>(g_blePairCode));
 }
 
@@ -1470,11 +1505,43 @@ void setWifiRadio(bool on) {
 // Save the new Wi-Fi state and apply it after a short delay, so the reply
 // (HTTP, serial or BLE) can leave the device first.
 void requestWifiChange(bool on, uint32_t delayMs) {
-  if (on == g_wifiOn) return;
+  if (on && !g_wirelessSwitchOn) return; // switch OFF blocks Wi-Fi and BLE
+  g_wifiPreference = on;
   if (!saveWifiState(on)) Serial.println("[WIFI] NVS save failed; state not kept across reboot.");
+  if (on == g_wifiOn) return;
   g_wifiChangeTo = on;
   g_wifiChangePending = true;
   g_wifiChangeAtMs = millis() + delayMs;
+}
+
+// Read the D35 wireless master switch. LOW = ON (switch closed to GND).
+bool readWirelessSwitchOn() {
+  pinMode(WIRELESS_SWITCH_PIN, INPUT);
+#if WIRELESS_SWITCH_ACTIVE_LOW
+  return digitalRead(WIRELESS_SWITCH_PIN) == LOW;
+#else
+  return digitalRead(WIRELESS_SWITCH_PIN) == HIGH;
+#endif
+}
+
+// Poll D35 every 5 seconds. OFF stops BLE and Wi-Fi; ON restarts BLE and the
+// saved Wi-Fi state. The saved Wi-Fi choice (g_wifiPreference) does not change.
+void serviceWirelessSwitch(uint32_t now) {
+  if (static_cast<int32_t>(now - g_wirelessSwitchNextMs) < 0) return;
+  g_wirelessSwitchNextMs = now + WIRELESS_SWITCH_POLL_MS;
+  const bool on = readWirelessSwitchOn();
+  if (on == g_wirelessSwitchOn) return;
+  g_wirelessSwitchOn = on;
+  g_wifiChangePending = false;
+  if (on) {
+    Serial.println("[SWITCH] D35 wireless switch ON: starting BLE and saved Wi-Fi state.");
+    bleStart();
+    if (g_wifiPreference) setWifiRadio(true);
+  } else {
+    Serial.println("[SWITCH] D35 wireless switch OFF: stopping BLE and Wi-Fi.");
+    bleStop();
+    if (g_wifiOn) setWifiRadio(false);
+  }
 }
 
 // ============================================================================
@@ -5058,6 +5125,11 @@ void processBridgeCmd(const char* cmd, const char* source) {
   // allowed, also over USB serial when DEBUG is OFF (backup path).
   if (cmdWord == "wifi") {
     if (cmdArgs == "on") {
+      if (!g_wirelessSwitchOn) {
+        serialPrint("[WIFI] Blocked: wireless switch (D35) is OFF.");
+        serialPrint("[SERIAL] ok=0");
+        return;
+      }
       if (g_wifiOn) {
         serialPrint("[WIFI] Already ON.");
       } else {
@@ -5074,7 +5146,8 @@ void processBridgeCmd(const char* cmd, const char* source) {
       }
       serialPrint("[SERIAL] ok=1");
     } else if (cmdArgs == "status") {
-      serialPrintf("[WIFI] %s", g_wifiOn ? "ON" : "OFF");
+      serialPrintf("[WIFI] %s | wireless switch %s", g_wifiOn ? "ON" : "OFF",
+                   g_wirelessSwitchOn ? "ON" : "OFF");
       serialPrint("[SERIAL] ok=1");
     } else {
       serialPrint("[WIFI] Use: wifi on | wifi off | wifi status");
@@ -5107,8 +5180,13 @@ void processBridgeCmd(const char* cmd, const char* source) {
   }
   if (cmdWord == "pairclear") {
     if (g_bleStarted) {
-      BTStatus st = BLE.getSecurity().deleteAllBonds();
-      serialPrintf("[BLE] Paired phones cleared (%s).", st.toString());
+      if (g_blePeerBdaValid) {
+        esp_err_t rc = esp_ble_remove_bond_device(g_blePeerBda);
+        g_blePeerBdaValid = false;
+        serialPrintf("[BLE] Last paired phone bond removed (%s).", rc == ESP_OK ? "OK" : "failed");
+      } else {
+        serialPrint("[BLE] No paired phone recorded; nothing to clear.");
+      }
     } else {
       serialPrint("[BLE] BLE not started.");
     }
@@ -6550,11 +6628,12 @@ void handleSettings() {
   server.sendHeader("Cache-Control", "no-store");
   char ssidEsc[200];
   jsonEscapeString(g_ap_ssid, ssidEsc, sizeof(ssidEsc));
-  char json[256];
+  char json[320];
   snprintf(json, sizeof(json),
-           "{\"ssid\":\"%s\",\"ledRate\":%.1f,\"blePairCode\":\"%06lu\",\"wifiOn\":%s,\"msg\":\"Settings\"}",
+           "{\"ssid\":\"%s\",\"ledRate\":%.1f,\"blePairCode\":\"%06lu\",\"wifiOn\":%s,\"wirelessSwitchOn\":%s,\"msg\":\"Settings\"}",
            ssidEsc, static_cast<double>(g_notifyRateMs) / 1000.0,
-           static_cast<unsigned long>(g_blePairCode), g_wifiOn ? "true" : "false");
+           static_cast<unsigned long>(g_blePairCode), g_wifiOn ? "true" : "false",
+           g_wirelessSwitchOn ? "true" : "false");
   server.send(200, "application/json", json);
 }
 
@@ -6565,9 +6644,20 @@ void handleSettingsPage() {
 
 void handleSettingsSave() {
   String ssid = server.arg("ssid");
-  if (server.hasArg("pass") && server.arg("pass").length() > 0) {
-    server.send(400, "text/plain", "AP password is fixed in firmware and cannot be set or stored here");
-    return;
+  String pass = server.hasArg("pass") ? server.arg("pass") : "";
+  const bool passChanged = pass.length() > 0;
+  if (passChanged) {
+    if (pass.length() < 8 || pass.length() > 63) {
+      server.send(400, "text/plain", "AP password must be 8 to 63 characters");
+      return;
+    }
+    for (size_t i = 0; i < pass.length(); ++i) {
+      const unsigned char c = static_cast<unsigned char>(pass[i]);
+      if (c < 0x20 || c > 0x7E) {
+        server.send(400, "text/plain", "AP password must be printable ASCII");
+        return;
+      }
+    }
   }
   if (ssid.length() == 0) {
     server.send(400, "text/plain", "SSID is required");
@@ -6635,10 +6725,16 @@ void handleSettingsSave() {
     server.send(500, "text/plain", "NVS save failed");
     return;
   }
+  if (passChanged) {
+    if (!saveApPassword(pass.c_str())) {
+      server.send(500, "text/plain", "NVS save failed");
+      return;
+    }
+  }
   server.send(200, "text/plain", "OK");
-  if (strcmp(oldSsid, ssid.c_str()) != 0) {
-    // Changing the SSID disconnects clients; defer until the current response
-    // has had time to leave the device.
+  if (strcmp(oldSsid, ssid.c_str()) != 0 || passChanged) {
+    // Changing the SSID or AP password disconnects clients; defer until the
+    // current response has had time to leave the device.
     g_apReconfigurePending = true;
     g_apReconfigureAtMs = millis() + AP_RECONFIGURE_DELAY_MS;
   }
@@ -6647,6 +6743,10 @@ void handleSettingsSave() {
 void handleSettingsReset() {
   snprintf(g_ap_ssid, sizeof(g_ap_ssid), "%s", BRIDGE_AP_SSID);
   if (!saveApSsid(g_ap_ssid)) {
+    server.send(500, "text/plain", "NVS reset failed");
+    return;
+  }
+  if (!saveApPassword(BRIDGE_AP_PASS)) {
     server.send(500, "text/plain", "NVS reset failed");
     return;
   }
@@ -6820,7 +6920,7 @@ void handleStatus() {
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
            "\"ffMode\":\"%s\",\"ffSpF\":%u,\"ffSpFireflyF\":%u,\"ffSpOor\":\"%s\",\"hasSetpoint\":\"%s\",\"roomFresh\":\"%s\",\"hasRoom\":\"%s\",\"roomF\":%.1f,"
            "\"hasThermostat\":\"%s\",\"ageThermostatMs\":%ld,\"ageSetpointMs\":%ld,\"ageRoomMs\":%ld,\"age250Ms\":%ld,\"last250Id\":\"%05lX\","
-           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\",\"wifiOn\":\"%s\",\"liveHeatOn\":\"%s\",\"heaterIdle\":\"%s\","
+           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\",\"wifiOn\":\"%s\",\"wirelessSwitchOn\":\"%s\",\"liveHeatOn\":\"%s\",\"heaterIdle\":\"%s\","
            "\"mcpListening\":\"%s\",\"mcpFiltered\":\"%s\",\"heatTestRunning\":\"%s\",\"stopping\":\"%s\","
            "\"mcpTestActive\":\"%s\",\"mcpTestOk\":\"%s\",\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
@@ -6851,6 +6951,7 @@ void handleStatus() {
            static_cast<unsigned long>(g_lastErrRepeatCount),
            g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
            g_wifiOn ? "true" : "false",
+           g_wirelessSwitchOn ? "true" : "false",
            g_liveHeatOn ? "true" : "false",
            (heaterFresh(now) && heater_state == 0x03 && heater_substate == 0 && heater_fault == 0) ? "true" : "false",
            g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
@@ -8904,7 +9005,8 @@ a:hover{text-decoration:underline}
     <label>AP Name (SSID)</label>
     <input id="ssid" name="ssid" maxlength="32" required>
     <label>AP Password</label>
-    <p>AP password is fixed in firmware for safety. It is never saved in settings, shown here, or changed from this page.</p>
+    <input id="pass" name="pass" type="password" maxlength="63" autocomplete="new-password" placeholder="Leave empty to keep current">
+    <p>8 to 63 printable ASCII characters. Saved in ESP32 flash (NVS). Leave empty to keep the current password. The password is never shown here or returned by an API.</p>
     <label>Notify LED flash rate (seconds per blink)</label>
     <input id="notifyRate" name="notifyRate" type="number" min="0.1" max="5" step="0.1" value="0.5" required>
     <p>Default 0.5 s. Range 0.1 to 5.0 s. The error blink gap is 2x this rate (6x with more than one error).</p>
@@ -8975,7 +9077,7 @@ async function toggleDebug(){
   b.disabled = false;
 }
 async function resetAp(){
-  if(!confirm('Reset AP name, LED rate and BLE pair code to defaults? Paired phones will be cleared.')) return;
+  if(!confirm('Reset AP name, AP password, LED rate and BLE pair code to defaults? Paired phones will be cleared.')) return;
   try{
     const r = await fetch('/settings/reset', {method:'POST'});
     const t = await r.text();
@@ -9000,17 +9102,24 @@ document.getElementById('settingsForm').addEventListener('submit', async (e)=>{
   const ssid = document.getElementById('ssid').value;
   const notifyRate = document.getElementById('notifyRate').value;
   const blePairCode = document.getElementById('blePairCode').value.trim();
+  const pass = document.getElementById('pass').value;
   if(!/^[0-9]{6}$/.test(blePairCode)){ showMsg(false, 'BLE pair code must be exactly 6 digits'); return; }
+  if(pass.length > 0 && (pass.length < 8 || pass.length > 63)){ showMsg(false, 'AP password must be 8 to 63 characters'); return; }
   const form = new FormData();
   form.append('ssid', ssid);
   form.append('notifyRate', notifyRate);
   form.append('blePairCode', blePairCode);
+  form.append('pass', pass);
   try{
     const r = await fetch('/settings/save', {method:'POST', body:form});
     const t = await r.text();
     if(r.ok){
+      document.getElementById('pass').value = '';
       if(ssid !== currentSsid){
         showMsg(true, 'Saved. Reconnect to AP "' + ssid + '" and reload.');
+        setTimeout(()=>location.href='/', 1500);
+      } else if (pass.length > 0) {
+        showMsg(true, 'Saved. AP password changed. Reconnect to the AP with the new password and reload.');
         setTimeout(()=>location.href='/', 1500);
       } else if (blePairCode !== currentCode) {
         currentCode = blePairCode;
@@ -9251,14 +9360,16 @@ static const char* BLE_CHAR_TEMP_UUID = "6f1a0004-7d3b-4c2e-9b41-425546465900";
 static const char* BLE_CHAR_DC_UUID = "6f1a0005-7d3b-4c2e-9b41-425546465900";
 static const char* BLE_CHAR_CONTROL_UUID = "6f1a0006-7d3b-4c2e-9b41-425546465900";
 
-static BLEServer g_bleServer;
-static BLECharacteristic g_bleCharStatus;
-static BLECharacteristic g_bleCharBattery;
-static BLECharacteristic g_bleCharTemp;
-static BLECharacteristic g_bleCharDc;
-static BLECharacteristic g_bleCharControl;
+static BLEServer* g_bleServer = nullptr;
+static BLEService* g_bleService = nullptr;
+static BLECharacteristic* g_bleCharStatus = nullptr;
+static BLECharacteristic* g_bleCharBattery = nullptr;
+static BLECharacteristic* g_bleCharTemp = nullptr;
+static BLECharacteristic* g_bleCharDc = nullptr;
+static BLECharacteristic* g_bleCharControl = nullptr;
 static char g_bleLastCtrlMsg[80] = "Ready. Write: wifi on | wifi off";
 static volatile bool g_bleConnected = false;
+static uint16_t g_bleConnId = 0;
 static uint32_t g_bleLastUpdateMs = 0;
 
 static void bleBuildStatusJson(char* out, size_t n, uint32_t now) {
@@ -9274,7 +9385,7 @@ static void bleBuildStatusJson(char* out, size_t n, uint32_t now) {
            "\"heater\":{\"valid\":%s,\"fresh\":%s,\"state\":%u,\"fault\":%u,\"fan\":%s},"
            "\"firefly\":{\"mode\":\"%s\",\"ambientF\":%.1f,\"ambientValid\":%s,\"ambientFresh\":%s,\"setpointF\":%u,\"setpointValid\":%s},"
            "\"ds18b20\":{\"valid\":%s,\"fresh\":%s,\"tempC\":%.2f,\"tempF\":%.2f},"
-           "\"batteryV\":%s,\"wifiOn\":%s,"
+           "\"batteryV\":%s,\"wifiOn\":%s,\"wirelessSwitchOn\":%s,"
            "\"counters\":{\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,\"rxOverflows\":%lu,\"errors\":%lu,\"errLog\":%u,\"boot\":%u}}",
            static_cast<unsigned long>(now / 1000UL),
            g_liveMode ? "true" : "false",
@@ -9290,6 +9401,7 @@ static void bleBuildStatusJson(char* out, size_t n, uint32_t now) {
            static_cast<double>(g_ds18b20TempC), static_cast<double>(g_ds18b20TempF),
            g_sharedCan.batteryValid ? "true" : "false",
            g_wifiOn ? "true" : "false",
+           g_wirelessSwitchOn ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount), static_cast<unsigned long>(g_500kRxCount),
            static_cast<unsigned long>(g_500kTxCount), static_cast<unsigned long>(g_txFailedCount),
            static_cast<unsigned long>(rx_overflows), static_cast<unsigned long>(g_totalErrorCount),
@@ -9393,71 +9505,65 @@ static void bleBuildDcJson(char* out, size_t n) {
            iOk ? "true" : "false", iV, iA);
 }
 
-// Apply a new BLE pair code at runtime and clear all bonded phones, so old
+// Apply a new BLE pair code at runtime and clear the last bonded phone, so old
 // phones must pair again with the new code.
 static void applyBlePairCode(uint32_t code) {
   if (!g_bleStarted) return;
-  BLESecurity sec = BLE.getSecurity();
-  sec.setStaticPassKey(code);
-  BTStatus st = sec.deleteAllBonds();
-  Serial.printf("[BLE] Pair code set to %06lu; paired phones cleared (%s)\n",
-                static_cast<unsigned long>(code), st.toString());
+  BLESecurity::setPassKey(true, code);
+  if (g_blePeerBdaValid) {
+    esp_err_t rc = esp_ble_remove_bond_device(g_blePeerBda);
+    g_blePeerBdaValid = false;
+    Serial.printf("[BLE] Pair code set to %06lu; last paired phone bond removed (%s)\n",
+                  static_cast<unsigned long>(code), rc == ESP_OK ? "OK" : "failed");
+  } else {
+    Serial.printf("[BLE] Pair code set to %06lu; no paired phone recorded\n",
+                  static_cast<unsigned long>(code));
+  }
 }
 
-static void bleStart() {
-  BTStatus st = BLE.begin(BLE_DEVICE_NAME);
-  if (!st) {
-    Serial.printf("[BLE] Init failed: %s\n", st.toString());
-    return;
-  }
-  // Pairing: LE Secure Connections, bonding, MITM passkey = 6-digit pair code.
-  // ESP32 has no display or keypad: DisplayOnly means the phone shows the code
-  // prompt and the user types the pair code from /settings.
-  BLESecurity sec = BLE.getSecurity();
-  sec.setIOCapability(BLEIOCapability::DisplayOnly);
-  sec.setAuthenticationMode(true, true, true);
-  sec.setStaticPassKey(g_blePairCode);
-  sec.setForceAuthentication(true);
-  sec.onAuthenticationComplete([](const BLEConnInfo &conn, bool ok) {
-    Serial.printf("[BLE] Pairing %s with %s\n", ok ? "OK" : "FAILED",
-                  conn.getAddress().toString().c_str());
-  });
-  BLE.setMTU(512);
-  g_bleServer = BLE.createServer();
-  g_bleServer.onConnect([](BLEServer& s, const BLEConnInfo& conn) {
-    (void)s; (void)conn;
+class TrackedBleServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer* pServer) override {
+    if (pServer) g_bleConnId = pServer->getConnId();
     g_bleConnected = true;
     Serial.println("[BLE] Client connected");
-  });
-  g_bleServer.onDisconnect([](BLEServer& s, const BLEConnInfo& conn, uint8_t reason) {
-    (void)s; (void)conn; (void)reason;
+  }
+  void onConnect(BLEServer* pServer, esp_ble_gatts_cb_param_t* param) override {
+    if (pServer) g_bleConnId = pServer->getConnId();
+    if (param) {
+      memcpy(g_blePeerBda, param->connect.remote_bda, 6);
+      g_blePeerBdaValid = true;
+    }
+    g_bleConnected = true;
+    Serial.println("[BLE] Client connected");
+  }
+  void onDisconnect(BLEServer* pServer) override {
+    (void)pServer;
     g_bleConnected = false;
     Serial.println("[BLE] Client disconnected; advertising again");
-  });
-  g_bleServer.advertiseOnDisconnect(true);
-  BLEService svc = g_bleServer.createService(BLEUUID(BLE_SERVICE_UUID));
-  g_bleCharStatus = svc.createCharacteristic(BLEUUID(BLE_CHAR_STATUS_UUID),
-      BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
-  g_bleCharBattery = svc.createCharacteristic(BLEUUID(BLE_CHAR_BATTERY_UUID),
-      BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
-  g_bleCharTemp = svc.createCharacteristic(BLEUUID(BLE_CHAR_TEMP_UUID),
-      BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
-  g_bleCharDc = svc.createCharacteristic(BLEUUID(BLE_CHAR_DC_UUID),
-      BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
-  // Secure control characteristic: needs a paired, encrypted link (passkey).
-  // Only Wi-Fi on/off is accepted here. No CAN TX or bridge control.
-  g_bleCharControl = svc.createCharacteristic(BLEUUID(BLE_CHAR_CONTROL_UUID),
-      BLEProperty::Read | BLEProperty::Write,
-      BLEPermission::ReadAuthenticated | BLEPermission::WriteAuthenticated);
-  g_bleCharControl.setValue("Ready. Write: wifi on | wifi off");
-  g_bleCharControl.onWrite([](BLECharacteristic &chr, const BLEConnInfo &conn) {
-    (void)conn;
-    String cmd = chr.getStringValue();
+  }
+};
+
+class TrackedBleSecurityCallbacks : public BLESecurityCallbacks {
+  uint32_t onPassKeyRequest() override { return g_blePairCode; }
+  bool onSecurityRequest() override { return true; }
+  bool onConfirmPIN(uint32_t pin) override { return pin == g_blePairCode; }
+#if defined(CONFIG_BLUEDROID_ENABLED)
+  void onAuthenticationComplete(esp_ble_auth_cmpl_t desc) override {
+    Serial.printf("[BLE] Pairing %s\n", desc.success ? "OK" : "FAILED");
+  }
+#endif
+};
+
+class TrackedBleControlCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* chr) override {
+    String cmd = chr ? chr->getValue() : String();
     cmd.trim();
     String low = cmd;
     low.toLowerCase();
     if (low == "wifi off" || low == "wifi_off" || low == "off") {
-      if (!g_wifiOn) {
+      if (!g_wirelessSwitchOn) {
+        snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Wireless switch is OFF");
+      } else if (!g_wifiOn) {
         snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Wi-Fi is already OFF");
       } else {
         g_bleWifiReqOn = false;
@@ -9465,7 +9571,9 @@ static void bleStart() {
         snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Turning Wi-Fi OFF (saved)");
       }
     } else if (low == "wifi on" || low == "wifi_on" || low == "on") {
-      if (g_wifiOn) {
+      if (!g_wirelessSwitchOn) {
+        snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Blocked: wireless switch is OFF");
+      } else if (g_wifiOn) {
         snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Wi-Fi is already ON");
       } else {
         g_bleWifiReqOn = true;
@@ -9476,32 +9584,101 @@ static void bleStart() {
       snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Unknown command. Use: wifi on | wifi off");
     }
     Serial.printf("[BLE] Control write '%s' -> %s\n", cmd.c_str(), g_bleLastCtrlMsg);
-  });
-  g_bleCharControl.onRead([](BLECharacteristic &chr, const BLEConnInfo &conn) {
-    (void)conn;
+    if (chr) {
+      char reply[160];
+      snprintf(reply, sizeof(reply), "{\"ok\":true,\"wifiOn\":%s,\"msg\":\"%s\"}",
+               g_wifiOn ? "true" : "false", g_bleLastCtrlMsg);
+      chr->setValue(reply);
+    }
+  }
+  void onRead(BLECharacteristic* chr) override {
+    if (!chr) return;
     char reply[160];
     snprintf(reply, sizeof(reply), "{\"ok\":true,\"wifiOn\":%s,\"msg\":\"%s\"}",
              g_wifiOn ? "true" : "false", g_bleLastCtrlMsg);
-    chr.setValue(reply);
-  });
+    chr->setValue(reply);
+  }
+};
+
+static TrackedBleServerCallbacks g_bleServerCb;
+static TrackedBleSecurityCallbacks g_bleSecurityCb;
+static TrackedBleControlCallbacks g_bleControlCb;
+
+static void bleStart() {
+  if (g_bleStarted || !g_wirelessSwitchOn) return;
+  if (!BLEDevice::init(BLE_DEVICE_NAME)) {
+    Serial.println("[BLE] Init failed");
+    return;
+  }
+  // Pairing: LE Secure Connections, bonding, MITM passkey = 6-digit pair code.
+  // ESP32 has no display or keypad: DisplayOnly means the phone shows the code
+  // prompt and the user types the pair code from /settings.
+  BLESecurity::setCapability(ESP_IO_CAP_OUT);
+  BLESecurity::setAuthenticationMode(true, true, true);
+  BLESecurity::setPassKey(true, g_blePairCode);
+  BLESecurity::setForceAuthentication(true);
+  BLEDevice::setSecurityCallbacks(&g_bleSecurityCb);
+  BLEDevice::setMTU(512);
+  g_bleServer = BLEDevice::createServer();
+  g_bleServer->setCallbacks(&g_bleServerCb);
+  g_bleServer->advertiseOnDisconnect(true);
+  g_bleService = g_bleServer->createService(BLEUUID(BLE_SERVICE_UUID));
+  g_bleCharStatus = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_STATUS_UUID),
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  g_bleCharStatus->addDescriptor(new BLE2902());
+  g_bleCharBattery = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_BATTERY_UUID),
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  g_bleCharBattery->addDescriptor(new BLE2902());
+  g_bleCharTemp = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_TEMP_UUID),
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  g_bleCharTemp->addDescriptor(new BLE2902());
+  g_bleCharDc = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_DC_UUID),
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  g_bleCharDc->addDescriptor(new BLE2902());
+  // Secure control characteristic: needs a paired, encrypted link (passkey).
+  // Only Wi-Fi on/off is accepted here. No CAN TX or bridge control.
+  g_bleCharControl = g_bleService->createCharacteristic(BLEUUID(BLE_CHAR_CONTROL_UUID),
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE);
+  g_bleCharControl->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM | ESP_GATT_PERM_WRITE_ENC_MITM);
+  g_bleCharControl->setCallbacks(&g_bleControlCb);
+  g_bleCharControl->setValue("Ready. Write: wifi on | wifi off");
   char buf[480];
   bleBuildStatusJson(buf, sizeof(buf), millis());
-  g_bleCharStatus.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleCharStatus->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildBatteryJson(buf, sizeof(buf), millis());
-  g_bleCharBattery.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleCharBattery->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildTempJson(buf, sizeof(buf), millis());
-  g_bleCharTemp.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleCharTemp->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildDcJson(buf, sizeof(buf));
-  g_bleCharDc.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
-  g_bleServer.start();
-  BLE.getAdvertising().addServiceUUID(BLEUUID(BLE_SERVICE_UUID));
-  BLE.getAdvertising().setScanResponse(true);
-  BLE.getAdvertising().setMinPreferred(0x06);
-  BLE.startAdvertising();
+  g_bleCharDc->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleService->start();
+  BLEAdvertising* adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(BLEUUID(BLE_SERVICE_UUID));
+  adv->setScanResponse(true);
+  adv->setMinPreferred(0x06);
+  BLEDevice::startAdvertising();
   g_bleStarted = true;
   g_bleLastUpdateMs = millis();
   Serial.printf("[BLE] Advertising as %s, service %s (4 read + 1 secure control, pair code %06lu)\n",
                 BLE_DEVICE_NAME, BLE_SERVICE_UUID, static_cast<unsigned long>(g_blePairCode));
+}
+
+static void bleStop() {
+  if (!g_bleStarted) return;
+  if (g_bleServer && g_bleConnected) g_bleServer->disconnect(g_bleConnId);
+  BLEDevice::stopAdvertising();
+  BLEDevice::deinit(true);
+  g_bleServer = nullptr;
+  g_bleService = nullptr;
+  g_bleCharStatus = nullptr;
+  g_bleCharBattery = nullptr;
+  g_bleCharTemp = nullptr;
+  g_bleCharDc = nullptr;
+  g_bleCharControl = nullptr;
+  g_bleStarted = false;
+  g_bleConnected = false;
+  g_blePeerBdaValid = false;
+  Serial.println("[BLE] Stopped (wireless switch OFF).");
 }
 
 static void serviceBle(uint32_t now) {
@@ -9510,18 +9687,18 @@ static void serviceBle(uint32_t now) {
   g_bleLastUpdateMs = now;
   char buf[480];
   bleBuildStatusJson(buf, sizeof(buf), now);
-  g_bleCharStatus.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleCharStatus->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildBatteryJson(buf, sizeof(buf), now);
-  g_bleCharBattery.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleCharBattery->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildTempJson(buf, sizeof(buf), now);
-  g_bleCharTemp.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleCharTemp->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildDcJson(buf, sizeof(buf));
-  g_bleCharDc.setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+  g_bleCharDc->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   if (g_bleConnected) {
-    g_bleCharStatus.notify();
-    g_bleCharBattery.notify();
-    g_bleCharTemp.notify();
-    g_bleCharDc.notify();
+    g_bleCharStatus->notify();
+    g_bleCharBattery->notify();
+    g_bleCharTemp->notify();
+    g_bleCharDc->notify();
   }
 }
 
@@ -9558,6 +9735,12 @@ void setup() {
   pinMode(notify_pin, OUTPUT);
   digitalWrite(notify_pin, LOW);
 
+  // D35 wireless master switch: read before Wi-Fi and BLE start.
+  pinMode(WIRELESS_SWITCH_PIN, INPUT);
+  g_wirelessSwitchOn = readWirelessSwitchOn();
+  Serial.printf("[SWITCH] D35 wireless switch: %s (D35=%d)\n",
+                g_wirelessSwitchOn ? "ON" : "OFF", digitalRead(WIRELESS_SWITCH_PIN));
+
   loadApSettings();
   loadWifiState();
   loadLiveState();
@@ -9572,7 +9755,11 @@ void setup() {
     applyApSettings();
   } else {
     WiFi.mode(WIFI_OFF);
-    Serial.println("[WIFI] Saved state is OFF. BLE and serial still work. Send 'wifi on' to start Wi-Fi.");
+    if (!g_wirelessSwitchOn) {
+      Serial.println("[SWITCH] D35 is OFF: Wi-Fi and BLE stay off until the switch is ON.");
+    } else {
+      Serial.println("[WIFI] Saved state is OFF. BLE and serial still work. Send 'wifi on' to start Wi-Fi.");
+    }
   }
 
   // --- MCP2515: 250k Firefly bus, listen-only ---
@@ -9633,6 +9820,8 @@ void setup() {
     Serial.println("Kilo-Bridge ready with Wi-Fi OFF (BLE + serial only)");
   }
   bleStart();
+  if (!g_wirelessSwitchOn) Serial.println("[BLE] Not started: D35 wireless switch is OFF.");
+  g_wirelessSwitchNextMs = millis() + WIRELESS_SWITCH_POLL_MS;
 }
 
 void loop() {
@@ -9665,6 +9854,7 @@ void loop() {
   serviceLiveTx(micros());
   pumpTx(now);
   notifyService(millis());
+  serviceWirelessSwitch(millis());
   serviceBle(millis());
   serviceHeapCheck(millis());
 
@@ -9677,19 +9867,22 @@ void loop() {
     requestWifiChange(g_bleWifiReqOn, WIFI_CHANGE_DELAY_MS);
   }
   // Apply a saved Wi-Fi on/off change after the reply was sent.
-  if (g_wifiChangePending &&
+  if (g_wifiChangePending && !g_wirelessSwitchOn) g_wifiChangePending = false;
+  if (g_wirelessSwitchOn && g_wifiChangePending &&
       static_cast<int32_t>(millis() - g_wifiChangeAtMs) >= 0) {
     g_wifiChangePending = false;
     setWifiRadio(g_wifiChangeTo);
   }
 
   // Apply a requested AP credential change only after the settings response
-  // has been sent. This operation will still disconnect existing clients.
+  // has been sent. This disconnects existing clients.
   // Skipped while Wi-Fi is off.
   if (g_wifiOn && g_apReconfigurePending &&
       static_cast<int32_t>(millis() - g_apReconfigureAtMs) >= 0) {
     g_apReconfigurePending = false;
     Serial.println("[AP] Applying saved AP settings; clients will reconnect.");
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_AP);
     applyApSettings();
   }
 

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Repo sync guard: pull before push, and keep the three working branches on
+# the same commit. Install once per PC: git config core.hooksPath .githooks
+git fetch origin --quiet 2>/dev/null || {
+  echo "[sync-guard] WARNING: git fetch failed (offline?). Push continues."
+  exit 0
+}
+branch=$(git symbolic-ref --short HEAD 2>/dev/null) || exit 0
+upstream=$(git rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>/dev/null)
+if [ -n "$upstream" ] && git rev-parse --verify --quiet "$upstream" >/dev/null; then
+  if ! git merge-base --is-ancestor "$upstream" HEAD; then
+    echo "[sync-guard] $upstream has new commits from another computer."
+    echo "[sync-guard] Run: git pull --ff-only   then push again."
+    exit 1
+  fi
+fi
+head=$(git rev-parse HEAD)
+for b in main buffy-v6 freebuff/31b9e05d17e70916e3848f19; do
+  local_sha=$(git rev-parse --verify --quiet "refs/heads/$b")
+  if [ -n "$local_sha" ] && [ "$local_sha" != "$head" ]; then
+    echo "[sync-guard] Branch '$b' is not at the same commit as '$branch'."
+    echo "[sync-guard] Bring all three branches to the same commit before pushing."
+    exit 1
+  fi
+done
+exit 0

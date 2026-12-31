@@ -270,13 +270,13 @@ logic yet.
 
 ---
 
-## 2e. Wireless switch (todo, `GPIO 35`, `D35`)
+## 2e. Wireless switch (`GPIO 35`, `D35`)
 
-**Status: wiring noted by the user on 2026-12-30. Not in the firmware yet.**
-This is saved as a todo. No code reads `D35` now.
+**Status: added to firmware 2026-12-31 (compiled only, not flashed yet).**
+The firmware reads `D35` at boot and every 5 seconds.
 
-A switch on `D35` will control the wireless function. When `D35` is LOW, the
-wireless is ON. When `D35` is HIGH, the wireless is OFF.
+A switch on `D35` controls BLE and Wi-Fi together. When `D35` is LOW, BLE and
+Wi-Fi are ON. When `D35` is HIGH, BLE and Wi-Fi are OFF.
 
 | Part | Connect to | Notes |
 |---|---|---|
@@ -287,8 +287,7 @@ wireless is ON. When `D35` is HIGH, the wireless is OFF.
 - Use `3V3` for the pull-up, not `5V`. ESP32 pins accept only 3.3 V.
 - `D35` is not a strapping pin. The pull-up is safe at boot.
 - `D35` can only read. It cannot drive an output. Do not use it for 1-Wire.
-- Todo for firmware: read `D35`, and turn the wireless (Wi-Fi AP) on when the
-  pin is LOW. Do not implement this until the user asks.
+- Firmware: when `D35` goes OFF, BLE stops and the Wi-Fi AP and web server stop. When `D35` goes ON, BLE starts again and Wi-Fi returns to its saved ON/OFF state (`wifi_on` in NVS). While the switch is OFF, serial/BLE `wifi on` is refused. The switch does not change the saved Wi-Fi state.
 
 ---
 
@@ -318,7 +317,7 @@ wireless is ON. When `D35` is HIGH, the wireless is OFF.
 | `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
 | `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
 | `GPIO 34` | `D34` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
-| `GPIO 35` | `D35` | **Wireless switch (todo)** | Input only. Add external 10 kΩ pull-up to `3V3`; switch to `GND`. LOW = wireless ON. No output, no internal pull-up or pull-down. Not in firmware yet. |
+| `GPIO 35` | `D35` | **Wireless switch (BLE + Wi-Fi)** | Input only. External 10 kΩ pull-up to `3V3`; switch to `GND`. LOW = ON. No output, no internal pull-up or pull-down. Read at boot and every 5 s by firmware. |
 | `GPIO 36` | `VN` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
 | `GPIO 39` | `VP` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
 
@@ -329,7 +328,7 @@ the header. Do not use them.
 
 - Plain output-capable free pins: `D4` (strapping caution), `D5` (strapping
   caution), `D13`, `D14`, `RX2`/GPIO16, `TX2`/GPIO17, `D32`.
-- Input-only pins for sensors or switches: `D34`, `VN`, `VP`. (`D35` is now reserved for the wireless switch todo; see section 2e.)
+- Input-only pins for sensors or switches: `D34`, `VN`, `VP`. (`D35` is the wireless switch; see section 2e.)
 - The default I2C pins `D21` (SDA) and `D22` (SCL) are now used for the
   MCP2515. I2C can be moved to any free output-capable pins in your own code
   (for example `D13`/`D14` or `RX2`/`TX2`).

@@ -44,8 +44,9 @@ LIVE mode.
 4. No internet connection is needed.
 
 If the page does not open, check that you are joined to the bridge network,
-not your home Wi-Fi. You can change the Wi-Fi network name on the Settings
-page. The Wi-Fi password is fixed in the firmware and is not shown.
+not your home Wi-Fi. You can change the Wi-Fi network name and the Wi-Fi
+password on the Settings page. The password is saved on the bridge and is not
+shown there after saving.
 
 ## The pages at a glance
 
@@ -56,7 +57,7 @@ page. The Wi-Fi password is fixed in the firmware and is not shown.
 | **250k Test** (`/test-250k`) | Tests for the Firefly bus only. These tests do not send commands to the Firefly. |
 | **500k Test** (`/test-500k`) | Tests for the heater bus, including manual heat tests |
 | **MCP Safety** (`/mcp-safety`) | Details about the Firefly CAN chip and what to check if errors rise |
-| **Settings** (`/settings`) | Wi-Fi network name, Debug log ON/OFF, and Notify LED flash rate |
+| **Settings** (`/settings`) | Wi-Fi network name and password, BLE pair code, Debug log ON/OFF, and Notify LED flash rate |
 | **API** (`/api`) | Read-only page that shows 12 V battery voltage, DS18B20 temperature, Firefly ambient, Firefly setpoint, and five Lithionics DC values, with links to `/api/battery`, `/api/temperature`, and `/api/dc` |
 
 ## Read-only battery voltage API
@@ -404,7 +405,23 @@ cause.
 - The van has a 12 V chassis battery and a 53 V house battery, plus solar. The
   bridge reads only the 12 V chassis battery for now. Tracking both batteries
   and solar will come later.
-- Todo (2026-12-30, not in the firmware yet): a switch on `D35` will control
-  the wireless. Use an external 10 kΩ pull-up from `D35` to `3V3`, and connect
-  the switch to `GND`. When `D35` is LOW, the wireless is ON. See
-  `WIRING_ESP32_32E.md` section 2e.
+- Wireless switch on `D35` (added to firmware 2026-12-31, compiled only, not
+  flashed yet): use an external 10 kΩ pull-up from `D35` to `3V3`, and connect
+  the switch from `D35` to `GND`. Switch closed (`D35` LOW) turns BLE and Wi-Fi
+  ON. Switch open (`D35` HIGH) turns both OFF. The firmware reads it at boot
+  and every 5 seconds. See `WIRING_ESP32_32E.md` section 2e.
+
+## BLE and phone app
+
+The bridge has a BLE link (Bluetooth Low Energy) for the Android app. It works
+while the `D35` switch is ON. The BLE pair code is 6 digits, default `222333`.
+You can change it on the Settings page. The Wi-Fi network name, Wi-Fi password,
+and BLE pair code are all saved on the bridge. Changing the Wi-Fi name or
+password disconnects web clients; reconnect with the new values. Changing the
+BLE pair code clears the old phone pairing, so pair again.
+
+With the app you can read the live values and turn the Wi-Fi access point OFF
+or ON while BLE stays on. BLE cannot start the heater or change the bridge.
+When the `D35` switch is OFF, BLE and Wi-Fi are both off and `wifi on` is
+refused until the switch is ON again. See `BUILD_ESP32_32E.md` for the BLE
+service details.
