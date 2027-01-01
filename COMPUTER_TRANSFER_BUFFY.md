@@ -8,8 +8,9 @@
 - `main` now contains the Buffy-Bridge v6 work (fast-forward merge of `buffy-v6`, approved by the user on 2026-12-24).
 - Last updated: 2026-12-31 (NimBLE-Arduino 2.6.1 BLE stack replaces Bluedroid to fix low RAM; boot RX overflow fix; no-TX serial test stops LIVE first; compiled only, NOT flashed).
 
-**Latest change (2027-01-01, COMPILED only, NOT flashed): MCP2515 init/diagnostic serial prints moved outside the SPI lock to stop code 12 overflows during LISTEN250K and MCP TEST.**
+**Latest change (2027-01-01, COMPILED only, NOT flashed): D35 switch logic reversed; MCP2515 init/diagnostic serial prints moved outside the SPI lock to stop code 12 overflows during LISTEN250K and MCP TEST.**
 
+- D35 wireless switch logic reversed at user request: `WIRELESS_SWITCH_ACTIVE_LOW` is now `0`. HIGH = BLE and Wi-Fi ON; LOW = both OFF. With the external pull-up and switch-to-GND wiring, switch open = ON and closed = OFF. Docs updated.
 - `mcpInitOn` now holds `CanHwGuard` only for SPI/reset/filter/mode work and prints `[MCP FILTER]`, `[MCP MODE]` and `mcpLogLive` lines after releasing it. `setMcpFilterConfig` writes its diagnostic text to a caller buffer instead of serial.
 - `mcpInitAny` no longer holds the lock across attempts, delays or prints; it locks only the `can` pointer change. `mcpProbeComms`, `mcpResetToIdle`, `mcpRestoreIdleMode`, `mcpRecoveryStep`, `mcpRunLoopback` and `twaiResetToIdle` now keep serial prints outside the lock.
 - `test_serial.ps1` expected text for `test_heat 40` now matches the truncated firmware line (`[TEST HEAT] Blocked: Test setpoint 40 F`).
@@ -26,7 +27,7 @@
 
 **Earlier change (2026-12-31, COMPILED only, NOT flashed): D35 switch + saved AP password + BLE API port + wrapper + sync guard.**
 
-- `D35` wireless master switch (GPIO 35, input only, external 10 kOhm pull-up to 3V3, switch to GND): LOW = BLE and Wi-Fi ON, HIGH = both OFF. Read at boot and every 5 s; OFF calls `bleStop()` (`BLEDevice::deinit(true)`) and stops the AP/web server without changing saved `wifi_on`; ON calls `bleStart()` and restores the saved Wi-Fi state. While OFF, `wifi on` (serial/web/BLE) is refused. New `/api/status`, `/api/settings`, and BLE status JSON field `wirelessSwitchOn`.
+- `D35` wireless master switch (GPIO 35, input only, external 10 kOhm pull-up to 3V3, switch to GND): logic reversed 2027-01-01; HIGH = BLE and Wi-Fi ON, LOW = both OFF. Read at boot and every 5 s; OFF calls `bleStop()` (`BLEDevice::deinit(true)`) and stops the AP/web server without changing saved `wifi_on`; ON calls `bleStart()` and restores the saved Wi-Fi state. While OFF, `wifi on` (serial/web/BLE) is refused. New `/api/status`, `/api/settings`, and BLE status JSON field `wirelessSwitchOn`.
 - `/settings` now has an **AP Password** field (8-63 printable ASCII, empty = keep current). Saved in NVS `bridge`/`ap_pass`; never returned or printed. Changing it restarts the AP after the reply leaves and disconnects clients. Reset restores `abcdefgh`. The BLE pair code stays separate: 6 digits, NVS `bridge`/`ble_code`, default `222333`, own field on `/settings`, change clears the last bonded phone.
 - BLE layer ported from the new core 4.0.0 `<BLE.h>` singleton API to the classic `BLEDevice` API (BLEServer/BLESecurity/BLECharacteristic callbacks) so the sketch builds on this PC with esp32 core 3.3.12. Device name `Buffy-Bridge-32E`, service `6f1a0001-7d3b-4c2e-9b41-425546465900`, the four READ+NOTIFY JSON characteristics, the secure control characteristic (only `wifi on` / `wifi off`), and all JSON fields are unchanged. `BuffyAndroidApp` 0.4.4 stays compatible.
 - Android Gradle wrapper added to `BuffyAndroidApp/` (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` + `.properties`, Gradle 8.9). App code unchanged; APK not rebuilt. Build: `gradlew.bat assembleDebug`.

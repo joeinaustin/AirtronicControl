@@ -204,7 +204,7 @@ Before any frame arrives, the response is
    before.
 10. Done (added 2026-12-31): the wireless switch on `D35` (`GPIO 35`,
     input-only, external 10 kΩ pull-up to `3V3`, switch to `GND`) is in the
-    firmware. `D35` LOW = BLE and Wi-Fi ON; HIGH = both OFF. Read at boot and
+    firmware. `D35` HIGH = BLE and Wi-Fi ON; LOW = both OFF (logic reversed 2027-01-01). Read at boot and
     every 5 s; OFF stops BLE and Wi-Fi, ON restarts BLE and the saved Wi-Fi
     state. Compiled only, not flashed yet. See `WIRING_ESP32_32E.md` section 2e.
 
@@ -288,7 +288,7 @@ Before any frame arrives, the response is
   `COMPUTER_TRANSFER_BUFFY.md`, and this file. TX and heat tests are still
   pending.
 - 2026-12-30: wireless switch note added (user): switch on `D35` with an
-  external 10 kΩ pull-up to `3V3` and switch to `GND`; `D35` LOW = wireless ON.
+  external 10 kΩ pull-up to `3V3` and switch to `GND`; `D35` HIGH = wireless ON (logic reversed 2027-01-01).
   Saved as todo only. No code change. See section 7 item 10 and
   `WIRING_ESP32_32E.md` section 2e.
 - 2026-12-29: reference pictures added in `Buffy-bridge32E/`:

@@ -59,11 +59,12 @@ extern const char SETTINGS_HTML[] PROGMEM;
 
 // Wireless master switch on D35 (GPIO 35, input only, no internal pull-up).
 // External 10 kOhm pull-up from D35 to 3V3, switch from D35 to GND.
-// LOW (switch closed to GND) = BLE and Wi-Fi ON. HIGH (switch open) = both OFF.
+// Logic reversed 2027-01-01: HIGH (switch open) = BLE and Wi-Fi ON.
+// LOW (switch closed to GND) = both OFF.
 #ifndef WIRELESS_SWITCH_PIN
 #define WIRELESS_SWITCH_PIN 35
 #endif
-#define WIRELESS_SWITCH_ACTIVE_LOW 1
+#define WIRELESS_SWITCH_ACTIVE_LOW 0
 static constexpr uint32_t WIRELESS_SWITCH_POLL_MS = 5000UL;
 
 // ============================================================================
@@ -1511,7 +1512,7 @@ void requestWifiChange(bool on, uint32_t delayMs) {
   g_wifiChangeAtMs = millis() + delayMs;
 }
 
-// Read the D35 wireless master switch. LOW = ON (switch closed to GND).
+// Read the D35 wireless master switch. HIGH = ON, LOW = OFF.
 bool readWirelessSwitchOn() {
   pinMode(WIRELESS_SWITCH_PIN, INPUT);
 #if WIRELESS_SWITCH_ACTIVE_LOW

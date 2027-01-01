@@ -407,8 +407,8 @@ cause.
   and solar will come later.
 - Wireless switch on `D35` (added to firmware 2026-12-31, compiled only, not
   flashed yet): use an external 10 kΩ pull-up from `D35` to `3V3`, and connect
-  the switch from `D35` to `GND`. Switch closed (`D35` LOW) turns BLE and Wi-Fi
-  ON. Switch open (`D35` HIGH) turns both OFF. The firmware reads it at boot
+  the switch from `D35` to `GND`. Switch open (`D35` HIGH) turns BLE and Wi-Fi
+  ON. Switch closed (`D35` LOW) turns both OFF. Logic reversed 2027-01-01. The firmware reads it at boot
   and every 5 seconds. See `WIRING_ESP32_32E.md` section 2e.
 
 ## BLE and phone app

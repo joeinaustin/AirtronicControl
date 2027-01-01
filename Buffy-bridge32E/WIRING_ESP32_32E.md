@@ -275,14 +275,15 @@ logic yet.
 **Status: added to firmware 2026-12-31 (compiled only, not flashed yet).**
 The firmware reads `D35` at boot and every 5 seconds.
 
-A switch on `D35` controls BLE and Wi-Fi together. When `D35` is LOW, BLE and
-Wi-Fi are ON. When `D35` is HIGH, BLE and Wi-Fi are OFF.
+A switch on `D35` controls BLE and Wi-Fi together. When `D35` is HIGH, BLE and
+Wi-Fi are ON. When `D35` is LOW, BLE and Wi-Fi are OFF. Logic reversed
+2027-01-01.
 
 | Part | Connect to | Notes |
 |---|---|---|
 | Switch side 1 | ESP32 `GPIO 35` (`D35`) | Input only. `D35` has no internal pull-up or pull-down. |
-| Switch side 2 | ESP32 `GND` | Closing the switch pulls `D35` LOW (wireless ON). |
-| Pull-up resistor | `10 kΩ` between `D35` and `3V3` | Required. Holds `D35` HIGH (wireless OFF) when the switch is open. |
+| Switch side 2 | ESP32 `GND` | Closing the switch pulls `D35` LOW (wireless OFF). |
+| Pull-up resistor | `10 kΩ` between `D35` and `3V3` | Required. Holds `D35` HIGH (wireless ON) when the switch is open. |
 
 - Use `3V3` for the pull-up, not `5V`. ESP32 pins accept only 3.3 V.
 - `D35` is not a strapping pin. The pull-up is safe at boot.
@@ -317,7 +318,7 @@ Wi-Fi are ON. When `D35` is HIGH, BLE and Wi-Fi are OFF.
 | `GPIO 32` | `D32` | Free for expansion | Plain GPIO, ADC1, touch. |
 | `GPIO 33` | `D33` | **Notify LED** | Active HIGH, 330 Ω to LED anode. |
 | `GPIO 34` | `D34` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
-| `GPIO 35` | `D35` | **Wireless switch (BLE + Wi-Fi)** | Input only. External 10 kΩ pull-up to `3V3`; switch to `GND`. LOW = ON. No output, no internal pull-up or pull-down. Read at boot and every 5 s by firmware. |
+| `GPIO 35` | `D35` | **Wireless switch (BLE + Wi-Fi)** | Input only. External 10 kΩ pull-up to `3V3`; switch to `GND`. HIGH = ON, LOW = OFF (reversed 2027-01-01). No output, no internal pull-up or pull-down. Read at boot and every 5 s by firmware. |
 | `GPIO 36` | `VN` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
 | `GPIO 39` | `VP` | Free input only | ADC1. No output, no internal pull-up or pull-down. |
 

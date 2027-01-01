@@ -35,7 +35,7 @@
   - TWAI heater (via SN65HVD230, direct 3.3 V): TX=26, RX=25. Confirmed 2026-12-30: GPIO 26 (D26) -> CTX, GPIO 25 (D25) <- CRX.
   - DS18B20 1-Wire data: DQ=27 (`D27`), 4.7 kohm pull-up to 3V3 (used by `serviceDs18b20()` and serial `DS18B20`)
   - Notify LED: GPIO 33, active HIGH, 330 ohm resistor to LED anode
-  - Wireless master switch: `D35` (GPIO 35, input only), external 10 kOhm pull-up to 3V3, switch to GND. LOW = BLE and Wi-Fi ON; HIGH = both OFF (see `WIRING_ESP32_32E.md` section 2e).
+  - Wireless master switch: `D35` (GPIO 35, input only), external 10 kOhm pull-up to 3V3, switch to GND. HIGH = BLE and Wi-Fi ON; LOW = both OFF (logic reversed 2027-01-01; see `WIRING_ESP32_32E.md` section 2e).
 - The old S3 pin map does not work on this board: GPIO6, 7 and 10 are not on
   the 30-pin header, and GPIO1 is the UART0 TX/flash pin.
 - Base firmware logic came from `Buffy-bridgeV2`. The 32E sketch uses both
@@ -207,8 +207,8 @@ frames 14-16 per 15 s, max gap 2.015 s. Full notes:
 ## D35 wireless switch + saved AP password + BLE API port (2026-12-31, compiled only, NOT flashed)
 
 - **D35 wireless switch:** `D35` (GPIO 35, input only, external 10 kOhm pull-up
-  to 3V3, switch to GND) now controls BLE and Wi-Fi together. LOW = ON, HIGH =
-  OFF. Read at boot and every 5 s. OFF stops BLE (classic `BLEDevice::deinit`)
+  to 3V3, switch to GND) now controls BLE and Wi-Fi together. HIGH = ON, LOW =
+  OFF (logic reversed 2027-01-01). Read at boot and every 5 s. OFF stops BLE (classic `BLEDevice::deinit`)
   and the Wi-Fi AP/web server without changing the saved Wi-Fi choice. ON
   restarts BLE and the saved Wi-Fi state. While OFF, `wifi on` over serial,
   web, or BLE is refused. Boot log: `[SWITCH] D35 wireless switch: ON|OFF` and

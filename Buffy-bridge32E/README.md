@@ -23,8 +23,8 @@ later work. See `DUAL_CORE_AND_BATTERY_VOLTAGE.md` section 9.
 
 **Wireless switch (2026-12-31, added to firmware):** a switch on `D35`
 (`GPIO 35`) with an external 10 kΩ pull-up to `3V3` and the switch to `GND`.
-`D35` LOW (switch closed) = BLE and Wi-Fi ON. `D35` HIGH (switch open) = both
-OFF. The firmware reads `D35` at boot and every 5 seconds. OFF stops BLE and
+`D35` HIGH (switch open) = BLE and Wi-Fi ON. `D35` LOW (switch closed) = both
+OFF. Logic reversed 2027-01-01. The firmware reads `D35` at boot and every 5 seconds. OFF stops BLE and
 Wi-Fi; ON restarts BLE and the saved Wi-Fi state. See `WIRING_ESP32_32E.md`
 section 2e. Compiled only on 2026-12-31, not flashed yet.
 
