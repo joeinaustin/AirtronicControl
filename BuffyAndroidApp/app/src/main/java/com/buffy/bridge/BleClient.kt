@@ -90,17 +90,8 @@ class BleClient(private val context: Context, private val listener: Listener) {
                 BluetoothDevice.BOND_BONDED -> {
                     listener.onBondState("Paired with bridge", true)
                     gatt?.let { g ->
-                        if (controlChar == null) controlChar = g.getService(SERVICE_UUID)?.getCharacteristic(CONTROL_UUID)
-                        val c = controlChar
-                        if (c != null) {
-                            enqueueOp {
-                                try {
-                                    g.readCharacteristic(c)
-                                } catch (e: SecurityException) {
-                                    false
-                                }
-                            }
-                        }
+                        listener.onStatus("Connected. Reading data ...")
+                        startData(g)
                     }
                 }
                 BluetoothDevice.BOND_BONDING -> listener.onBondState("Pairing... enter the 6-digit bridge code", false)
@@ -225,6 +216,7 @@ class BleClient(private val context: Context, private val listener: Listener) {
     @SuppressLint("MissingPermission")
     fun disconnect() {
         stopScan()
+        handler.removeCallbacks(refreshRunnable)
         opGeneration++
         gattQueue.clear()
         gattBusy = false
@@ -239,6 +231,75 @@ class BleClient(private val context: Context, private val listener: Listener) {
         controlChar = null
         listener.onStatus("Disconnected")
         listener.onBondState("Not paired", false)
+    }
+
+    /** Subscribe to the four data values and read them once. Run after pairing. */
+    @SuppressLint("MissingPermission")
+    private fun startData(g: BluetoothGatt) {
+        val svc = g.getService(SERVICE_UUID) ?: return
+        controlChar = svc.getCharacteristic(CONTROL_UUID)
+        for (uuid in CHARS) {
+            val c = svc.getCharacteristic(uuid) ?: continue
+            enqueueOp {
+                try {
+                    g.setCharacteristicNotification(c, true)
+                    val d = c.getDescriptor(CCCD_UUID) ?: return@enqueueOp false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                            BluetoothGatt.GATT_SUCCESS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        @Suppress("DEPRECATION")
+                        g.writeDescriptor(d)
+                    }
+                } catch (e: SecurityException) {
+                    false
+                }
+            }
+            enqueueOp {
+                try {
+                    g.readCharacteristic(c)
+                } catch (e: SecurityException) {
+                    false
+                }
+            }
+        }
+        val ctrl = controlChar
+        if (ctrl != null && isBonded) {
+            enqueueOp {
+                try {
+                    g.readCharacteristic(ctrl)
+                } catch (e: SecurityException) {
+                    false
+                }
+            }
+        }
+        handler.removeCallbacks(refreshRunnable)
+        handler.postDelayed(refreshRunnable, 1500)
+    }
+
+    // Safety net: if a notification is missed, read the four values again.
+    private val refreshRunnable = object : Runnable {
+        override fun run() {
+            val g = gatt
+            if (g != null && isBonded && gattQueue.size < 6) {
+                val svc = g.getService(SERVICE_UUID)
+                if (svc != null) {
+                    for (uuid in CHARS) {
+                        val c = svc.getCharacteristic(uuid) ?: continue
+                        enqueueOp {
+                            try {
+                                g.readCharacteristic(c)
+                            } catch (e: SecurityException) {
+                                false
+                            }
+                        }
+                    }
+                }
+            }
+            handler.postDelayed(this, 1500)
+        }
     }
 
     val isBonded: Boolean
@@ -362,6 +423,7 @@ class BleClient(private val context: Context, private val listener: Listener) {
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 listener.onStatus("Disconnected (status $status)")
+                handler.removeCallbacks(refreshRunnable)
                 opGeneration++
                 gattQueue.clear()
                 gattBusy = false
@@ -385,35 +447,15 @@ class BleClient(private val context: Context, private val listener: Listener) {
                 listener.onStatus("Buffy service not found")
                 return
             }
-            for (uuid in CHARS) {
-                val c = svc.getCharacteristic(uuid) ?: continue
-                // Subscribe first (one op), then read the current value (next op).
-                enqueueOp {
-                    try {
-                        g.setCharacteristicNotification(c, true)
-                        val d = c.getDescriptor(CCCD_UUID) ?: return@enqueueOp false
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
-                                BluetoothGatt.GATT_SUCCESS
-                        } else {
-                            @Suppress("DEPRECATION")
-                            d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                            @Suppress("DEPRECATION")
-                            g.writeDescriptor(d)
-                        }
-                    } catch (e: SecurityException) {
-                        false
-                    }
-                }
-                enqueueOp { g.readCharacteristic(c) }
-            }
             controlChar = svc.getCharacteristic(CONTROL_UUID)
             val dev = device
             if (dev != null && dev.bondState == BluetoothDevice.BOND_BONDED) {
                 listener.onStatus("Connected. Reading data ...")
                 listener.onBondState("Paired with bridge", true)
-                enqueueOp { controlChar?.let { g.readCharacteristic(it) } ?: false }
+                startData(g)
             } else {
+                // Pair first. Subscriptions are queued after pairing completes so
+                // the pairing dialog does not abort the CCCD writes.
                 listener.onStatus("Connected. Pairing ... enter the 6-digit bridge code (default 222333)")
                 startBond()
             }

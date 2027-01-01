@@ -495,6 +495,7 @@ static constexpr char PREFS_KEY_DEBUG[] = "debug";
 static constexpr char PREFS_KEY_NOTIFY_RATE[] = "led_rate"; // notify LED rate, ms per blink cycle
 static constexpr char PREFS_KEY_WIFI[] = "wifi_on";     // Wi-Fi state saved across boots
 static constexpr char PREFS_KEY_BLE_CODE[] = "ble_code"; // 6-digit BLE pairing passkey (text, leading zeros kept)
+static constexpr char PREFS_KEY_SEND_STATS[] = "send_stats"; // persistent 250k stats receive state
 
 // BLE pairing passkey: 6 digits (Bluetooth limit). Default 222333 is the phone
 // keypad form of the AP default "abcdef" (a,b,c=2; d,e,f=3). Change on /settings
@@ -515,6 +516,13 @@ static uint32_t g_wifiChangeAtMs = 0;
 // D35 wireless master switch (BLE + Wi-Fi together).
 static bool g_wirelessSwitchOn = true;
 static uint32_t g_wirelessSwitchNextMs = 0;
+
+// Persistent "Send stats" state. When ON, the 250k MCP2515 receives data even
+// when the bridge is not LIVE. Saved in NVS like the bridge LIVE state.
+static bool g_sendStats = false;
+static uint32_t g_lastPassiveStatsInitMs = 0;
+static volatile bool g_bleStatsReqValid = false;
+static volatile bool g_bleStatsReqOn = false;
 
 // Request from the BLE control write callback to the loop task.
 static volatile bool g_bleWifiReqValid = false;
@@ -1085,10 +1093,12 @@ void saveLiveState(bool live) {
 void loadLiveState() {
   g_liveMode = false;
   g_phase = BridgePhase::PASSIVE_LISTEN;
+  g_sendStats = false;
   if (!g_prefs.begin(PREFS_NAMESPACE, false)) return;
   g_liveMode = g_prefs.getBool(PREFS_KEY_LIVE, false);
   g_debugMode = g_prefs.getBool(PREFS_KEY_DEBUG, true);
   g_notifyRateMs = g_prefs.getUShort(PREFS_KEY_NOTIFY_RATE, NOTIFY_RATE_DEFAULT_MS);
+  g_sendStats = g_prefs.getBool(PREFS_KEY_SEND_STATS, false);
   g_prefs.end();
   if (g_notifyRateMs < NOTIFY_RATE_MIN_MS || g_notifyRateMs > NOTIFY_RATE_MAX_MS) {
     g_notifyRateMs = NOTIFY_RATE_DEFAULT_MS;
@@ -1097,6 +1107,14 @@ void loadLiveState() {
     g_phase = BridgePhase::LIVE;
     Serial.println("[NVS] Restored LIVE bridge state.");
   }
+  Serial.printf("[STATS] Saved send stats state: %s\n", g_sendStats ? "ON" : "OFF");
+}
+
+bool saveSendStats(bool on) {
+  if (!g_prefs.begin(PREFS_NAMESPACE, false)) return false;
+  g_prefs.putBool(PREFS_KEY_SEND_STATS, on);
+  g_prefs.end();
+  return true;
 }
 
 bool saveNotifyRateMs(uint16_t ms) {
@@ -5194,6 +5212,25 @@ void processBridgeCmd(const char* cmd, const char* source) {
     }
     return;
   }
+  if (cmdWord == "stats" || cmdWord == "sendstats") {
+    if (cmdArgs == "on" || cmdArgs == "off") {
+      const bool want = (cmdArgs == "on");
+      g_sendStats = want;
+      saveSendStats(want);
+      Serial.printf("[STATS] Send stats %s (saved). 250k data %s.\n",
+                    want ? "ON" : "OFF", want ? "starts when not LIVE" : "stops when not LIVE");
+      serialPrint("[SERIAL] ok=1");
+    } else if (cmdArgs == "" || cmdArgs == "status") {
+      serialPrintf("[STATS] Send stats %s | live %s | mcpConfigured %s",
+                   g_sendStats ? "ON" : "OFF", g_liveMode ? "ON" : "OFF",
+                   g_mcpConfigured ? "yes" : "no");
+      serialPrint("[SERIAL] ok=1");
+    } else {
+      serialPrint("[STATS] Use: stats on | stats off | stats status");
+      serialPrint("[SERIAL] ok=0");
+    }
+    return;
+  }
   if (cmdWord == "paircode") {
     uint32_t code = 0;
     if (!parseBleCode(cmdArgs, code)) {
@@ -6959,7 +6996,7 @@ void handleStatus() {
            "\"twaiMiss\":%lu,\"twaiErr\":%lu,\"rxOverflows\":%lu,"
            "\"ffMode\":\"%s\",\"ffSpF\":%u,\"ffSpFireflyF\":%u,\"ffSpOor\":\"%s\",\"hasSetpoint\":\"%s\",\"roomFresh\":\"%s\",\"hasRoom\":\"%s\",\"roomF\":%.1f,"
            "\"hasThermostat\":\"%s\",\"ageThermostatMs\":%ld,\"ageSetpointMs\":%ld,\"ageRoomMs\":%ld,\"age250Ms\":%ld,\"last250Id\":\"%05lX\","
-           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\",\"wifiOn\":\"%s\",\"wirelessSwitchOn\":\"%s\",\"liveHeatOn\":\"%s\",\"heaterIdle\":\"%s\","
+           "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":\"%s\",\"debugMode\":\"%s\",\"wifiOn\":\"%s\",\"wirelessSwitchOn\":\"%s\",\"sendStats\":\"%s\",\"liveHeatOn\":\"%s\",\"heaterIdle\":\"%s\","
            "\"mcpListening\":\"%s\",\"mcpFiltered\":\"%s\",\"heatTestRunning\":\"%s\",\"stopping\":\"%s\","
            "\"mcpTestActive\":\"%s\",\"mcpTestOk\":\"%s\",\"mcpTestMsg\":\"%s\",\"mcpTestAttempts\":%lu,"
            "\"mcpTestFailStreak\":%lu,\"mcpTestRecovery\":%lu,\"mcpTestComms\":\"%s\","
@@ -6991,6 +7028,7 @@ void handleStatus() {
            g_liveMode ? "true" : "false", g_debugMode ? "true" : "false",
            g_wifiOn ? "true" : "false",
            g_wirelessSwitchOn ? "true" : "false",
+           g_sendStats ? "true" : "false",
            g_liveHeatOn ? "true" : "false",
            (heaterFresh(now) && heater_state == 0x03 && heater_substate == 0 && heater_fault == 0) ? "true" : "false",
            g_mcpListening ? "true" : "false", g_mcpFiltered ? "true" : "false",
@@ -9424,7 +9462,7 @@ static void bleBuildStatusJson(char* out, size_t n, uint32_t now) {
            "\"heater\":{\"valid\":%s,\"fresh\":%s,\"state\":%u,\"fault\":%u,\"fan\":%s},"
            "\"firefly\":{\"mode\":\"%s\",\"ambientF\":%.1f,\"ambientValid\":%s,\"ambientFresh\":%s,\"setpointF\":%u,\"setpointValid\":%s},"
            "\"ds18b20\":{\"valid\":%s,\"fresh\":%s,\"tempC\":%.2f,\"tempF\":%.2f},"
-           "\"batteryV\":%s,\"wifiOn\":%s,\"wirelessSwitchOn\":%s,"
+           "\"batteryV\":%s,\"wifiOn\":%s,\"wirelessSwitchOn\":%s,\"sendStats\":%s,"
            "\"counters\":{\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,\"rxOverflows\":%lu,\"errors\":%lu,\"errLog\":%u,\"boot\":%u}}",
            static_cast<unsigned long>(now / 1000UL),
            g_liveMode ? "true" : "false",
@@ -9441,6 +9479,7 @@ static void bleBuildStatusJson(char* out, size_t n, uint32_t now) {
            g_sharedCan.batteryValid ? "true" : "false",
            g_wifiOn ? "true" : "false",
            g_wirelessSwitchOn ? "true" : "false",
+           g_sendStats ? "true" : "false",
            static_cast<unsigned long>(g_250kRxCount), static_cast<unsigned long>(g_500kRxCount),
            static_cast<unsigned long>(g_500kTxCount), static_cast<unsigned long>(g_txFailedCount),
            static_cast<unsigned long>(rx_overflows), static_cast<unsigned long>(g_totalErrorCount),
@@ -9568,6 +9607,7 @@ class TrackedBleServerCallbacks : public NimBLEServerCallbacks {
   void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
     (void)pServer; (void)connInfo; (void)reason;
     g_bleConnected = false;
+    g_bleConnId = 0;
     Serial.println("[BLE] Client disconnected; advertising again");
   }
   uint32_t onPassKeyDisplay() override { return g_blePairCode; }
@@ -9576,6 +9616,15 @@ class TrackedBleServerCallbacks : public NimBLEServerCallbacks {
   }
   void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
     Serial.printf("[BLE] Pairing %s\n", connInfo.isEncrypted() ? "OK" : "FAILED");
+  }
+};
+
+class TrackedBleDataCallbacks : public NimBLECharacteristicCallbacks {
+  void onSubscribe(NimBLECharacteristic* chr, NimBLEConnInfo& connInfo, uint16_t subValue) override {
+    (void)connInfo;
+    Serial.printf("[BLE] Subscribe handle=%u sub=0x%04X\n",
+                  chr ? static_cast<unsigned>(chr->getHandle()) : 0u,
+                  static_cast<unsigned>(subValue));
   }
 };
 
@@ -9606,29 +9655,41 @@ class TrackedBleControlCallbacks : public NimBLECharacteristicCallbacks {
         g_bleWifiReqValid = true;
         snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Turning Wi-Fi ON (saved)");
       }
+    } else if (low == "send stats" || low == "send stats on" || low == "send_stats" ||
+               low == "send_stats on" || low == "stats" || low == "stats on" ||
+               low == "send stats off" || low == "send_stats off" || low == "stats off") {
+      bool want = !g_sendStats;
+      if (low.endsWith(" on")) want = true;
+      else if (low.endsWith(" off")) want = false;
+      g_sendStats = want;
+      g_bleStatsReqOn = want;
+      g_bleStatsReqValid = true;
+      snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg),
+               want ? "Send stats ON (250k RX, saved)" : "Send stats OFF (saved)");
     } else {
-      snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Unknown command. Use: wifi on | wifi off");
+      snprintf(g_bleLastCtrlMsg, sizeof(g_bleLastCtrlMsg), "Unknown command. Use: wifi on | wifi off | send stats on | send stats off");
     }
     Serial.printf("[BLE] Control write '%s' -> %s\n", cmd.c_str(), g_bleLastCtrlMsg);
     if (chr) {
-      char reply[160];
-      snprintf(reply, sizeof(reply), "{\"ok\":true,\"wifiOn\":%s,\"msg\":\"%s\"}",
-               g_wifiOn ? "true" : "false", g_bleLastCtrlMsg);
+      char reply[220];
+      snprintf(reply, sizeof(reply), "{\"ok\":true,\"wifiOn\":%s,\"sendStats\":%s,\"msg\":\"%s\"}",
+               g_wifiOn ? "true" : "false", g_sendStats ? "true" : "false", g_bleLastCtrlMsg);
       chr->setValue(reply);
     }
   }
   void onRead(NimBLECharacteristic* chr, NimBLEConnInfo& connInfo) override {
     (void)connInfo;
     if (!chr) return;
-    char reply[160];
-    snprintf(reply, sizeof(reply), "{\"ok\":true,\"wifiOn\":%s,\"msg\":\"%s\"}",
-             g_wifiOn ? "true" : "false", g_bleLastCtrlMsg);
+    char reply[220];
+    snprintf(reply, sizeof(reply), "{\"ok\":true,\"wifiOn\":%s,\"sendStats\":%s,\"msg\":\"%s\"}",
+             g_wifiOn ? "true" : "false", g_sendStats ? "true" : "false", g_bleLastCtrlMsg);
     chr->setValue(reply);
   }
 };
 
 static TrackedBleServerCallbacks g_bleServerCb;
 static TrackedBleControlCallbacks g_bleControlCb;
+static TrackedBleDataCallbacks g_bleDataCb;
 
 static void bleStart() {
   if (g_bleStarted || !g_wirelessSwitchOn) return;
@@ -9655,6 +9716,10 @@ static void bleStart() {
       NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   g_bleCharDc = g_bleService->createCharacteristic(NimBLEUUID(BLE_CHAR_DC_UUID),
       NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  g_bleCharStatus->setCallbacks(&g_bleDataCb);
+  g_bleCharBattery->setCallbacks(&g_bleDataCb);
+  g_bleCharTemp->setCallbacks(&g_bleDataCb);
+  g_bleCharDc->setCallbacks(&g_bleDataCb);
   // Secure control characteristic: needs a paired, encrypted link (passkey).
   // Only Wi-Fi on/off is accepted here. No CAN TX or bridge control.
   g_bleCharControl = g_bleService->createCharacteristic(NimBLEUUID(BLE_CHAR_CONTROL_UUID),
@@ -9662,8 +9727,8 @@ static void bleStart() {
       NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::WRITE_ENC |
       NIMBLE_PROPERTY::READ_AUTHEN | NIMBLE_PROPERTY::WRITE_AUTHEN);
   g_bleCharControl->setCallbacks(&g_bleControlCb);
-  g_bleCharControl->setValue("Ready. Write: wifi on | wifi off");
-  char buf[480];
+  g_bleCharControl->setValue("Ready. Write: wifi on | wifi off | send stats on | send stats off");
+  char buf[640];
   bleBuildStatusJson(buf, sizeof(buf), millis());
   g_bleCharStatus->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildBatteryJson(buf, sizeof(buf), millis());
@@ -9708,7 +9773,7 @@ static void serviceBle(uint32_t now) {
   if (!g_bleStarted) return;
   if (static_cast<uint32_t>(now - g_bleLastUpdateMs) < 1000UL) return;
   g_bleLastUpdateMs = now;
-  char buf[480];
+  char buf[640];
   bleBuildStatusJson(buf, sizeof(buf), now);
   g_bleCharStatus->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   bleBuildBatteryJson(buf, sizeof(buf), now);
@@ -9718,10 +9783,38 @@ static void serviceBle(uint32_t now) {
   bleBuildDcJson(buf, sizeof(buf));
   g_bleCharDc->setValue(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
   if (g_bleConnected) {
-    g_bleCharStatus->notify();
-    g_bleCharBattery->notify();
-    g_bleCharTemp->notify();
-    g_bleCharDc->notify();
+    // Send to the connected handle explicitly. The phone must also enable
+    // notifications (CCCD) for each value; the app does that after pairing.
+    g_bleCharStatus->notify(g_bleConnId);
+    g_bleCharBattery->notify(g_bleConnId);
+    g_bleCharTemp->notify(g_bleConnId);
+    g_bleCharDc->notify(g_bleConnId);
+  }
+}
+
+// Keep the 250k MCP2515 receiving stats when the bridge is not LIVE.
+// The Send stats button (and serial "stats on/off") saves this state in NVS.
+// LIVE also turns on 250k data, but with the full bridge TX behavior.
+static void servicePassiveStats(uint32_t now) {
+  if (!g_sendStats) {
+    if (!g_liveMode && !g_mcpListening && !g_mcpTestActive && !g_oemFfAmbientTest && g_mcpConfigured) {
+      mcpResetToIdle();
+      Serial.println("[STATS] 250k receive OFF (bridge not LIVE).");
+    }
+    return;
+  }
+  if (g_liveMode || g_mcpConfigured || g_mcpListening || g_mcpTestActive || g_oemFfAmbientTest) return;
+  if (g_lastPassiveStatsInitMs != 0 && static_cast<uint32_t>(now - g_lastPassiveStatsInitMs) < 1000UL) return;
+  g_lastPassiveStatsInitMs = now;
+  Serial.println("[STATS] Starting 250k receive (RX only, bridge not LIVE).");
+  pinMode(CAN_CS_PIN, OUTPUT);
+  digitalWrite(CAN_CS_PIN, HIGH);
+  pinMode(CAN_INT_PIN, INPUT_PULLUP);
+  { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
+  if (mcpInitAny(true)) {
+    Serial.println("[STATS] 250k receive ON (RX only, not LIVE).");
+  } else {
+    Serial.println("[STATS] 250k init failed; will retry.");
   }
 }
 
@@ -9803,7 +9896,7 @@ void setup() {
   pinMode(CAN_INT_PIN, INPUT_PULLUP);
   { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
 
-  if (g_liveMode) {
+  if (g_liveMode || g_sendStats) {
     bool mcpReady = mcpInitAny(true);
     if (!mcpReady) {
       Serial.println("MCP2515 (250k Firefly) init failed at 100k/500k/1M/10M SPI.");
@@ -9816,7 +9909,8 @@ void setup() {
       Serial.println("TXS0108E: start at 100kHz; if only low speed works, keep the default and shorten wires.");
       addErrorId(ERR_MCP_INIT, "MCP2515 init failed");
     } else {
-      Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, accept-all; software filter in CAN core).");
+      Serial.println(g_liveMode ? "MCP2515 ready on 250k Firefly bus (NORMAL, accept-all; software filter in CAN core)."
+                               : "MCP2515 ready for Send stats (250k RX only; bridge not LIVE).");
     }
   }
 
@@ -9857,22 +9951,21 @@ void setup() {
 void loop() {
   // Service HTTP first, then again after bounded CAN work. This reduces
   // latency when CAN traffic is heavy and avoids starving the web server.
-  if (g_liveMode || g_mcpListening || g_oemFfAmbientTest) pollFireflyMcp2515(millis());
+  if (g_liveMode || g_mcpListening || g_oemFfAmbientTest || (g_sendStats && g_mcpConfigured)) pollFireflyMcp2515(millis());
   server.handleClient();
 
   const uint32_t now = millis();
 
-  // MCP2515: drain all available 250k Firefly frames. Only when LIVE so the
-  // bridge stays silent at boot until the operator clicks GO LIVE (unless the
-  // saved NVS state restored LIVE).
-  if (g_liveMode || g_mcpListening || g_oemFfAmbientTest) pollFireflyMcp2515(now);
+  // MCP2515: drain all available 250k Firefly frames. Send stats also lets the
+  // 250k data flow when the bridge is not LIVE (RX only, no bridge TX).
+  if (g_liveMode || g_mcpListening || g_oemFfAmbientTest || (g_sendStats && g_mcpConfigured)) pollFireflyMcp2515(now);
   serviceMcpTest(now);
 
   // TWAI: receive + safety + periodic + transmit.
   receiveFireflyFrames();
   // Only read MCP2515 error flags when the chip is actually in use. Otherwise
   // an uninitialized chip can return 0xFF and add false error counts.
-  if (g_liveMode || g_mcpListening || g_mcpTestActive || g_oemFfAmbientTest) checkErrorFlags(now);
+  if (g_liveMode || g_mcpListening || g_mcpTestActive || g_oemFfAmbientTest || (g_sendStats && g_mcpConfigured)) checkErrorFlags(now);
   serviceFireflyHolds(now);
   serviceLiveIssues(now);
   serviceLiveSleep(now);
@@ -9885,6 +9978,13 @@ void loop() {
   pumpTx(now);
   notifyService(millis());
   serviceWirelessSwitch(millis());
+  if (g_bleStatsReqValid) {
+    g_bleStatsReqValid = false;
+    const bool on = g_bleStatsReqOn;
+    saveSendStats(on);
+    Serial.printf("[STATS] Send stats %s (saved from BLE).\n", on ? "ON" : "OFF");
+  }
+  servicePassiveStats(millis());
   serviceBle(millis());
   serviceHeapCheck(millis());
 

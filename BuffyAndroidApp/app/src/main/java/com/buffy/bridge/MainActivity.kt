@@ -49,8 +49,11 @@ class MainActivity : Activity(), BleClient.Listener {
     private lateinit var wifiOnBtn: Button
     private lateinit var wifiOffBtn: Button
     private lateinit var wifiMsg: TextView
+    private lateinit var statsBtn: Button
+    private lateinit var statsState: TextView
     private var bonded = false
     private var wifiOn: Boolean? = null
+    private var statsOn: Boolean? = null
 
     private var settings: AppSettings = AppSettings.defaults()
     private var lastSoc: Float = Float.NaN
@@ -124,6 +127,28 @@ class MainActivity : Activity(), BleClient.Listener {
         }
         buttons.addView(disconnectBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(buttons)
+
+        // 250k CAN stats control (secure: needs a paired phone)
+        val statsCard = newCard("250K CAN STATS")
+        statsState = TextView(this)
+        statsState.text = "Send stats: --"
+        statsState.textSize = 20f
+        statsState.setTypeface(null, Typeface.BOLD)
+        statsState.setTextColor(colorDark)
+        statsCard.addView(statsState)
+        statsBtn = Button(this)
+        statsBtn.text = "Send stats"
+        statsBtn.setOnClickListener {
+            val want = !(statsOn ?: false)
+            ble.writeControl(if (want) "send stats on" else "send stats off")
+        }
+        statsCard.addView(statsBtn)
+        val statsHint = TextView(this)
+        statsHint.text = "Turns on 250k CAN data for stats when the bridge is not LIVE. Saved on the bridge."
+        statsHint.textSize = 12f
+        statsHint.setTextColor(colorMuted)
+        statsCard.addView(statsHint)
+        root.addView(statsCard)
 
         // House battery card (graphic)
         val houseCard = newCard("HOUSE BATTERY")
@@ -209,6 +234,7 @@ class MainActivity : Activity(), BleClient.Listener {
         wifiCard.addView(wifiMsg)
         root.addView(wifiCard)
         updateWifiButtons()
+        showStatsState()
 
         settings = AppSettings.load(this)
         applySettings()
@@ -361,6 +387,7 @@ class MainActivity : Activity(), BleClient.Listener {
         runOnUiThread {
             wifiMsg.text = text
             updateWifiButtons()
+            showStatsState()
         }
     }
 
@@ -370,6 +397,10 @@ class MainActivity : Activity(), BleClient.Listener {
             if (o != null && o.has("wifiOn")) {
                 wifiOn = o.optBoolean("wifiOn", wifiOn ?: true)
                 showWifiState()
+            }
+            if (o != null && o.has("sendStats")) {
+                statsOn = o.optBoolean("sendStats", statsOn ?: false)
+                showStatsState()
             }
             val ok = o?.optBoolean("ok", false) == true
             val msg = o?.optString("msg", text) ?: text
@@ -385,6 +416,21 @@ class MainActivity : Activity(), BleClient.Listener {
         }
     }
 
+    private fun showStatsState() {
+        if (!::statsBtn.isInitialized) return
+        statsState.text = when (statsOn) {
+            true -> "Send stats: ON"
+            false -> "Send stats: OFF"
+            null -> "Send stats: --"
+        }
+        statsBtn.text = when (statsOn) {
+            true -> "Send stats: ON (tap for OFF)"
+            false -> "Send stats: OFF (tap for ON)"
+            null -> "Send stats"
+        }
+        statsBtn.isEnabled = bonded
+    }
+
     private fun updateWifiButtons() {
         pairBtn.text = if (bonded) "Paired" else "Pair"
         pairBtn.isEnabled = !bonded
@@ -397,6 +443,10 @@ class MainActivity : Activity(), BleClient.Listener {
         if (o.has("wifiOn")) {
             wifiOn = o.optBoolean("wifiOn", true)
             showWifiState()
+        }
+        if (o.has("sendStats")) {
+            statsOn = o.optBoolean("sendStats", false)
+            showStatsState()
         }
     }
 

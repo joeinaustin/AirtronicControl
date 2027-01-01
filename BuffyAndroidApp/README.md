@@ -131,7 +131,7 @@ D:\Android\gradle\gradle-8.9\bin\gradle assembleDebug
 1. Power the ESP32-32E board with the BLE firmware flashed.
 2. Open the app, allow Nearby devices / Bluetooth permissions.
 3. Tap **Scan and connect**.
-4. Main page: house battery charge icon and %. Under it: house volts/amps, BMS charger, charger, inverter. Then the 12 V chassis battery value and bar, then temperatures (bridge ambient, room, setpoint), then the Wi-Fi control card.
+4. Main page: house battery charge icon and %. Under it: house volts/amps, BMS charger, charger, inverter. Then the 12 V chassis battery value and bar, then temperatures (bridge ambient, room, setpoint), then the Wi-Fi control card. The 250K CAN STATS card has a Send stats button showing ON/OFF; it asks the paired bridge to turn 250k receive on/off when the bridge is not LIVE. The state is saved in the bridge NVS.
 5. Pairing starts by itself after connect. Type the 6-digit BLE pair code from the bridge `/settings` page (default `222333`). If no code box shows, tap **Pair**, or pair `Buffy-Bridge-32E` in phone Bluetooth settings with the same code.
 6. After pairing, the **Wi-Fi ON** and **Wi-Fi OFF** buttons unlock. Tap **Wi-Fi OFF** to turn the bridge access point and web page off (saved). Tap **Wi-Fi ON** to bring them back.
 7. Tap **Settings** for the red-range limits (house SOC %, house volts, 12 V chassis volts). Out-of-range values turn red, no data turns gray.
