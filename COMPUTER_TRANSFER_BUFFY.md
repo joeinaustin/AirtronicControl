@@ -6,16 +6,26 @@
 - Working branches: `main`, `buffy-v6`, and `freebuff/31b9e05d17e70916e3848f19` — all point to the same commits and are pushed.
 - Latest code commit: see `git log --oneline -1` (doc commits follow each code change).
 - `main` now contains the Buffy-Bridge v6 work (fast-forward merge of `buffy-v6`, approved by the user on 2026-12-24).
-- Last updated: 2026-12-31 (NimBLE-Arduino 2.6.1 BLE stack replaces Bluedroid to fix low RAM; boot RX overflow fix; no-TX serial test stops LIVE first; compiled only, NOT flashed).
+- Last updated: 2027-01-01 (Send stats isolation guards; Android app 0.5.0 installed and paired on the phone; test board COM10 flashed and tested without CAN).
 
-**Latest change (2027-01-01, FLASHED to COM12, tested): BLE updates, Send stats NVS state, 250k data when not LIVE, BRIDGE AMBIENT label, Android Send stats button.**
+**Latest change (2027-01-01, FLASHED to test board COM10, tested; Android 0.5.0 tested on phone): Send stats isolation from bridge operation.**
+
+- `g_sendStats` is now `volatile` because the BLE callback and the main loop share it.
+- `servicePassiveStats()` has a `bridgeBusy` guard: Send stats does not init, poll or reset the MCP2515 during LIVE, any test/run (`phase != Monitor`, heat, 500k listen, simulated cooling, MCP test/listen, FF ambient), a stop sequence, or Force OFF. When Send stats is OFF during a test, the chip is reset only after the test ends.
+- Failed Send stats chip init now retries every 30 s instead of every 1 s, so a missing/faulty chip cannot stall the main loop. A successful init still starts immediately on toggle or boot.
+- GO LIVE no longer re-initializes the MCP2515 if Send stats already configured it in the same NORMAL accept-all mode, so 250k frames are not dropped at the transition.
+- Build PASS on this PC: flash **1,427,820 bytes (45%)**, RAM **78,572 bytes (23%)**. Flashed COM10, hash verified. Bench board has no MCP2515, no DS18B20, no CAN.
+- Bench tests: with Send stats ON, failed chip init attempts were 30 s apart (19:41:30, 19:42:00); BLE stayed connected and received 312 notifications over about 43 s; Wi-Fi stayed ON; phase stayed Passive Listen/live=0. Toggling Send stats OFF/ON while LIVE kept `live=1` and did not touch the 250k chip; `stop_bridge_silent` kept Send stats ON and resumed its init attempt. With `listen500` active, Send stats ON did not start a 250k init; after `stop_all` it did. Send stats left **OFF** on COM10. Not yet tested on a real 250k bus or the main bridge board.
+- Android app 0.5.0 is installed on the phone (old 0.4.3 uninstalled because its signing key differed, so old app settings were cleared). Paired with `222333`; app shows `Send stats: ON/OFF` from the bridge and BLE values update (`Wi-Fi: ON`, `PAIRED`). All numeric readings show `--` on the bench board because it has no CAN data or ambient sensor. Firmware build/flashing commands and toolchain paths are in `BuffyAndroidApp/README.md`.
+
+**Earlier change (2027-01-01, FLASHED to COM12, tested): BLE updates, Send stats NVS state, 250k data when not LIVE, BRIDGE AMBIENT label, Android Send stats button.**
 
 - Firmware `Send stats`: new NVS key `bridge/send_stats` (default OFF). When ON, the MCP2515 receives 250k CAN data even when the bridge is not LIVE (RX only, no bridge TX); LIVE also turns on 250k data as before. Serial: `stats on|off|status`. BLE control accepts `send stats on|off` and replies with `sendStats`. Status JSON includes `sendStats`.
 - BLE notify: firmware sends notifications with explicit connection handle `g_bleConnId`; logs subscribe events. Android app subscribes/reads after pairing completes (not while pairing dialog is open) and has a 1.5 s read refresh fallback.
 - Android app main page: new `Send stats` card/button with ON/OFF state; `BRIDGE AMBIENT` label kept.
 - Firmware build PASS: flash **1,427,704 bytes (45%)**, RAM **78,572 bytes (23%)**. Android APK was not rebuilt (no Java/Android SDK on this PC).
 - Flashed to COM12; flash hash verified. Boot log shows `[STATS] Saved send stats state: ON` and `MCP2515 ready for Send stats (250k RX only; bridge not LIVE).` Serial tests: default OFF; `stats on` starts RX-only MCP2515 and RX count rises (0 -> 19/91 frames, `rxOverflows=0`, room ambient fresh); `stats off` resets MCP to idle; state ON persists after reboot.
-- Android app 0.5.0 APK built on this PC with JDK 17 at `C:Androidjdk17jdk-17.0.21.1+2`, Android SDK at `C:AndroidSdk` (platform-tools, platforms;android-34, build-tools;34.0.0), Gradle 8.9 wrapper, and `GRADLE_USER_HOME=C:Androidgradle-home`. APK: `BuffyAndroidApp/app/build/outputs/apk/debug/app-debug.apk` (836,905 bytes). Not yet installed or tested on the phone.
+- Android app 0.5.0 APK built on this PC with JDK 17 at `C:Androidjdk17jdk-17.0.21.1+2`, Android SDK at `C:AndroidSdk` (platform-tools, platforms;android-34, build-tools;34.0.0), Gradle 8.9 wrapper, and `GRADLE_USER_HOME=C:Androidgradle-home`. APK: `BuffyAndroidApp/app/build/outputs/apk/debug/app-debug.apk` (836,905 bytes). Installed and BLE-tested on the phone 2027-01-01.
 
 **Earlier change (2027-01-01, FLASHED to COM11, compiled only after that): D35 switch temporarily forced ON; switch logic reversed; MCP2515 init/diagnostic serial prints moved outside the SPI lock to stop code 12 overflows during LISTEN250K and MCP TEST.**
 

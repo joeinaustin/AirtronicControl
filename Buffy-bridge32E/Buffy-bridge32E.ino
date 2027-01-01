@@ -519,7 +519,7 @@ static uint32_t g_wirelessSwitchNextMs = 0;
 
 // Persistent "Send stats" state. When ON, the 250k MCP2515 receives data even
 // when the bridge is not LIVE. Saved in NVS like the bridge LIVE state.
-static bool g_sendStats = false;
+static volatile bool g_sendStats = false;
 static uint32_t g_lastPassiveStatsInitMs = 0;
 static volatile bool g_bleStatsReqValid = false;
 static volatile bool g_bleStatsReqOn = false;
@@ -5749,18 +5749,22 @@ void processBridgeCmd(const char* cmd, const char* source) {
     // Initialize MCP2515 + acceptance filter on the transition to LIVE so the
     // bridge stays silent at boot until the operator explicitly goes live.
     if (!g_liveMode) {
-      pinMode(CAN_CS_PIN, OUTPUT);
-      digitalWrite(CAN_CS_PIN, HIGH);
-      pinMode(CAN_INT_PIN, INPUT_PULLUP);
-      { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
-      if (mcpInitAny(true)) {
-        Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, accept-all; software filter in CAN core).");
-      } else {
-        // Do not abort GO LIVE. The 250k issue is shown on the Bridge page and
-        // init is retried every 5 s while LIVE waits.
-        mcpResetToIdle();
-        Serial.println("MCP2515 init failed on GO LIVE; LIVE will wait and retry.");
-        logError(ERR_MCP_INIT, "MCP2515 init failed");
+      // Send stats may already have the 250k chip in the same NORMAL accept-all
+      // mode. Keep it running so GO LIVE does not drop any 250k frames.
+      if (!g_mcpConfigured) {
+        pinMode(CAN_CS_PIN, OUTPUT);
+        digitalWrite(CAN_CS_PIN, HIGH);
+        pinMode(CAN_INT_PIN, INPUT_PULLUP);
+        { CanHwGuard guard; SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN); }
+        if (mcpInitAny(true)) {
+          Serial.println("MCP2515 ready on 250k Firefly bus (NORMAL, accept-all; software filter in CAN core).");
+        } else {
+          // Do not abort GO LIVE. The 250k issue is shown on the Bridge page and
+          // init is retried every 5 s while LIVE waits.
+          mcpResetToIdle();
+          Serial.println("MCP2515 init failed on GO LIVE; LIVE will wait and retry.");
+          logError(ERR_MCP_INIT, "MCP2515 init failed");
+        }
       }
       twaiResetToIdle();
     }
@@ -9795,16 +9799,25 @@ static void serviceBle(uint32_t now) {
 // Keep the 250k MCP2515 receiving stats when the bridge is not LIVE.
 // The Send stats button (and serial "stats on/off") saves this state in NVS.
 // LIVE also turns on 250k data, but with the full bridge TX behavior.
+// Stats must never touch the CAN chip during LIVE, a test, a stop sequence,
+// or the force-OFF path. A failed init is retried slowly so a missing or
+// faulty chip cannot stall the main loop and the bridge operation.
+static const uint32_t PASSIVE_STATS_RETRY_MS = 30000UL;
 static void servicePassiveStats(uint32_t now) {
+  const bool bridgeBusy = g_liveMode || phase != Phase::Monitor ||
+                          g_heatTestRunning || g_oemHeatTest || g_forceOffActive ||
+                          g_listen500Active || g_simCoolingTest ||
+                          g_mcpListening || g_mcpTestActive || g_oemFfAmbientTest;
   if (!g_sendStats) {
-    if (!g_liveMode && !g_mcpListening && !g_mcpTestActive && !g_oemFfAmbientTest && g_mcpConfigured) {
+    if (!bridgeBusy && g_mcpConfigured) {
       mcpResetToIdle();
       Serial.println("[STATS] 250k receive OFF (bridge not LIVE).");
     }
     return;
   }
-  if (g_liveMode || g_mcpConfigured || g_mcpListening || g_mcpTestActive || g_oemFfAmbientTest) return;
-  if (g_lastPassiveStatsInitMs != 0 && static_cast<uint32_t>(now - g_lastPassiveStatsInitMs) < 1000UL) return;
+  if (bridgeBusy || g_mcpConfigured) return;
+  if (g_lastPassiveStatsInitMs != 0 &&
+      static_cast<uint32_t>(now - g_lastPassiveStatsInitMs) < PASSIVE_STATS_RETRY_MS) return;
   g_lastPassiveStatsInitMs = now;
   Serial.println("[STATS] Starting 250k receive (RX only, bridge not LIVE).");
   pinMode(CAN_CS_PIN, OUTPUT);
