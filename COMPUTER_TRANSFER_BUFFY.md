@@ -8,13 +8,14 @@
 - `main` now contains the Buffy-Bridge v6 work (fast-forward merge of `buffy-v6`, approved by the user on 2026-12-24).
 - Last updated: 2026-12-31 (NimBLE-Arduino 2.6.1 BLE stack replaces Bluedroid to fix low RAM; boot RX overflow fix; no-TX serial test stops LIVE first; compiled only, NOT flashed).
 
-**Latest change (2027-01-01, COMPILED only, NOT flashed): BLE updates, Send stats NVS state, 250k data when not LIVE, BRIDGE AMBIENT label, Android Send stats button.**
+**Latest change (2027-01-01, FLASHED to COM12, tested): BLE updates, Send stats NVS state, 250k data when not LIVE, BRIDGE AMBIENT label, Android Send stats button.**
 
 - Firmware `Send stats`: new NVS key `bridge/send_stats` (default OFF). When ON, the MCP2515 receives 250k CAN data even when the bridge is not LIVE (RX only, no bridge TX); LIVE also turns on 250k data as before. Serial: `stats on|off|status`. BLE control accepts `send stats on|off` and replies with `sendStats`. Status JSON includes `sendStats`.
 - BLE notify: firmware sends notifications with explicit connection handle `g_bleConnId`; logs subscribe events. Android app subscribes/reads after pairing completes (not while pairing dialog is open) and has a 1.5 s read refresh fallback.
 - Android app main page: new `Send stats` card/button with ON/OFF state; `BRIDGE AMBIENT` label kept.
 - Firmware build PASS: flash **1,427,704 bytes (45%)**, RAM **78,572 bytes (23%)**. Android APK was not rebuilt (no Java/Android SDK on this PC).
-- Do not flash until approved.
+- Flashed to COM12; flash hash verified. Boot log shows `[STATS] Saved send stats state: ON` and `MCP2515 ready for Send stats (250k RX only; bridge not LIVE).` Serial tests: default OFF; `stats on` starts RX-only MCP2515 and RX count rises (0 -> 19/91 frames, `rxOverflows=0`, room ambient fresh); `stats off` resets MCP to idle; state ON persists after reboot.
+- BLE notification fix and Android Send stats button are in source only; APK must be rebuilt on a PC with Java/Android SDK, and BLE refresh must be tested with that APK.
 
 **Earlier change (2027-01-01, FLASHED to COM11, compiled only after that): D35 switch temporarily forced ON; switch logic reversed; MCP2515 init/diagnostic serial prints moved outside the SPI lock to stop code 12 overflows during LISTEN250K and MCP TEST.**
 
