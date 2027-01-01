@@ -15,7 +15,7 @@
 - Android app main page: new `Send stats` card/button with ON/OFF state; `BRIDGE AMBIENT` label kept.
 - Firmware build PASS: flash **1,427,704 bytes (45%)**, RAM **78,572 bytes (23%)**. Android APK was not rebuilt (no Java/Android SDK on this PC).
 - Flashed to COM12; flash hash verified. Boot log shows `[STATS] Saved send stats state: ON` and `MCP2515 ready for Send stats (250k RX only; bridge not LIVE).` Serial tests: default OFF; `stats on` starts RX-only MCP2515 and RX count rises (0 -> 19/91 frames, `rxOverflows=0`, room ambient fresh); `stats off` resets MCP to idle; state ON persists after reboot.
-- BLE notification fix and Android Send stats button are in source only; APK must be rebuilt on a PC with Java/Android SDK, and BLE refresh must be tested with that APK.
+- Android app 0.5.0 APK built on this PC with JDK 17 at `C:Androidjdk17jdk-17.0.21.1+2`, Android SDK at `C:AndroidSdk` (platform-tools, platforms;android-34, build-tools;34.0.0), Gradle 8.9 wrapper, and `GRADLE_USER_HOME=C:Androidgradle-home`. APK: `BuffyAndroidApp/app/build/outputs/apk/debug/app-debug.apk` (836,905 bytes). Not yet installed or tested on the phone.
 
 **Earlier change (2027-01-01, FLASHED to COM11, compiled only after that): D35 switch temporarily forced ON; switch logic reversed; MCP2515 init/diagnostic serial prints moved outside the SPI lock to stop code 12 overflows during LISTEN250K and MCP TEST.**
 

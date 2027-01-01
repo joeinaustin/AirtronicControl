@@ -68,9 +68,11 @@ gradlew.bat assembleDebug
 The wrapper downloads Gradle 8.9 on the first run. The app code was not changed
 when the wrapper was added, so the 0.4.4 APK below was not rebuilt.
 
-**Debug APK built 2026-12-31 (BUILD SUCCESSFUL):**
-`app/build/outputs/apk/debug/app-debug.apk` (version **0.4.4**, package
-`com.buffy.bridge`, **minSdk 21**, targetSdk 34, v1+v2 signed, 835,679 bytes).
+**Debug APK built 2027-01-01 (BUILD SUCCESSFUL):**
+`app/build/outputs/apk/debug/app-debug.apk` (version **0.5.0**, versionCode 9, package
+`com.buffy.bridge`, **minSdk 21**, targetSdk 34, v1+v2 signed, 836,905 bytes).
+Built on this PC with JDK 17 at `C:Androidjdk17jdk-17.0.21.1+2`,
+Android SDK at `C:AndroidSdk`, and Gradle 8.9 wrapper.
 
 Tested: phone with 0.4.2 sees live data, pairs with code `222333`, and turns
 Wi-Fi ON/OFF. Old Android 5.1.1 tablet with 0.4.4: user says "looks good for a
