@@ -40,7 +40,7 @@ class MainActivity : Activity(), BleClient.Listener {
     private lateinit var chassisVolts: TextView
     private lateinit var chassisBar: VoltageBarView
 
-    private lateinit var outsideTemp: TextView
+    private lateinit var bridgeAmbientTemp: TextView
     private lateinit var roomTemp: TextView
     private lateinit var setpointTemp: TextView
 
@@ -165,7 +165,7 @@ class MainActivity : Activity(), BleClient.Listener {
         val tempRow = LinearLayout(this)
         tempRow.orientation = LinearLayout.HORIZONTAL
         tempRow.setPadding(0, dp(8), 0, 0)
-        outsideTemp = addStat(tempRow, "OUTSIDE", 20f, 1f)
+        bridgeAmbientTemp = addStat(tempRow, "BRIDGE AMBIENT", 20f, 1f)
         roomTemp = addStat(tempRow, "ROOM", 20f, 1f)
         setpointTemp = addStat(tempRow, "SETPOINT", 20f, 1f)
         tempCard.addView(tempRow)
@@ -481,7 +481,7 @@ class MainActivity : Activity(), BleClient.Listener {
         val o = parse(json) ?: return
 
         val ds = o.optJSONObject("ds18b20")
-        outsideTemp.text = if (ds != null && ds.optBoolean("valid", false)) {
+        bridgeAmbientTemp.text = if (ds != null && ds.optBoolean("valid", false)) {
             fmt("%.1f°F", ds.optDouble("tempF", 0.0))
         } else {
             "--"
