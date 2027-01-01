@@ -8,8 +8,9 @@
 - `main` now contains the Buffy-Bridge v6 work (fast-forward merge of `buffy-v6`, approved by the user on 2026-12-24).
 - Last updated: 2026-12-31 (NimBLE-Arduino 2.6.1 BLE stack replaces Bluedroid to fix low RAM; boot RX overflow fix; no-TX serial test stops LIVE first; compiled only, NOT flashed).
 
-**Latest change (2027-01-01, COMPILED only, NOT flashed): D35 switch logic reversed; MCP2515 init/diagnostic serial prints moved outside the SPI lock to stop code 12 overflows during LISTEN250K and MCP TEST.**
+**Latest change (2027-01-01, FLASHED to COM11, compiled only after that): D35 switch temporarily forced ON; switch logic reversed; MCP2515 init/diagnostic serial prints moved outside the SPI lock to stop code 12 overflows during LISTEN250K and MCP TEST.**
 
+- Temporary: D35 switch hardware is not working. `WIRELESS_SWITCH_FORCE_ON` is set to `1`, so `readWirelessSwitchOn()` always returns true and BLE + saved Wi-Fi stay ON. Set it to `0` when the switch is fixed.
 - D35 wireless switch logic reversed at user request: `WIRELESS_SWITCH_ACTIVE_LOW` is now `0`. HIGH = BLE and Wi-Fi ON; LOW = both OFF. With the external pull-up and switch-to-GND wiring, switch open = ON and closed = OFF. Docs updated.
 - `mcpInitOn` now holds `CanHwGuard` only for SPI/reset/filter/mode work and prints `[MCP FILTER]`, `[MCP MODE]` and `mcpLogLive` lines after releasing it. `setMcpFilterConfig` writes its diagnostic text to a caller buffer instead of serial.
 - `mcpInitAny` no longer holds the lock across attempts, delays or prints; it locks only the `can` pointer change. `mcpProbeComms`, `mcpResetToIdle`, `mcpRestoreIdleMode`, `mcpRecoveryStep`, `mcpRunLoopback` and `twaiResetToIdle` now keep serial prints outside the lock.

@@ -65,6 +65,9 @@ extern const char SETTINGS_HTML[] PROGMEM;
 #define WIRELESS_SWITCH_PIN 35
 #endif
 #define WIRELESS_SWITCH_ACTIVE_LOW 0
+// Temporary override: switch input is not working, so wireless stays ON.
+// Set to 0 when the switch hardware is fixed.
+#define WIRELESS_SWITCH_FORCE_ON 1
 static constexpr uint32_t WIRELESS_SWITCH_POLL_MS = 5000UL;
 
 // ============================================================================
@@ -1515,7 +1518,9 @@ void requestWifiChange(bool on, uint32_t delayMs) {
 // Read the D35 wireless master switch. HIGH = ON, LOW = OFF.
 bool readWirelessSwitchOn() {
   pinMode(WIRELESS_SWITCH_PIN, INPUT);
-#if WIRELESS_SWITCH_ACTIVE_LOW
+#if WIRELESS_SWITCH_FORCE_ON
+  return true; // temporary: ignore D35 until the switch hardware is fixed
+#elif WIRELESS_SWITCH_ACTIVE_LOW
   return digitalRead(WIRELESS_SWITCH_PIN) == LOW;
 #else
   return digitalRead(WIRELESS_SWITCH_PIN) == HIGH;
